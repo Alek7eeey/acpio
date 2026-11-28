@@ -1476,26 +1476,55 @@ describe("Board project rail collapse", () => {
   // Not by name: the phone's action bar carries a "Проекты" button too, and
   // jsdom applies no stylesheet, so its `display: none` cannot tell them apart.
   const strip = (container: HTMLElement) =>
-    container.querySelector("[data-board-rail]") as HTMLElement;
+    container.querySelector("[data-board-rail]") as HTMLElement | null;
+  const panel = (container: HTMLElement) =>
+    container.querySelector("[data-board-rail-expand]") as HTMLElement | null;
 
-  // The strip is the rail's only handle, and it stays when the rail goes —
-  // otherwise a folded rail has no way back. jsdom resolves no media query, so
-  // the class the desktop rule hangs on is what is asserted.
-  it("folds the rail from its strip and unfolds it again", async () => {
+  // Folded, the rail leaves a column of icons rather than nothing: the way back
+  // is a 40px button beside the tree's own splitter, not a 6px sliver next to
+  // it. jsdom resolves no media query, so the class the desktop rule hangs on
+  // is what is asserted for the folded rail.
+  it("folds the rail to an icon panel and unfolds it again", async () => {
     const { container } = renderBoard();
     await screen.findByText("Fix the login bug");
     expect(railOf(container).className).not.toContain(styles.railHidden);
-    expect(strip(container).getAttribute("aria-expanded")).toBe("true");
+    expect(strip(container)).toBeTruthy();
+    expect(panel(container)).toBeNull();
 
-    await userEvent.click(strip(container));
+    await userEvent.click(strip(container) as HTMLElement);
 
     expect(useAppStore.getState().boardRailOpen).toBe(false);
     expect(railOf(container).className).toContain(styles.railHidden);
-    expect(strip(container).getAttribute("aria-expanded")).toBe("false");
+    expect(strip(container)).toBeNull();
+    expect(panel(container)).toBeTruthy();
 
-    await userEvent.click(strip(container));
+    await userEvent.click(panel(container) as HTMLElement);
 
     expect(railOf(container).className).not.toContain(styles.railHidden);
+    expect(panel(container)).toBeNull();
+  });
+
+  // The icons are the folded rail's whole point: a press has to reach the two
+  // dialogs the open rail carries, and the projects list has to come out of the
+  // third without unfolding it.
+  it("hands the projects list out of the folded panel", async () => {
+    useAppStore.setState({ boardRailOpen: false });
+    const { container } = renderBoard();
+    await screen.findByText("Fix the login bug");
+
+    // A rest over the icon, as the compositor reports it — `userEvent.hover`
+    // reaches the mouse handlers only.
+    fireEvent.pointerOver(container.querySelector("[data-rail-projects]") as HTMLElement);
+
+    // The same rows the open rail carries: every project, then the folders.
+    const menu = await screen.findByRole("menu");
+    expect(menu.querySelector("[data-rail-projects-all]")).toBeTruthy();
+    await userEvent.click(menu.querySelector('[data-rail-project="/projects/app"]') as HTMLElement);
+
+    // The row is the filter, exactly as on the open rail — and it outlives the
+    // menu, which folds away with the pick.
+    expect(useAppStore.getState().boardFilterCwd.b1).toBe("/projects/app");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
   // Default: the board opens with its projects in sight.

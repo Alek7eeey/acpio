@@ -101,6 +101,53 @@
   }
 }
 
+/* Folded, the rail becomes this: the chat tree's icon rail, a column of 40px
+   buttons. The panel is the way back — a 6px gutter beside the tree's own
+   splitter was a coin toss, this is a button. `--surface` and the border are
+   the rail's own, so folding reads as the rail narrowing, not disappearing. */
+.railMini {
+  flex: 0 0 44px;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.railMiniBtn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.railMiniBtn:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.railMiniBtn svg {
+  display: block;
+}
+
+/* The projects icon is lit while its list is out or the board is narrowed to a
+   project: folded, that icon is the only place the filter shows. */
+.railMiniBtnOn,
+.railMiniBtnOn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 /* The rail's own edge, kept in both states: folded, this strip is the only way
    back, and the chevron says which way it goes. It carries the divider the rail
    used to draw itself, so the line does not double. */
@@ -167,6 +214,14 @@
 
 .railItemOn,
 .railItemOn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+/* The project the board is narrowed to, marked in the folded rail's list. */
+.menuItemOn,
+.menuItemOn:hover {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 650;
@@ -1750,9 +1805,10 @@
     padding-bottom: calc(10px + var(--mobile-dock-h, env(safe-area-inset-bottom, 0px)));
   }
 
-  /* The strip is the desktop rail's handle; a phone opens the sheet from the
-     action bar instead. */
-  .railSplitter {
+  /* The strip and the icon panel are the desktop rail's two states; a phone
+     opens the sheet from the action bar instead. */
+  .railSplitter,
+  .railMini {
     display: none;
   }
 

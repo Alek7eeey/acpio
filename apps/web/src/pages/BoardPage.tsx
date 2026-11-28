@@ -1867,6 +1867,11 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const composerDirtyRef = useRef(false);
   const railRef = useRef<HTMLElement>(null);
   const railDragRef = useRef<{ startY: number; lastY: number } | null>(null);
+  /** The projects list the folded rail's icon hands out on a hover, and where. */
+  const [projectsMenu, setProjectsMenu] = useState<{ x: number; y: number } | null>(null);
+  const projectsBtnRef = useRef<HTMLButtonElement>(null);
+  /** The hover's grace period: a pointer crossing the gap is not a leave. */
+  const projectsTimer = useRef<number | null>(null);
   const railListRef = useRef<HTMLDivElement>(null);
   const columnsRef = useRef<HTMLDivElement>(null);
   const columnRefs = useRef(new Map<string, HTMLDivElement>());
@@ -2189,6 +2194,23 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [railOpen]);
+
+  /** The folded rail's flyout answers Escape, and leaves no timer behind. */
+  useEffect(() => {
+    if (!projectsMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProjectsMenu(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [projectsMenu]);
+
+  useEffect(
+    () => () => {
+      if (projectsTimer.current !== null) window.clearTimeout(projectsTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!agentMenu) return;
@@ -3040,6 +3062,39 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     el.style.setProperty("--rail-drag", `${dy}px`);
   };
 
+  /**
+   * The folded rail is icons only, so the projects list comes out of one of
+   * them — on hover, as a flyout beside the panel. It opens from the button's
+   * own box, so it lands beside the icon wherever the board sits, and the close
+   * is delayed: a pointer crossing the gap never lands on nothing.
+   */
+  const openProjectsMenu = () => {
+    if (projectsTimer.current !== null) {
+      window.clearTimeout(projectsTimer.current);
+      projectsTimer.current = null;
+    }
+    const rect = projectsBtnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setProjectsMenu({
+      x: Math.min(rect.right + 6, window.innerWidth - 250),
+      y: Math.min(rect.top, Math.max(8, window.innerHeight - 320)),
+    });
+  };
+
+  const holdProjectsMenu = () => {
+    if (projectsTimer.current === null) return;
+    window.clearTimeout(projectsTimer.current);
+    projectsTimer.current = null;
+  };
+
+  const foldProjectsMenu = () => {
+    if (projectsTimer.current !== null) window.clearTimeout(projectsTimer.current);
+    projectsTimer.current = window.setTimeout(() => {
+      projectsTimer.current = null;
+      setProjectsMenu(null);
+    }, 160);
+  };
+
   const onRailGrabberUp = (e: React.PointerEvent<HTMLElement>) => {
     const drag = railDragRef.current;
     const el = railRef.current;
@@ -3846,30 +3901,162 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             </button>
           </div>
         </aside>
-        {/* The rail's edge, in both states: folded, this strip is the only way
-            back, so the chevron stays on screen instead of a button in the
-            header. A phone keeps its bottom sheet and the action bar. */}
-        <button
-          type="button"
-          className={styles.railSplitter}
-          data-board-rail=""
-          aria-label={t("chat.boardProjects")}
-          title={t("chat.boardProjects")}
-          aria-expanded={boardRailOpen}
-          onClick={() => setBoardRailOpen(!boardRailOpen)}
-        >
-          {/* A box the arrow fills: the board's gutter has no room for a glyph
-              swimming in a 24-unit square. */}
-          <svg width="7" height="12" viewBox="0 0 9 15" fill="none" aria-hidden>
-            <path
-              d={boardRailOpen ? "M6.6 1.6 2 7.5l4.6 5.9" : "M2.4 1.6 7 7.5l-4.6 5.9"}
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
+        {/* Folded, the rail leaves an icon panel — the way the chat tree does —
+            so the way back is a 44px button, not a 6px sliver fighting the
+            tree's own splitter beside it. The gutter folds it; the panel
+            unfolds it, and its projects icon lists the projects on hover. A
+            phone keeps its bottom sheet and the action bar. */}
+        {boardRailOpen ? (
+          <button
+            type="button"
+            className={styles.railSplitter}
+            data-board-rail=""
+            aria-label={t("chat.boardProjects")}
+            title={t("chat.boardProjects")}
+            aria-expanded
+            onClick={() => setBoardRailOpen(false)}
+          >
+            {/* A box the arrow fills: the board's gutter has no room for a glyph
+                swimming in a 24-unit square. */}
+            <svg width="7" height="12" viewBox="0 0 9 15" fill="none" aria-hidden>
+              <path
+                d="M6.6 1.6 2 7.5l4.6 5.9"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        ) : (
+          <div className={styles.railMini}>
+            <button
+              type="button"
+              className={styles.railMiniBtn}
+              data-board-rail-expand=""
+              title={t("chat.boardExpandRail")}
+              aria-label={t("chat.boardExpandRail")}
+              onClick={() => {
+                setProjectsMenu(null);
+                setBoardRailOpen(true);
+              }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <rect
+                  x="3.5"
+                  y="4.5"
+                  width="17"
+                  height="15"
+                  rx="3"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+                <path d="M14.5 4.5v15" stroke="currentColor" strokeWidth="1.7" />
+                <path
+                  d="M9.8 9.2 12.5 12l-2.7 2.8"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              ref={projectsBtnRef}
+              type="button"
+              className={`${styles.railMiniBtn}${
+                projectsMenu || filterCwd !== null ? ` ${styles.railMiniBtnOn}` : ""
+              }`}
+              data-rail-projects=""
+              title={t("chat.boardProjects")}
+              aria-label={t("chat.boardProjects")}
+              aria-haspopup="menu"
+              aria-expanded={projectsMenu != null}
+              // Over/out rather than enter/leave: React only synthesizes the
+              // enter pair in a browser, and a pointer crossing the button's
+              // own glyph must not count as leaving it.
+              onPointerOver={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                openProjectsMenu();
+              }}
+              onPointerOut={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                foldProjectsMenu();
+              }}
+              onFocus={openProjectsMenu}
+              onBlur={foldProjectsMenu}
+              onClick={openProjectsMenu}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M4 5.5h6l1.6 2H20v11H4z"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={styles.railMiniBtn}
+              title={t("chat.boardAddFolder")}
+              aria-label={t("chat.boardAddFolder")}
+              onClick={() => setFoldersOpen(true)}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M4 5.5h6l1.6 2H20v11H4z"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M12 10.5v6M9 13.5h6"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={styles.railMiniBtn}
+              title={t("chat.boardColumns")}
+              aria-label={t("chat.boardColumns")}
+              onClick={() => setColumnsOpen(true)}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <rect
+                  x="3.5"
+                  y="5"
+                  width="4.4"
+                  height="14"
+                  rx="1.4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+                <rect
+                  x="9.8"
+                  y="5"
+                  width="4.4"
+                  height="14"
+                  rx="1.4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+                <rect
+                  x="16.1"
+                  y="5"
+                  width="4.4"
+                  height="14"
+                  rx="1.4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+              </svg>
+            </button>
+          </div>
+        )}
 
         <div ref={columnsRef} className={styles.columns} onScroll={saveScroll}>
           {boardColumns.map((column) => {
@@ -4225,6 +4412,57 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           <span className={styles.actionLabel}>{t("chat.boardColumns")}</span>
         </button>
       </div>
+
+      {/* The folded rail's projects icon hands the list out here: same rows as
+          the rail, marked where the board is narrowed, and a press picks one. */}
+      {projectsMenu &&
+        createPortal(
+          <div
+            className={styles.menu}
+            style={{ left: projectsMenu.x, top: projectsMenu.y }}
+            role="menu"
+            aria-label={t("chat.boardProjects")}
+            onPointerOver={holdProjectsMenu}
+            onPointerOut={foldProjectsMenu}
+          >
+            <div className={styles.menuHead}>{t("chat.boardProjects")}</div>
+            <button
+              type="button"
+              role="menuitem"
+              data-rail-projects-all=""
+              className={`${styles.menuItem}${filterCwd === null ? ` ${styles.menuItemOn}` : ""}`}
+              onClick={() => {
+                setFilterCwd(null);
+                setProjectsMenu(null);
+              }}
+            >
+              <span className={styles.railLabel}>{t("chat.boardAllProjects")}</span>
+              <span className={styles.railCount}>{visibleTasks.length}</span>
+            </button>
+            {groups.map((group) => (
+              <button
+                key={group.cwd}
+                type="button"
+                role="menuitem"
+                data-rail-project={group.cwd}
+                title={group.cwd}
+                className={`${styles.menuItem}${
+                  filterCwd === group.cwd ? ` ${styles.menuItemOn}` : ""
+                }`}
+                onClick={() => {
+                  setFilterCwd(filterCwd === group.cwd ? null : group.cwd);
+                  setProjectsMenu(null);
+                }}
+              >
+                <span className={styles.railLabel}>{group.label}</span>
+                <span className={styles.railCount}>
+                  {visibleTasks.filter((task) => task.cwd === group.cwd).length}
+                </span>
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
 
       {agentMenu &&
         createPortal(
