@@ -2941,8 +2941,8 @@ function StickyStepsToggle({
       <span className={styles.stepsTitle}>
         {liveHeader ? <span className={styles.pulseDot} /> : null}
         {label}
+        {time ? <span className={styles.stepsTime}>{time}</span> : null}
       </span>
-      {time ? <span className={styles.stepsTime}>{time}</span> : null}
       <span
         className={`${styles.stepsChevron} ${open ? styles.stepsChevronOpen : ""}`}
         aria-hidden

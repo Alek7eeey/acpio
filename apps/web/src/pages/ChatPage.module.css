@@ -1110,11 +1110,20 @@
   display: block;
 }
 
+/* Phrase and measured span share one box so they can share a baseline. They
+   cannot do it from the row: a row centred by box lifts the smaller text off the
+   line — a 0.78rem "40 с" next to a 0.9rem "Работаю…" sat a pixel above it. */
 .stepsTitle {
   min-width: 0;
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
+}
+
+/* The live dot has no baseline of its own: keep it optically centred on the line
+   instead of parking its bottom edge on the phrase's baseline. */
+.stepsTitle .pulseDot {
+  align-self: center;
 }
 
 /* Measured span for a spoiler header / thought block. Tabular figures keep the
