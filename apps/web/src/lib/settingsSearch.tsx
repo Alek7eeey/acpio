@@ -323,6 +323,9 @@ export function settingsSearchIndex(
       t("settings.mcpStdio"),
       t("settings.mcpApplyHint"),
       t("settings.mcpHint"),
+      // The suggested server is a row of this leaf until it is added.
+      t("settings.mcpSuggestPlaywrightTitle"),
+      t("settings.mcpSuggestPlaywrightHint"),
     ],
     plugins: [
       t("settings.pluginsTitle"),

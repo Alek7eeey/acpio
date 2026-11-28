@@ -883,8 +883,12 @@ export const ru = {
     mcpBuiltin: "встроенный",
     mcpPluginTools: "тулзов",
     mcpPluginNotConfigured: "не настроен",
-    mcpBuiltinHint:
-      "Сервер acpio: агент запускает команды в фоне и узнаёт в чате об их завершении. Выключите, чтобы инструменты фоновых задач не подключались к агентам.",
+    mcpBuiltinHint: "Сервер acpio: агент запускает команды в фоне.",
+    mcpSuggestPlaywrightTitle: "Playwright MCP",
+    mcpSuggestPlaywrightTag: "предложение",
+    mcpSuggestPlaywrightHint:
+      "MCP-сервер с браузером: агент открывает страницы, кликает и снимает скриншоты.",
+    mcpSuggestPlaywrightAdd: "Добавить",
     mcpLocal: "Локальный",
     mcpRemote: "Удалённый",
     mcpStdio: "Stdio",

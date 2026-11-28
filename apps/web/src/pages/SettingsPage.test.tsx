@@ -414,6 +414,98 @@ describe("SettingsPage form state", () => {
     );
   });
 
+  // The one server acpio suggests: it explains itself and the button installs
+  // it, so the reader needs neither an npx command nor the stdio form.
+  it("suggests Playwright and adds it in one click", async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({ settings: DEFAULT_SETTINGS, bootstrapped: true });
+    render(
+      <MemoryRouter initialEntries={["/settings?section=agent&leaf=mcp"]}>
+        <I18nProvider>
+          <SettingsPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Playwright MCP")).toBeTruthy();
+    // The rows of this leaf are servers: no «Agents:» in front of each name.
+    expect(screen.queryByText(/^Agents:/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^\+ Add$/ }));
+
+    await waitFor(() =>
+      expect(apiMock.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mcpServers: [
+            expect.objectContaining({
+              name: "playwright",
+              type: "stdio",
+              command: "npx",
+              args: ["@playwright/mcp@latest"],
+            }),
+          ],
+        }),
+      ),
+    );
+    // The row is the suggestion: once the server is in the list it is gone.
+    expect(screen.queryByText("Playwright MCP")).toBeNull();
+  });
+
+  // The suggestion sits under the servers the list already has, not on top of
+  // them: it is an offer to join the list, not a row of the list.
+  it("puts the suggestion under the servers already added", () => {
+    useAppStore.setState({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        mcpServers: [
+          { id: "mcp-a", name: "Alpha", enabled: true, type: "remote" as const, url: "http://a/mcp" },
+        ],
+      },
+      bootstrapped: true,
+    });
+    render(
+      <MemoryRouter initialEntries={["/settings?section=agent&leaf=mcp"]}>
+        <I18nProvider>
+          <SettingsPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    const added = screen.getByText("Alpha").closest("div")!.parentElement as HTMLElement;
+    const suggestion = screen.getByText("Playwright MCP").closest("div")!
+      .parentElement as HTMLElement;
+    expect(added.compareDocumentPosition(suggestion)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  // Anyone who configured it by hand already has the server, so the suggestion
+  // would be one more row about something already done.
+  it("shows no Playwright suggestion to a list that already carries it", () => {
+    useAppStore.setState({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        mcpServers: [
+          {
+            id: "pw",
+            name: "browser",
+            enabled: true,
+            type: "stdio" as const,
+            command: "C:/tools/playwright-mcp.exe",
+          },
+        ],
+      },
+      bootstrapped: true,
+    });
+    render(
+      <MemoryRouter initialEntries={["/settings?section=agent&leaf=mcp"]}>
+        <I18nProvider>
+          <SettingsPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText("Playwright MCP")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^\+ Add$/ })).toBeNull();
+  });
+
   // Regression: an unconditional `setForm(settings)` sync reverted the form on
   // every store update. Against a payload that does not carry a field (an API
   // process predating it, or a save response landing out of order) it erased

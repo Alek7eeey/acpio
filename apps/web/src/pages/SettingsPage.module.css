@@ -1069,6 +1069,14 @@
   font-style: italic;
 }
 
+/** A list row says its piece in one line: a narrow window truncates it instead
+ *  of turning the row into a paragraph. */
+.mcpOneLineHint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .mcpToggle {
   flex: 0 0 auto;
   display: flex;

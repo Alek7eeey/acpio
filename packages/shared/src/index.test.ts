@@ -19,6 +19,8 @@ import {
   extractSubagentLiveContent,
   effectiveMcpServers,
   builtinMcpServers,
+  hasPlaywrightMcp,
+  playwrightMcpServer,
   BG_MCP_SERVER_ID,
   expandMcpVars,
   normalizeIgnoreFiles,
@@ -860,6 +862,32 @@ describe("effectiveMcpServers", () => {
     };
     expect(effectiveMcpServers(mixed, [])).toEqual([mcp("a"), stdio, ...builtinServers]);
     expect(effectiveMcpServers(mixed, ["fs"]).map((s) => s.id)).toEqual(ids("a"));
+  });
+
+  // Settings → MCP suggests Playwright's server until the list carries it —
+  // under whatever name the reader gave it.
+  it("recognises Playwright's server by its command, not just by its name", () => {
+    expect(mcpServerEndpoint(playwrightMcpServer())).toBe("npx @playwright/mcp@latest");
+    expect(hasPlaywrightMcp(DEFAULT_SETTINGS.mcpServers)).toBe(false);
+    expect(hasPlaywrightMcp(undefined)).toBe(false);
+    expect(hasPlaywrightMcp([playwrightMcpServer()])).toBe(true);
+    expect(
+      hasPlaywrightMcp([
+        {
+          id: "mine",
+          name: "browser",
+          enabled: true,
+          type: "stdio",
+          command: "npx",
+          args: ["@playwright/mcp"],
+        },
+      ]),
+    ).toBe(true);
+    expect(
+      hasPlaywrightMcp([
+        { id: "fs", name: "fs", enabled: true, type: "stdio", command: "npx", args: ["-y", "mcp-fs"] },
+      ]),
+    ).toBe(false);
   });
 
   it("drops servers the folder switched off", () => {

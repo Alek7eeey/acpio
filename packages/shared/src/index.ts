@@ -3613,6 +3613,42 @@ export function builtinMcpServers(
   return BUILTIN_MCP_SERVERS.map((s) => ({ ...s, enabled: !off.has(s.id) }));
 }
 
+/**
+ * The server Settings → MCP suggests until the reader adds it: Playwright's
+ * browser automation server. A suggestion, not a built-in — nothing attaches it
+ * until the "add" button writes it into `mcpServers` like a server typed by
+ * hand, which is also why `isPlaywrightMcpServer` exists: someone who already
+ * configured it (under any name) never sees the suggestion again.
+ */
+export const PLAYWRIGHT_MCP_ID = "mcp-playwright";
+
+/** The suggestion's own config: `npx @playwright/mcp@latest` over stdio. */
+export function playwrightMcpServer(): McpServerConfig {
+  return {
+    id: PLAYWRIGHT_MCP_ID,
+    name: "playwright",
+    enabled: true,
+    type: "stdio",
+    command: "npx",
+    args: ["@playwright/mcp@latest"],
+  };
+}
+
+/** True when a server is Playwright's — by id, name, command, args or url. */
+export function isPlaywrightMcpServer(server: McpServerConfig): boolean {
+  if (server.id === PLAYWRIGHT_MCP_ID) return true;
+  return [server.name, server.command, ...(server.args ?? []), server.url]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .includes("playwright");
+}
+
+/** Whether the list already carries the server the suggestion offers. */
+export function hasPlaywrightMcp(servers: McpServerConfig[] | undefined): boolean {
+  return (servers ?? []).some(isPlaywrightMcpServer);
+}
+
 /** Tool names as the endpoint publishes them. */
 export const BG_MCP_TOOLS = ["run", "job"] as const;
 export type BgMcpTool = (typeof BG_MCP_TOOLS)[number];

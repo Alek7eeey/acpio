@@ -81,7 +81,9 @@ import {
   builtinPresetProviderId,
   type BuiltinPresetSpec,
   builtinMcpServers,
+  hasPlaywrightMcp,
   mcpServerEndpoint,
+  playwrightMcpServer,
   pushRecentModel,
 } from "@acpio/shared";
 import { formatArgs, formatEnvLines, parseEnvLines, splitArgs } from "../lib/argsInput";
@@ -2132,6 +2134,18 @@ export function SettingsPage() {
         : [...mcpServers, next],
     );
     setMcpDraft(null);
+  };
+
+  /**
+   * The suggested server lands in the same list a hand-typed one does, and is
+   * saved at once: its row disappears the moment it is there, so leaving the
+   * write to the footer's Save would bring the suggestion back on reload while
+   * the reader believes it is installed.
+   */
+  const addSuggestedPlaywright = () => {
+    const next = [...mcpServers, playwrightMcpServer()];
+    patch("mcpServers", next);
+    void saveSettings({ mcpServers: next });
   };
 
   // ── Custom ACP agents (Settings → Connect) ────────────────────────────────
@@ -5124,7 +5138,9 @@ export function SettingsPage() {
         )}
 
         {section === "agent" && leaf === "mcp" && (
-          <>
+          // No «Агенты:» in front of every row: the page is the MCP list, and
+          // the category is the same on each server of it.
+          <SettingsCategoryProvider value="">
             <SearchGate terms={[t("settings.mcpApplyHint"), "mcp"]}>
               <div className={styles.mcpApplyNote} role="note">
                 {t("settings.mcpApplyHint")}
@@ -5145,7 +5161,9 @@ export function SettingsPage() {
                     </span>
                   }
                   hint={
-                    <span className={styles.mcpRowDetail}>{t("settings.mcpBuiltinHint")}</span>
+                    <span className={`${styles.mcpRowDetail} ${styles.mcpOneLineHint}`}>
+                      {t("settings.mcpBuiltinHint")}
+                    </span>
                   }
                 >
                   <Toggle
@@ -5285,6 +5303,42 @@ export function SettingsPage() {
                   hint={t("settings.mcpEmptyHint")}
                 />
               ) : null}
+              {/* The one server acpio suggests, under the list it would join:
+                  it goes away once the list carries it (under any name — see
+                  `isPlaywrightMcpServer`), so someone who already has it sees
+                  the plain list and nothing else. */}
+              {hasPlaywrightMcp(mcpServers) ? null : (
+                <SettingRow
+                  layout="row"
+                  terms={[
+                    t("settings.mcpSuggestPlaywrightTitle"),
+                    t("settings.mcpSuggestPlaywrightTag"),
+                    t("settings.mcpSuggestPlaywrightHint"),
+                    "playwright",
+                  ]}
+                  label={
+                    <span className={styles.mcpRowMetaInline}>
+                      <strong>{t("settings.mcpSuggestPlaywrightTitle")}</strong>
+                      <span className={styles.mcpRowType}>
+                        {t("settings.mcpSuggestPlaywrightTag")}
+                      </span>
+                    </span>
+                  }
+                  hint={
+                    <span className={styles.mcpRowDetail}>
+                      {t("settings.mcpSuggestPlaywrightHint")}
+                    </span>
+                  }
+                >
+                  <button
+                    type="button"
+                    className={styles.primaryBtn}
+                    onClick={addSuggestedPlaywright}
+                  >
+                    + {t("settings.mcpSuggestPlaywrightAdd")}
+                  </button>
+                </SettingRow>
+              )}
             </SettingTable>
 
             <button
@@ -5354,7 +5408,7 @@ export function SettingsPage() {
                 </button>
               </SettingRow>
             </SettingTable>
-          </>
+          </SettingsCategoryProvider>
         )}
 
         {section === "agent" && leaf === "diagnostics" && (
