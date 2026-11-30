@@ -130,6 +130,7 @@ import {
 } from "../components/CreateSessionFolderPicker";
 import { MarkdownContent, MarkdownImage } from "../components/MarkdownContent";
 import { ImageViewer, type ViewerPicture } from "../components/ImageViewer";
+import { FileViewer } from "../components/FileViewer";
 import { ShareLinkTip, useShareLinkTip } from "../components/ShareLinkTip";
 import { SlashCommandMenu } from "../components/SlashCommandMenu";
 import { chatLink } from "../lib/shareLink";
@@ -385,7 +386,17 @@ type ComposerAttachment = {
   error?: string;
   /** Object URL of the local file — instant preview, no server round-trip. */
   previewUrl?: string;
+  /** Where its bytes can be read before it is sent: the blob above, or the
+   *  session's own route for a file the server already holds. */
+  viewUrl?: string;
 };
+
+/** Where a file already on the server is read: the chat's own route by path —
+ *  the same one a staged chip is committed to at send (see `readyAttachments`). */
+function stagedFileUrl(sessionId: string | null, path: string): string | null {
+  if (!sessionId || !path) return null;
+  return `/api/sessions/${encodeURIComponent(sessionId)}/file?path=${encodeURIComponent(path)}&inline=1`;
+}
 
 let composerAttachmentSeq = 0;
 
@@ -1091,6 +1102,8 @@ function UserFileItem({
 }) {
   const t = useT();
   const [viewing, setViewing] = useState(false);
+  /** The file under the file viewer — a picture goes to the picture one above. */
+  const [fileViewing, setFileViewing] = useState(false);
   const name = String(part.payload.name ?? "file");
   const fileId = String(part.payload.fileId ?? "");
   const size = Number(part.payload.size ?? 0);
@@ -1178,7 +1191,19 @@ function UserFileItem({
           download={name}
           title={name}
           onClick={(e) => {
-            if (path && openFileInEditor({ path, sessionId })) e.preventDefault();
+            // Where the reader sends a click (see lib/fileOpen.ts) wins over
+            // anything this chip could draw: the code pane for a text file it
+            // holds. A file that pane will not take opens where the git panel
+            // would show it — the picture under the picture viewer, everything
+            // else under the file viewer — instead of leaving the app as a
+            // download.
+            if (path && openFileInEditor({ path, sessionId })) {
+              e.preventDefault();
+              return;
+            }
+            e.preventDefault();
+            if (isImageFile(name) && startIndex >= 0) setViewing(true);
+            else setFileViewing(true);
           }}
         >
           {chip}
@@ -1192,6 +1217,15 @@ function UserFileItem({
               pictures={pictures}
               startIndex={startIndex}
               onClose={() => setViewing(false)}
+            />,
+            document.body,
+          )
+        : null}
+      {fileViewing && href
+        ? createPortal(
+            <FileViewer
+              file={{ name, url: `${href}?inline=1`, size }}
+              onClose={() => setFileViewing(false)}
             />,
             document.body,
           )
@@ -5093,6 +5127,12 @@ function ChatThread() {
   );
   const chipMenuRef = useRef<HTMLDivElement | null>(null);
   const chipMenuStyle = useFixedMenuPlacement(chipMenu, chipMenuRef);
+  /** A staged chip the reader is looking at before sending it: the file is on
+   *  the server or in a blob the composer still holds, and either way it is
+   *  readable without a round trip through a message. */
+  const [viewedChip, setViewedChip] = useState<{ name: string; url: string; size: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!chipMenu) return;
@@ -5770,6 +5810,7 @@ function ChatThread() {
           path: f.path,
           size: f.size ?? 0,
           status: "ready" as const,
+          viewUrl: stagedFileUrl(composerSessionId, f.path) ?? undefined,
         })),
       ].slice(0, MAX_ATTACH_COUNT),
     );
@@ -5792,6 +5833,7 @@ function ChatThread() {
           path: f.path,
           size: 0,
           status: "ready" as const,
+          viewUrl: stagedFileUrl(composerSessionId, f.path) ?? undefined,
         }));
       return restored.length ? [...prev, ...restored].slice(0, MAX_ATTACH_COUNT) : prev;
     });
@@ -6119,10 +6161,13 @@ function ChatThread() {
       // the upload fills in the staged path in the background.
       const entries: ComposerAttachment[] = accepted.map((file, i) => {
         const id = nextComposerAttachmentId();
-        // Preview only real images: an <img> pointed at an icon-less blob
-        // (a PDF, an archive) would just render broken.
-        const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
-        if (previewUrl) previewUrlsRef.current.set(id, previewUrl);
+        // One object URL per file: the chip's thumbnail for a real image, and
+        // what the viewer reads for anything else — an <img> pointed at an
+        // icon-less blob (a PDF, an archive) would just render broken, but the
+        // viewer knows what to do with those bytes.
+        const blobUrl = URL.createObjectURL(file);
+        previewUrlsRef.current.set(id, blobUrl);
+        const previewUrl = file.type.startsWith("image/") ? blobUrl : undefined;
         const name = resolveName(file, i);
         return {
           id,
@@ -6132,6 +6177,7 @@ function ChatThread() {
           size: file.size,
           status: "uploading",
           previewUrl,
+          viewUrl: blobUrl,
         };
       });
       setAttachError(null);
@@ -6244,11 +6290,12 @@ function ChatThread() {
           link: composerAttachmentText(f.name),
           size: 0,
           status: "ready" as const,
+          viewUrl: stagedFileUrl(activeSession?.id ?? null, f.path) ?? undefined,
         })),
       ]);
       insertComposerText(files.map((f) => composerAttachmentText(f.name)).join(" "), at);
     },
-    [editingSent, insertComposerText, pendingFiles.length, t],
+    [activeSession?.id, editingSent, insertComposerText, pendingFiles.length, t],
   );
 
   const pasteOfferAsText = useCallback(() => {
@@ -7507,12 +7554,16 @@ function ChatThread() {
                   link: composerAttachmentText(name),
                   size: Number(part.payload.size ?? 0),
                   status: "ready" as const,
-                  // A picture already on the server needs no object URL: the
-                  // session's own route is what the message's preview reads.
+                  // A file already on the server needs no object URL: the
+                  // session's own route is what both the picture's preview and
+                  // the viewer read.
                   previewUrl:
                     fileId && isImageFile(name)
                       ? `/api/sessions/${encodeURIComponent(msg.sessionId)}/attachments/${encodeURIComponent(fileId)}?inline=1`
                       : undefined,
+                  viewUrl: fileId
+                    ? `/api/sessions/${encodeURIComponent(msg.sessionId)}/attachments/${encodeURIComponent(fileId)}?inline=1`
+                    : undefined,
                 },
               ];
             }),
@@ -8608,6 +8659,20 @@ function ChatThread() {
                     key={f.id}
                     className={styles.pendingFileChip}
                     data-status={f.status}
+                    // A file is worth a look before it goes: the whole chip is
+                    // the way in, and the bytes are already here — a blob for a
+                    // paste, the session's own route for a path picked on disk.
+                    role={f.viewUrl ? "button" : undefined}
+                    tabIndex={f.viewUrl ? 0 : undefined}
+                    title={f.viewUrl ? t("chat.viewFile") : undefined}
+                    onClick={() => {
+                      if (f.viewUrl) setViewedChip({ name: f.name, url: f.viewUrl, size: f.size });
+                    }}
+                    onKeyDown={(e) => {
+                      if (!f.viewUrl || (e.key !== "Enter" && e.key !== " ")) return;
+                      e.preventDefault();
+                      setViewedChip({ name: f.name, url: f.viewUrl, size: f.size });
+                    }}
                     onContextMenu={(e) => {
                       // The link that names this file in the text is one press
                       // away — the same markdown link the composer writes.
@@ -8645,7 +8710,12 @@ function ChatThread() {
                         className={styles.pendingFileRemove}
                         aria-label={t("chat.removeFile")}
                         title={t("chat.removeFile")}
-                        onClick={() => removePendingFile(f)}
+                        onClick={(e) => {
+                          // Dropping the file is not looking at it: the chip's own
+                          // press must not open the viewer under this click.
+                          e.stopPropagation();
+                          removePendingFile(f);
+                        }}
                       >
                         ×
                       </button>
@@ -8674,6 +8744,21 @@ function ChatThread() {
                     <IconCopy />
                   </MsgMenuItem>
                 </div>,
+                document.body,
+              )
+            : null}
+          {viewedChip
+            ? createPortal(
+                // A picture keeps its own viewer (zoom, rotate, gestures);
+                // everything else opens where the git panel would draw it.
+                isImageFile(viewedChip.name) ? (
+                  <ImageViewer
+                    pictures={[{ src: viewedChip.url, alt: viewedChip.name }]}
+                    onClose={() => setViewedChip(null)}
+                  />
+                ) : (
+                  <FileViewer file={viewedChip} onClose={() => setViewedChip(null)} />
+                ),
                 document.body,
               )
             : null}

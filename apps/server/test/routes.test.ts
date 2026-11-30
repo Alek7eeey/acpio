@@ -1675,6 +1675,33 @@ describe("attachment upload", () => {
     expect(await fsp.readFile(body.path)).toEqual(ONE_PIXEL_PNG);
   });
 
+  // The chat's attachment viewer asks for the file the way a picture preview
+  // does: `?inline=1` answers the types a browser draws itself. Before, only an
+  // image could come back inline, so a PDF left the app as a download.
+  it("serves a staged PDF inline for the chat's viewer", async () => {
+    const session = await seedUploadSession();
+    const pdf = Buffer.from("%PDF-1.4\n%%EOF\n", "latin1");
+    const up = await postUpload(session.id, pdf, "plan.pdf", "application/pdf");
+    const saved = up.json() as { path: string };
+    // The route reads the bytes by the path its own file part stores.
+    const message = await createMessage(session.id, "user");
+    await appendPart(session.id, message.id, "file", {
+      name: "plan.pdf",
+      fileId: "plan.pdf",
+      path: saved.path,
+      size: pdf.length,
+    });
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/sessions/${session.id}/attachments/${encodeURIComponent("plan.pdf")}?inline=1`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/pdf");
+    expect(res.headers["content-disposition"]).toBeUndefined();
+    expect(res.rawPayload).toEqual(pdf);
+  });
+
   it("accepts a payload far above the instance-wide default body limit", async () => {
     // The parser raises the limit to MAX_ATTACH_UPLOAD_BYTES for this content
     // type; a multi-MB screenshot must not hit Fastify's 1 MB default.
@@ -1781,6 +1808,21 @@ describe("agent files in a chat", () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("image/png");
     expect(res.rawPayload).toEqual(PNG);
+  });
+
+  it("serves a PDF inline, which is what the file viewer asks for", async () => {
+    const session = await seedAgentFileSession();
+    const pdf = Buffer.from("%PDF-1.4\n%%EOF\n", "latin1");
+    await fsp.writeFile(path.join(session.cwd, "report.pdf"), pdf);
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/sessions/${session.id}/file?path=${encodeURIComponent("report.pdf")}&inline=1`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/pdf");
+    expect(res.headers["content-disposition"]).toBeUndefined();
+    expect(res.rawPayload).toEqual(pdf);
   });
 
   it("reads an absolute path in place and downloads it without ?inline=1", async () => {

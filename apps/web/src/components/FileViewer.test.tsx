@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { DEFAULT_SETTINGS } from "@acpio/shared";
+import { useAppStore } from "../lib/store";
+import { I18nProvider } from "../lib/i18n";
+import { FileViewer, viewerKindOf } from "./FileViewer";
+
+beforeEach(() => {
+  useAppStore.setState({ settings: { ...DEFAULT_SETTINGS, locale: "ru" as const } });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderViewer(file: Parameters<typeof FileViewer>[0]["file"]) {
+  return render(
+    <I18nProvider>
+      <FileViewer file={file} onClose={() => {}} />
+    </I18nProvider>,
+  );
+}
+
+/** The bytes the viewer's own fetch gets back for a text file. */
+function answerWith(bytes: Uint8Array, ok = true) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok,
+      statusText: ok ? "OK" : "Not found",
+      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    })),
+  );
+}
+
+describe("viewerKindOf", () => {
+  it("reads the media kinds off the file's own name", () => {
+    expect(viewerKindOf({ name: "shot.png", url: "" })).toBe("image");
+    expect(viewerKindOf({ name: "clip.mp4", url: "" })).toBe("video");
+    expect(viewerKindOf({ name: "voice.ogg", url: "" })).toBe("audio");
+    expect(viewerKindOf({ name: "report.pdf", url: "" })).toBe("pdf");
+    expect(viewerKindOf({ name: "spec.docx", url: "" })).toBe("docx");
+  });
+
+  // Anything a text editor would take is read as text: the extension only says
+  // where to start, and the bytes decide in the end (see the test below).
+  it("takes what the editor would take as text, and the rest as a card", () => {
+    expect(viewerKindOf({ name: "build.log", url: "" })).toBe("text");
+    expect(viewerKindOf({ name: "notes.md", url: "" })).toBe("text");
+    expect(viewerKindOf({ name: "bundle.zip", url: "" })).toBe("file");
+  });
+});
+
+describe("FileViewer", () => {
+  it("draws a picture as a picture", () => {
+    const { container } = renderViewer({ name: "shot.png", url: "/api/x/shot.png", size: 1200 });
+
+    const img = container.querySelector<HTMLImageElement>("img");
+    expect(img?.getAttribute("src")).toBe("/api/x/shot.png");
+    expect(screen.getByRole("dialog").getAttribute("aria-label")).toBe("Просмотр файла");
+  });
+
+  it("gives a video its player", () => {
+    const { container } = renderViewer({ name: "clip.mp4", url: "/api/x/clip.mp4", size: 5000 });
+
+    expect(container.querySelector("video")?.getAttribute("src")).toBe("/api/x/clip.mp4");
+  });
+
+  it("reads a text file as its own text", async () => {
+    answerWith(new TextEncoder().encode("первая строка\nвторая"));
+
+    const { container } = renderViewer({ name: "build.log", url: "/api/x/build.log", size: 40 });
+
+    await waitFor(() => expect(container.querySelector("pre")?.textContent).toContain("первая строка"));
+  });
+
+  // The name is a guess; the bytes are not. A binary file called `.log` (or a
+  // file with no extension at all) is handed over, not drawn as mojibake.
+  it("hands over a file whose bytes are not text", async () => {
+    answerWith(new Uint8Array([0xff, 0xfe, 0x00, 0x41]));
+
+    renderViewer({ name: "dump.log", url: "/api/x/dump.log", size: 40 });
+
+    expect(await screen.findByText("Браузер этот формат не показывает")).toBeTruthy();
+    // Two ways to the same bytes: the card's own, and the bar's.
+    const downloads = screen.getAllByRole("link", { name: "Скачать" });
+    expect(downloads.some((link) => link.getAttribute("href") === "/api/x/dump.log")).toBe(true);
+  });
+
+  it("offers the way out from the bar as well", () => {
+    renderViewer({ name: "report.pdf", url: "/api/x/report.pdf", size: 900 });
+
+    const download = screen.getByRole("link", { name: "Скачать" });
+    expect(download.getAttribute("href")).toBe("/api/x/report.pdf");
+    expect(download.getAttribute("download")).toBe("report.pdf");
+    expect(screen.getByLabelText("Закрыть")).toBeTruthy();
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    render(
+      <I18nProvider>
+        <FileViewer file={{ name: "shot.png", url: "/api/x/shot.png" }} onClose={onClose} />
+      </I18nProvider>,
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

@@ -41,7 +41,6 @@ import {
   backgroundMcpTokenMatches,
 } from "./services/backgroundJobs.js";
 import { handleBackgroundMcpRequest } from "./services/bgMcp.js";
-import { IMAGE_MIME } from "./services/imageTypes.js";
 import { previewMime } from "./services/mediaTypes.js";
 import {
   checkPluginSource,
@@ -2536,16 +2535,16 @@ export async function registerRoutes(app: FastifyInstance) {
     } catch {
       return reply.code(404).send({ error: "Not found" });
     }
-    // ?inline=1 lets <img> previews render in the browser: serve known image
-    // types with their real content-type and no attachment disposition.
-    // Restricted to images only — inlining arbitrary HTML/JS would run in our
-    // origin; SVG is safe here because scripts do not execute in <img>.
+    // ?inline=1 lets the viewers render the file themselves: serve the types a
+    // browser draws — pictures, video, audio, PDF — with their real content-type
+    // and no attachment disposition, the same set the git pane inlines (see
+    // mediaTypes). Anything else would be our origin running foreign markup, so
+    // it stays a download.
     const q = req.query as { inline?: string };
     const inline = q.inline === "1";
-    const ext = path.extname(fileId).slice(1).toLowerCase();
-    const imageMime = IMAGE_MIME[ext];
-    if (inline && imageMime) {
-      return reply.type(imageMime).send(await fsp.readFile(filePath));
+    const mime = inline ? previewMime(filePath) : null;
+    if (mime) {
+      return reply.type(mime).send(await fsp.readFile(filePath));
     }
     reply.header(
       "Content-Disposition",
@@ -2578,16 +2577,15 @@ export async function registerRoutes(app: FastifyInstance) {
     } catch {
       return reply.code(404).send({ error: "Not found" });
     }
-    // Same split the attachment route makes: ?inline=1 renders known image
-    // types in the browser, everything else downloads. A path is not a version,
+    // Same split the attachment route makes: ?inline=1 renders the types a
+    // browser draws itself, everything else downloads. A path is not a version,
     // though: the agent that re-saves `shot.png` and answers again writes the
     // same URL, so the answer must never be reused — otherwise the next message
     // shows the bytes of the previous one until the reader reloads.
     reply.header("Cache-Control", "no-store");
-    const ext = path.extname(filePath).slice(1).toLowerCase();
-    const imageMime = IMAGE_MIME[ext];
-    if (q.inline === "1" && imageMime) {
-      return reply.type(imageMime).send(await fsp.readFile(filePath));
+    const mime = q.inline === "1" ? previewMime(filePath) : null;
+    if (mime) {
+      return reply.type(mime).send(await fsp.readFile(filePath));
     }
     reply.header(
       "Content-Disposition",

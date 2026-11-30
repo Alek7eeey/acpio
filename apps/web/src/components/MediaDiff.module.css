@@ -287,6 +287,21 @@
   overflow-wrap: anywhere;
 }
 
+/* A file read as its own text: it scrolls inside the pane instead of stretching
+   it, so a long log never moves the bar above it out of sight. */
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 10px 18px;
+  overflow: auto;
+  color: var(--text);
+  font: 0.78rem/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Slides: drawn at their own size, then scaled as a whole, so a deck keeps the
    arrangement its author placed. */
 .slidesZoom {

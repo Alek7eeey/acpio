@@ -250,6 +250,7 @@
     "pendingFiles": "Attached files",
     "removeFile": "Remove file",
     "copyAttachmentLink": "Copy link to file",
+    "viewFile": "View the file",
     "composerMenu": "Composer commands",
     "modeSection": "Mode",
     "modeChipTitle": "Prompt mode: {{name}}",
@@ -1034,7 +1035,7 @@
     "attachSourceDevice": "This device",
     "attachSourceServer": "Server computer",
     "fileOpenTarget": "A click on a file opens",
-    "fileOpenTargetHint": "The file in storage — as before: an attachment downloads, a link opens in a browser tab, Open file — in the system application. The built-in editor — the same file opens as a tab in the pane beside the chat, at the line it was clicked for; a pane that was off is turned on. Pictures, archives and files outside the chat's folder go to storage either way.",
+    "fileOpenTargetHint": "The file in storage: an attachment opens in the built-in viewer — a picture, a video, a PDF, a document or text, while an archive and an unknown format are a card that hands the file over; a link opens in a browser tab, Open file — in the system application. The built-in editor — the same file opens as a tab in the pane beside the chat, at the line it was clicked for; a pane that was off is turned on. Pictures, archives and files outside the chat's folder stay in the viewer either way.",
     "fileOpenStorage": "The file in storage",
     "fileOpenEditor": "The built-in editor",
     "chatTreeElements": "Tree buttons",
@@ -1614,6 +1615,12 @@
     "next": "Next picture",
     "counter": "{{current}} of {{total}}",
     "hint": "Wheel — scale · click — magnify · drag — move · ←/→ — another picture · Esc — close"
+  },
+  "fileViewer": {
+    "title": "File viewer",
+    "close": "Close",
+    "download": "Download",
+    "textTooLarge": "Too large to show here — download it and open it yourself."
   },
   "update": {
     "trigger": "Version {{version}} is available",
