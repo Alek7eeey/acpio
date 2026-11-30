@@ -504,6 +504,20 @@ describe("a staged chip before it is sent", () => {
     expect(apiMock.prompt).not.toHaveBeenCalled();
   });
 
+  // The chip is a button for the keyboard as well: a reader who tabs to it
+  // opens the file with the key they already use everywhere else.
+  it("opens from the keyboard", async () => {
+    const { container } = renderComposer();
+    const textarea = container.querySelector("textarea")!;
+    await screen.findByLabelText("Остановить");
+    fireEvent.change(textarea, { target: { value: "" } });
+
+    pasteImage(textarea);
+    fireEvent.keyDown(await stagedChip(container), { key: "Enter" });
+
+    expect(await screen.findByLabelText("Просмотр картинки")).toBeTruthy();
+  });
+
   // Dropping the file is not a look at it: the chip owns that press, and the X
   // inside it must not hand it over.
   it("does not open the viewer from the remove button", async () => {
@@ -565,6 +579,42 @@ describe("attached image in a landed user message", () => {
     expect(chip.textContent).toContain("shot.png");
     // The text of the message came back with them.
     expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("что тут");
+  });
+
+  // The chip of a picture opens the same viewer its preview does — the name
+  // below the thumbnail is not a download either.
+  it("opens the picture under the viewer from its chip", async () => {
+    const detail = landedImageSession();
+    useAppStore.setState({ sessions: [detail], activeSession: detail, sessionDetails: { s1: detail } });
+
+    const { container } = renderComposer();
+    fireEvent.click(container.querySelector(`a.${styles.userFileChip}`)!);
+
+    expect(await screen.findByLabelText("Просмотр картинки")).toBeTruthy();
+  });
+
+  // A file part with no id has no bytes to show: the chip stays text, and a
+  // click on it is not a door to an empty viewer.
+  it("leaves a chip with no file id alone", async () => {
+    const detail = landedImageSession();
+    detail.messages[0]!.parts = [
+      {
+        id: "u1-file-0",
+        messageId: "u1",
+        type: "file",
+        order: 0,
+        payload: { name: "lost.pdf", size: 12 },
+        createdAt: "2026-10-01T09:00:00.000Z",
+      } satisfies MessagePartDto,
+    ];
+    useAppStore.setState({ sessions: [detail], activeSession: detail, sessionDetails: { s1: detail } });
+
+    const { container } = renderComposer();
+    const chip = container.querySelector(`span.${styles.userFileChip}`);
+    expect(chip?.textContent).toContain("lost.pdf");
+
+    fireEvent.click(chip!);
+    expect(screen.queryByLabelText("Просмотр файла")).toBeNull();
   });
 
   it("opens the picture under the viewer from its preview", async () => {
@@ -651,6 +701,40 @@ describe("a landed file that is not a picture", () => {
 
     const viewer = await screen.findByLabelText("Просмотр файла");
     await waitFor(() => expect(viewer.querySelector("pre")?.textContent).toContain("npm ERR!"));
+  });
+
+  // The name in the message is the same door as the chip under it: a PDF or a
+  // log opens in the viewer, not as a bare browser tab.
+  it("opens the file viewer from the name in the text", async () => {
+    const detail = landedFileSession("report.pdf");
+    useAppStore.setState({ sessions: [detail], activeSession: detail, sessionDetails: { s1: detail } });
+
+    const { container } = renderComposer();
+    fireEvent.click(container.querySelector(`.${styles.userBubble} .${styles.userFileLink}`)!);
+
+    const viewer = await screen.findByLabelText("Просмотр файла");
+    expect(viewer.querySelector("iframe")?.getAttribute("src")).toBe(
+      "/api/sessions/s1/attachments/report.pdf?inline=1",
+    );
+  });
+
+  // ...and the name follows the reader's own choice as well, not just the chip:
+  // a text file the pane can hold opens there, not in the viewer.
+  it("keeps the name in the text in the code pane when that is the reader's choice", async () => {
+    const detail = landedFileSession("notes.txt", "E:/proj/.acpio-attachments/s1/notes.txt");
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, locale: "ru" as const, fileOpenTarget: "editor", editorSplit: "left" },
+      sessions: [detail],
+      activeSession: detail,
+      sessionDetails: { s1: detail },
+      editorReveal: null,
+    });
+
+    const { container } = renderComposer();
+    fireEvent.click(container.querySelector(`.${styles.userBubble} .${styles.userFileLink}`)!);
+
+    expect(useAppStore.getState().editorReveal?.rel).toBe(".acpio-attachments/s1/notes.txt");
+    expect(screen.queryByLabelText("Просмотр файла")).toBeNull();
   });
 
   // The reader's own choice of where a click sends a file (see lib/fileOpen.ts)
@@ -753,6 +837,27 @@ describe("paste from the field's menu", () => {
     expect((await stagedChip(container)).textContent).toContain("largeWindows1251_3.txt");
     await waitFor(() => expect(textarea.value).toBe("largeWindows1251_3.txt"));
     expect(apiMock.uploadAttachment).not.toHaveBeenCalled();
+  });
+
+  // A chip with no blob behind it (the file lies on this machine already) is
+  // still readable before it is sent: the chat's own route reads any path.
+  it("looks at a staged path through the chat's file route", async () => {
+    apiMock.clipboardFiles.mockResolvedValueOnce({
+      files: [{ name: "plan.pdf", path: "E:/logs/plan.pdf" }],
+    });
+    const { container } = renderComposer();
+    const textarea = container.querySelector("textarea")!;
+    await screen.findByLabelText("Остановить");
+    fireEvent.change(textarea, { target: { value: "" } });
+
+    fireEvent.contextMenu(textarea);
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Вставить/ }));
+    fireEvent.click(await stagedChip(container));
+
+    const viewer = await screen.findByLabelText("Просмотр файла");
+    expect(viewer.querySelector("iframe")?.getAttribute("src")).toBe(
+      `/api/sessions/s1/file?path=${encodeURIComponent("E:/logs/plan.pdf")}&inline=1`,
+    );
   });
 });
 

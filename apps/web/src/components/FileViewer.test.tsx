@@ -68,6 +68,14 @@ describe("FileViewer", () => {
     expect(container.querySelector("video")?.getAttribute("src")).toBe("/api/x/clip.mp4");
   });
 
+  it("hands a PDF to the browser's own viewer", () => {
+    const { container } = renderViewer({ name: "report.pdf", url: "/api/x/report.pdf", size: 900 });
+
+    const frame = container.querySelector("iframe");
+    expect(frame?.getAttribute("src")).toBe("/api/x/report.pdf");
+    expect(frame?.getAttribute("title")).toBe("report.pdf");
+  });
+
   it("reads a text file as its own text", async () => {
     answerWith(new TextEncoder().encode("первая строка\nвторая"));
 
@@ -96,6 +104,24 @@ describe("FileViewer", () => {
     expect(download.getAttribute("href")).toBe("/api/x/report.pdf");
     expect(download.getAttribute("download")).toBe("report.pdf");
     expect(screen.getByLabelText("Закрыть")).toBeTruthy();
+  });
+
+  // The empty space around the panel is the way out; a press on the panel
+  // itself — on the document it shows — is not.
+  it("closes on a press on the surface, not on the panel", () => {
+    const onClose = vi.fn();
+    render(
+      <I18nProvider>
+        <FileViewer file={{ name: "shot.png", url: "/api/x/shot.png" }} onClose={onClose} />
+      </I18nProvider>,
+    );
+    const surface = screen.getByRole("dialog");
+
+    fireEvent.mouseDown(surface.firstElementChild!);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(surface);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("closes on Escape", () => {

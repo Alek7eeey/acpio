@@ -686,13 +686,24 @@ function MessageArticle({
   );
 }
 
+/** A file a message carries, as its own text and its chip name it. */
+type MessageFile = {
+  name: string;
+  /** The session's route to the bytes — the viewer adds `?inline=1` to it. */
+  href: string;
+  size: number;
+  /** Its path on disk: what the code pane opens, when the reader sends clicks there. */
+  path: string;
+  sessionId: string;
+};
+
 function highlightUserText(
   text: string,
   knownNames?: Iterable<string>,
   onSlashClick?: (command: string) => void,
   slashClickTitle?: string,
   /** Files this message carries: their names in the text are links to them. */
-  attachments: Array<{ name: string; href: string }> = [],
+  attachments: MessageFile[] = [],
   /** The message's pictures, in reading order: a name opens the viewer on its own. */
   pictures: ViewerPicture[] = [],
 ) {
@@ -727,7 +738,7 @@ function highlightUserText(
 /** The runs of a message's text, an attached file's own name made a link. */
 function linkifyUserText(
   value: string,
-  attachments: Array<{ name: string; href: string }>,
+  attachments: MessageFile[],
   keyPrefix: number,
   pictures: ViewerPicture[] = [],
 ): ReactNode {
@@ -736,29 +747,62 @@ function linkifyUserText(
     value,
     attachments.map((file) => file.name),
   ).map((run, i) => {
-    const picture = pictures.findIndex((p) => p.alt === run.text);
     if (!run.link) return <Fragment key={`${keyPrefix}-${i}`}>{run.text}</Fragment>;
-    return picture >= 0 ? (
-      <UserFilePictureLink
-        key={`${keyPrefix}-${i}`}
-        name={run.text}
-        pictures={pictures}
-        startIndex={picture}
-      />
+    const picture = pictures.findIndex((p) => p.alt === run.text);
+    if (picture >= 0) {
+      return (
+        <UserFilePictureLink
+          key={`${keyPrefix}-${i}`}
+          name={run.text}
+          pictures={pictures}
+          startIndex={picture}
+        />
+      );
+    }
+    const file = attachments.find((f) => f.name === run.text);
+    // A name the message itself no longer carries (a part removed by an edit)
+    // stays plain text: a link to nothing is worse than no link.
+    return file ? (
+      <UserFileLink key={`${keyPrefix}-${i}`} file={file} />
     ) : (
-      <a
-        key={`${keyPrefix}-${i}`}
-        className={styles.userFileLink}
-        href={attachments.find((file) => file.name === run.text)?.href}
-        target="_blank"
-        rel="noreferrer"
-        title={run.text}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        {run.text}
-      </a>
+      <Fragment key={`${keyPrefix}-${i}`}>{run.text}</Fragment>
     );
   });
+}
+
+/**
+ * An attached file's name in a message. A file that is no picture opens where
+ * its chip does — the code pane when that is where the reader sends clicks and
+ * the pane can hold the file, else the viewer — instead of leaving the app as a
+ * browser tab or a download.
+ */
+function UserFileLink({ file }: { file: MessageFile }) {
+  const [viewing, setViewing] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.userFileLink}
+        title={file.name}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={() => {
+          if (file.path && openFileInEditor({ path: file.path, sessionId: file.sessionId })) return;
+          setViewing(true);
+        }}
+      >
+        {file.name}
+      </button>
+      {viewing
+        ? createPortal(
+            <FileViewer
+              file={{ name: file.name, url: `${file.href}?inline=1`, size: file.size }}
+              onClose={() => setViewing(false)}
+            />,
+            document.body,
+          )
+        : null}
+    </>
+  );
 }
 
 /** An attached picture's name in a message: it opens under the same viewer the
@@ -852,6 +896,9 @@ function UserMessage({
       {
         name,
         href: `/api/sessions/${encodeURIComponent(message.sessionId)}/attachments/${encodeURIComponent(fileId)}`,
+        size: Number(p.payload.size ?? 0),
+        path: typeof p.payload.path === "string" ? p.payload.path : "",
+        sessionId: message.sessionId,
       },
     ];
   });

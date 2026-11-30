@@ -198,6 +198,18 @@ describe("MediaDiff", () => {
     expect(container.textContent).toContain("40 KB");
   });
 
+  // The card is drawn by the chat's viewer as well, and that one has no file on
+  // disk to open: the extra way out belongs to the working copy of a change only.
+  it("opens the working copy as a file, and only from its own side", async () => {
+    blobInfo = () => ({ exists: true, size: 40_960, mime: null });
+
+    renderDiff({ path: "report.zip" });
+
+    await waitFor(() => expect(screen.getAllByText("Браузер этот формат не показывает")).toHaveLength(2));
+    expect(screen.getAllByRole("button", { name: "Открыть файл" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Скачать" })).toHaveLength(2);
+  });
+
   it("says so when the sides cannot be read", async () => {
     vi.stubGlobal(
       "fetch",
