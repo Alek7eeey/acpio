@@ -210,6 +210,8 @@
     "tools": "Tools",
     "toolExpand": "Show output",
     "toolCollapse": "Hide output",
+    "toolArguments": "Arguments",
+    "toolResult": "Result",
     "outputTruncated": "output truncated",
     "subagent": "Subagent",
     "subagentWorking": " · running",

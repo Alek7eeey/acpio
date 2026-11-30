@@ -228,6 +228,8 @@
     "tools": "Инструменты",
     "toolExpand": "Показать вывод",
     "toolCollapse": "Скрыть вывод",
+    "toolArguments": "Аргументы вызова",
+    "toolResult": "Результат",
     "outputTruncated": "вывод обрезан",
     "subagent": "Subagent",
     "subagentWorking": " · работает",

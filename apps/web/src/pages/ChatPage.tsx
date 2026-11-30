@@ -2424,6 +2424,24 @@ function toolOutputText(part: MessagePartDto): string {
   return text.trim();
 }
 
+/** The call's arguments, exactly as the agent sent them. */
+function toolArgumentsText(part: MessagePartDto): string {
+  const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
+  const input = raw.rawInput ?? raw.input ?? raw.arguments;
+  if (input == null) return "";
+  if (typeof input === "string") return input.trim();
+  if (typeof input !== "object") return String(input).trim();
+  // `{}` is what several harnesses send for a call without arguments — an
+  // empty spoiler would claim there is something to read.
+  if (!Array.isArray(input) && !Object.keys(input as Record<string, unknown>).length) return "";
+  try {
+    // Pretty-printed: one long line hides the field the row was opened for.
+    return JSON.stringify(input, null, 2);
+  } catch {
+    return "";
+  }
+}
+
 /** Failure a tool reported instead of output. Harnesses that put nothing in
  *  `content` still record why they failed here (`error`, or raw `stderr`), and
  *  without this the row collapsed to its title with the reason invisible. */
@@ -2681,6 +2699,23 @@ function estimateMessageRowHeight(msg: MessageDto | undefined): number {
   return Math.min(720, Math.max(56, 56 + parts * 22 + chars * 0.35));
 }
 
+/** A labelled monospace block inside an expanded tool row: without the label
+ *  the reader cannot tell what the call was given from what it answered. */
+function ToolSection({ label, text }: { label: string; text: string }) {
+  const t = useT();
+  const truncated = text.length > TOOL_OUTPUT_CAP;
+  return (
+    <div className={styles.toolSection}>
+      <span className={styles.toolSectionLabel}>{label}</span>
+      <ToolOutputView
+        text={`${truncated ? text.slice(0, TOOL_OUTPUT_CAP) : text}${
+          truncated ? `\n… ${t("common.outputTruncated")}` : ""
+        }`}
+      />
+    </div>
+  );
+}
+
 function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePartDto; streaming?: boolean; durationMs?: number; ttftMs?: number }) {
   const t = useT();
   const locale = useLocale();
@@ -2728,6 +2763,9 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
   const errorText = busy ? "" : toolErrorText(part);
   const path = busy ? "" : toolPath(part);
   const metaExtra = busy ? "" : toolMetaExtra(part);
+  // Arguments are worth reading while the call still runs — that is when the
+  // reader asks what the row is doing.
+  const argsText = toolArgumentsText(part);
 
   // Normalize snippets for de-dup comparisons ("✎ " / "− " prefixes, "URL: " prefix).
   const normSnippet = (s: string) =>
@@ -2736,39 +2774,28 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
   const hintNorm = normSnippet(detail);
   const pathNorm = normSnippet(path);
 
-  // Skip a leading output line that only restates the collapsed hint or the
-  // path (e.g. a search tool whose first result line is the same snippet as
-  // the brief info) — otherwise expanding just re-prints the same text.
-  let shown = output;
-  const firstNorm = normSnippet(shown.split("\n")[0] ?? "");
-  if (
-    (hintNorm && (firstNorm === hintNorm || firstNorm.startsWith(hintNorm))) ||
-    (pathNorm && (firstNorm === pathNorm || firstNorm.startsWith(pathNorm)))
-  ) {
-    shown = shown.split("\n").slice(1).join("\n").replace(/^\n+/, "");
-  }
+  // What the tool answered. A failure is an answer too; many tools report
+  // neither (a search that matched nothing, an OMP `execute` with silent
+  // stdout), and then the call itself is all the body has left — the header
+  // ellipsized it away. That fallback stays unlabelled: it is not a result.
+  const resultText = output.trim() ? output : errorText.trim() ? errorText : "";
+  const callText =
+    !busy && !resultText && !isGenericToolTitle(title) && !titleClipped ? title : "";
+
+  // The hint is the result's first line clipped to 90 chars, so when the result
+  // starts with it the hint says nothing new. Drop the hint, never the result
+  // line: this used to remove the line itself, and a one-line MCP answer then
+  // showed nothing but its own clipped prefix.
+  const firstNorm = normSnippet((resultText || callText).split("\n")[0] ?? "");
+  const hintDuplicated = !!hintNorm && (firstNorm === hintNorm || firstNorm.startsWith(hintNorm));
   const hintCoveredByMeta =
     !!pathNorm &&
     (pathNorm === hintNorm || pathNorm.startsWith(hintNorm) || hintNorm.startsWith(pathNorm));
-
-  // Many tools report no text at all: a search that matched nothing, an OMP
-  // `execute` with silent stdout, a Cursor edit that only carries its path.
-  // Those rows used to be inert — the call itself was all that was left to
-  // show, and the header ellipsized it away. Fall back to the failure, then to
-  // the call's own full text, so the spoiler always has the whole story.
-  if (!shown.trim()) {
-    shown = errorText.trim()
-      ? errorText
-      : isGenericToolTitle(title) || titleClipped
-        ? ""
-        : title;
-  }
+  const showHint = !!detail && !hintCoveredByMeta && !hintDuplicated;
 
   // A clipped call stays openable even while it runs: reading the command is
   // exactly what the reader wants from a row that has been busy for minutes.
-  const expandable = titleClipped || (!busy && shown.trim().length > 0);
-  const truncated = shown.length > TOOL_OUTPUT_CAP;
-  const displayed = truncated ? shown.slice(0, TOOL_OUTPUT_CAP) : shown;
+  const expandable = titleClipped || !!argsText || !!resultText || !!callText;
   const toggle = () => {
     if (expandable) setOpen((v) => !v);
   };
@@ -2815,8 +2842,14 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
       </button>
       {open ? (
         <div className={styles.toolBody}>
-          {titleClipped ? <ToolOutputView text={fullTitle} /> : null}
-          {!hintCoveredByMeta && detail ? (
+          {argsText ? (
+            <ToolSection label={t("common.toolArguments")} text={argsText} />
+          ) : titleClipped ? (
+            // No arguments to carry the call: the header clipped it, so the body
+            // is the only place the whole command exists.
+            <ToolOutputView text={fullTitle} />
+          ) : null}
+          {showHint ? (
             path ? (
               <PathLink path={path} className={styles.toolDetail}>
                 {detail}
@@ -2832,9 +2865,11 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
               {metaExtra ? <span>{metaExtra}</span> : null}
             </div>
           ) : null}
-          <ToolOutputView
-            text={`${displayed}${truncated ? `\n… ${t("common.outputTruncated")}` : ""}`}
-          />
+          {resultText ? (
+            <ToolSection label={t("common.toolResult")} text={resultText} />
+          ) : callText ? (
+            <ToolOutputView text={callText} />
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -880,3 +880,83 @@ describe("a call too long for its row", () => {
     expect(body?.textContent).toContain(command);
   });
 });
+
+// A finished MCP call answered with one line of JSON longer than the collapsed
+// hint. The hint is that line clipped to 90 chars, and the body used to drop the
+// "duplicate" line — the whole answer — so expanding showed a sentence cut
+// mid-word. The arguments the call ran with were never shown at all.
+describe("a finished MCP call", () => {
+  const answer =
+    '{"data":[{"id":0,"uuid":"wt5hqpyih732e6qc71h7wwfs","description":"The private key for the tool"}]}';
+  const withCall: SessionDetailDto = {
+    ...detail,
+    messages: [
+      detail.messages[0]!,
+      {
+        id: "m1",
+        sessionId: "s1",
+        role: "assistant",
+        createdAt: "2026-09-30T10:00:01.000Z",
+        parts: [
+          {
+            id: "c9",
+            messageId: "m1",
+            type: "tool_call",
+            order: 0,
+            payload: {
+              toolCallId: "call_mcp",
+              title: "mcp__coolify__manage_private_key",
+              status: "completed",
+              raw: {
+                toolName: "mcp__coolify__manage_private_key",
+                rawInput: { id: 0, description: "The private key" },
+                content: [{ type: "content", content: { type: "text", text: answer } }],
+              },
+            },
+            createdAt: "2026-09-30T10:00:02.000Z",
+          },
+        ],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    (api as unknown as Record<string, unknown>).updateSettings = vi.fn(
+      async () => DEFAULT_SETTINGS as AppSettings,
+    );
+    (api as unknown as Record<string, unknown>).gitStatus = vi.fn(async () => null);
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, locale: "ru" as const },
+      sessions: [withCall],
+      activeSessionId: "s1",
+      activeSession: withCall,
+      sessionLoading: false,
+      error: null,
+      chatPaneIds: ["s1"],
+      focusedPaneIndex: 0,
+      unseenFinishedTurns: {},
+      sessionDetails: { s1: withCall },
+    });
+  });
+
+  it("shows the arguments it ran with and the whole answer", async () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <I18nProvider>
+          <ChatPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    await expandSteps(container);
+    await screen.findByText("mcp__coolify__manage_private_key");
+    const row = container.querySelector<HTMLElement>(`.${styles.partToggle}`);
+    await userEvent.click(row!);
+
+    const body = container.querySelector<HTMLElement>(`.${styles.toolBody}`);
+    expect(body?.textContent).toContain("Аргументы вызова");
+    expect(body?.textContent).toContain('"description": "The private key"');
+    expect(body?.textContent).toContain("Результат");
+    expect(body?.textContent).toContain(answer);
+  });
+});

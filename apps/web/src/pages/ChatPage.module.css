@@ -1262,6 +1262,22 @@
   margin-top: 2px;
 }
 
+/* Expanded tool row: what the call was given and what it answered are two
+   different things, and the reader has to tell them apart at a glance. */
+.toolSection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+}
+
+.toolSectionLabel {
+  font-size: 0.62rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
 .toolMeta {
   font-size: 0.72rem;
   color: var(--text-secondary);
