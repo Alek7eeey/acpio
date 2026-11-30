@@ -329,6 +329,7 @@ export const ru = {
     boardColumnDelete: "Удалить колонку",
     boardColumnHomeHint: "Колонку стадии удалить нельзя",
     boardColumnSettings: "Настроить колонку",
+    boardColumnSettingsNamed: "Настроить колонку «{{name}}»",
     boardColumnAll: "Все колонки",
     boardReturnToFlow: "Вернуть в работу",
     boardAddTask: "Новая задача",

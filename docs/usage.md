@@ -182,9 +182,11 @@ works and parks in **Wait** when it ends, so **Reopen** is only for a task you w
 without a word. Board tasks never show up in the
 chat tree, and deleting a board deletes its tasks with it.
 
-The board's columns are yours to arrange: **Board columns** in the rail opens the editor. The
-whole strip stands on the left, one line a column and in order; the picked column is highlighted
-and its settings — its name, its colour, the order of its cards, its switches — show on the right.
+The board's columns are yours to arrange: **Board columns** in the rail opens the editor. A
+right-click on the free space of a lane opens the same editor on that lane — the command
+**Configure column “…”** names the lane you pressed. The whole strip stands on the left, one line
+a column and in order; the picked column is highlighted and its settings — its name, its colour,
+the order of its cards, its switches — show on the right.
 The arrows between the list and the settings move the picked column, **×** takes a lane of your
 own away. A column's colour rides the top edge of its lane on the board: the palette sets one in a
 press, the picker beside it takes any other, and **No color** gives the theme's look back.

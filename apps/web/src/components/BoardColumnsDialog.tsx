@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import {
   BOARD_COLUMN_INSTRUCTIONS_MAX,
   boardColumnsInOrder,
@@ -55,6 +55,11 @@ export function forgetBoardColumnPick() {
   picked.clear();
 }
 
+/** Name the column the editor opens on: a lane's own menu picks its lane. */
+export function pickBoardColumn(boardId: string, columnId: string) {
+  picked.set(boardId, columnId);
+}
+
 /**
  * The board's columns, edited in one place: the four stage homes (rename,
  * reorder, behavior — never delete) and the lanes the reader adds.
@@ -91,6 +96,14 @@ export function BoardColumnsDialog({
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     board ? (picked.get(board.id) ?? null) : null,
   );
+
+  // The pick is made outside the editor too — a lane's own menu names its
+  // column — so opening takes whatever the pick is now. Read in a layout
+  // effect: the editor mounts with the board and would otherwise keep the
+  // column of the last visit, painting the wrong one before it corrects.
+  useLayoutEffect(() => {
+    if (open) setSelectedId(board ? (picked.get(board.id) ?? null) : null);
+  }, [open, board]);
 
   if (!open || !board) return null;
 

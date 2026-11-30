@@ -34,7 +34,7 @@ import {
   type SlashCommandDto,
 } from "@acpio/shared";
 import { AttachDialog } from "../components/AttachDialog";
-import { BoardColumnsDialog } from "../components/BoardColumnsDialog";
+import { BoardColumnsDialog, pickBoardColumn } from "../components/BoardColumnsDialog";
 import { BoardTaskPeek } from "../components/BoardTaskPeek";
 import { ModelPicker } from "../components/ModelPicker";
 import { CreateSessionFolderPicker } from "../components/CreateSessionFolderPicker";
@@ -1733,6 +1733,14 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const [laneMenu, setLaneMenu] = useState<{ x: number; y: number; columnId: string } | null>(
     null,
   );
+  /** A lane's own menu: the free space of a column, right-clicked. */
+  const [columnMenu, setColumnMenu] = useState<{
+    x: number;
+    y: number;
+    columnId: string;
+    name: string;
+  } | null>(null);
+  const [columnMenuPos, setColumnMenuPos] = useState<{ x: number; y: number } | null>(null);
   const [draft, setDraft] = useState("");
   /** Agent the form's picker shows; empty = the default agent of the settings. */
   const [draftProvider, setDraftProvider] = useState<AgentProvider | "">("");
@@ -1852,6 +1860,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const agentMenuRef = useRef<HTMLDivElement>(null);
   const taskMenuRef = useRef<HTMLDivElement>(null);
   const folderMenuRef = useRef<HTMLDivElement>(null);
+  const columnMenuRef = useRef<HTMLDivElement>(null);
   /** The new-task form as a whole — a press inside it must not dismiss it. */
   const composerBoxRef = useRef<HTMLDivElement>(null);
   /** The card editor as a whole — a press inside it must not dismiss it. */
@@ -2136,17 +2145,21 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     return () => document.removeEventListener("mousedown", onDown);
   }, [newTaskForm]);
 
-  // The lane's project menu is a press away from the form it opens: a press
-  // outside it (or Escape) is a reader who changed their mind.
+  // The lane's project menu and the lane's own menu are a press away from what
+  // they open: a press outside them (or Escape) is a reader who changed their
+  // mind.
   useEffect(() => {
-    if (!laneMenu) return;
+    if (!laneMenu && !columnMenu) return;
     const onDown = (event: globalThis.MouseEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest('[role="menu"]')) return;
       setLaneMenu(null);
+      setColumnMenu(null);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setLaneMenu(null);
+      if (event.key !== "Escape") return;
+      setLaneMenu(null);
+      setColumnMenu(null);
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -2154,7 +2167,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [laneMenu]);
+  }, [laneMenu, columnMenu]);
 
   /**
    * The card editor and the quick-prompt form belong to their card, exactly
@@ -3390,6 +3403,48 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const columnTitle = (column: BoardColumnDto) =>
     column.title || (column.anchor ? t(STAGE_TITLE[column.anchor]) : "");
 
+  /**
+   * A lane's own menu: a right-click on the free space of a column names that
+   * column, so the editor opens on it instead of on whatever was arranged last.
+   */
+  const openColumnMenu = (e: React.MouseEvent, column: BoardColumnDto) => {
+    // A press belongs to whatever took it: a card, a group head, the field of
+    // the form standing in the lane — or, over words the reader picked, to the
+    // browser itself.
+    if (e.defaultPrevented || composerBoxRef.current?.contains(e.target as Node)) return;
+    const picked = window.getSelection();
+    if (picked && !picked.isCollapsed) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setColumnMenu({
+      columnId: column.id,
+      name: columnTitle(column),
+      x: e.clientX,
+      y: e.clientY,
+    });
+  };
+
+  /** Measure → clamp into the viewport, before paint (no wrong-spot flash). */
+  useLayoutEffect(() => {
+    const el = columnMenuRef.current;
+    if (!columnMenu || !el) {
+      setColumnMenuPos(null);
+      return;
+    }
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const x = Math.min(Math.max(12, columnMenu.x), Math.max(12, window.innerWidth - width - 12));
+    const y = Math.min(Math.max(12, columnMenu.y), Math.max(12, window.innerHeight - height - 12));
+    setColumnMenuPos((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y }));
+  });
+
+  /** The lane menu's one command: the strip's editor, opened on that column. */
+  const configureColumn = (columnId: string) => {
+    setColumnMenu(null);
+    if (board) pickBoardColumn(board.id, columnId);
+    setColumnsOpen(true);
+  };
+
   /** The lane a card stands in — placed there by the reader, or by its stage. */
   const columnOf = (task: SessionDto): BoardColumnDto =>
     columnById.get(boardColumnOf(task, boardColumns)) ?? boardColumns[0]!;
@@ -4067,6 +4122,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             return (
               <section
                 key={column.id}
+                onContextMenu={(e) => openColumnMenu(e, column)}
                 className={`${styles.column}${
                   dragOverColumnId === column.id ? ` ${styles.columnDrop}` : ""
                 }${dragBlockedColumnId === column.id ? ` ${styles.columnDropBlocked}` : ""}`}
@@ -4900,6 +4956,62 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               <span className={`${styles.switchTrack} ${styles.switchTrackEnd}`} aria-hidden>
                 <span className={styles.switchKnob} />
               </span>
+            </button>
+          </div>,
+          document.body,
+        )}
+
+      {/* The free space of a lane is the lane itself: a right-click there
+          names that column and opens the editor already on it. */}
+      {columnMenu &&
+        createPortal(
+          <div
+            ref={columnMenuRef}
+            className={styles.menu}
+            style={{
+              left: columnMenuPos?.x ?? columnMenu.x,
+              top: columnMenuPos?.y ?? columnMenu.y,
+              visibility: columnMenuPos ? "visible" : "hidden",
+            }}
+            role="menu"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuItem}
+              data-column-settings-command=""
+              onClick={() => configureColumn(columnMenu.columnId)}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <rect
+                  x="3.5"
+                  y="5"
+                  width="4.4"
+                  height="14"
+                  rx="1.4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+                <rect
+                  x="9.8"
+                  y="5"
+                  width="4.4"
+                  height="14"
+                  rx="1.4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+                <rect
+                  x="16.1"
+                  y="5"
+                  width="4.4"
+                  height="14"
+                  rx="1.4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+              </svg>
+              {t("chat.boardColumnSettingsNamed", { name: columnMenu.name })}
             </button>
           </div>,
           document.body,

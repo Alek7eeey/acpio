@@ -840,9 +840,9 @@ describe("BoardPage custom columns", () => {
     expect(container.querySelectorAll("[data-task-grip]").length).toBe(0);
   });
 
-  // One way into the columns editor: the button beside "Add folder" in the
+  // One button into the columns editor: the one beside "Add folder" in the
   // rail. The strip itself ends with the last lane — no add slot, and no
-  // per-lane ⋯ menu in the heads.
+  // per-lane ⋯ menu in the heads; its free space answers a right-click instead.
   it("opens the columns editor from the rail button, not from the strip", async () => {
     const { container } = renderBoard();
     await screen.findByText("Fix the login bug");
@@ -855,6 +855,37 @@ describe("BoardPage custom columns", () => {
     await userEvent.click(within(rail).getByRole("button", { name: "Board columns" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.querySelectorAll("[data-column-id]").length).toBe(4);
+  });
+
+  // The free space of a lane is the lane: a right-click there names that
+  // column, and the editor opens on it — not on the column arranged last.
+  it("opens the columns editor on the column whose free space was right-clicked", async () => {
+    const { container } = renderBoard();
+    await screen.findByText("Fix the login bug");
+
+    fireEvent.contextMenu(container.querySelector('[data-column="wait"]') as HTMLElement);
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Configure column “Wait”" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const pressed = [...dialog.querySelectorAll("[data-column-id]")]
+      .filter((el) => el.getAttribute("aria-pressed") === "true")
+      .map((el) => el.getAttribute("data-column-id"));
+    expect(pressed).toEqual(["wait"]);
+  });
+
+  // A press on a card is the card's: the lane's menu must not open under the
+  // menu the card put there.
+  it("leaves a press on a card to the card's own menu", async () => {
+    const { container } = renderBoard();
+    const card = (await screen.findByText("Fix the login bug")).closest(
+      "[data-task-id]",
+    ) as HTMLElement;
+    fireEvent.contextMenu(card);
+
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(container.querySelector("[data-column-settings-command]")).toBeNull();
   });
 
   // The toolbar's heart narrows the board to its starred cards — a filter over

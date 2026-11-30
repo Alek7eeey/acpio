@@ -310,6 +310,7 @@ export const en = {
     boardColumnDelete: "Delete column",
     boardColumnHomeHint: "A stage column cannot be deleted",
     boardColumnSettings: "Configure column",
+    boardColumnSettingsNamed: "Configure column “{{name}}”",
     boardColumnAll: "All columns",
     boardReturnToFlow: "Back to the workflow",
     boardAddTask: "New task",
