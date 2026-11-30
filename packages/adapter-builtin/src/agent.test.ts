@@ -2430,6 +2430,150 @@ describe("builtin provider routing", () => {
     }
   });
 
+  it("keeps a dead call's retry on the bytes the steps already went out with", async () => {
+    // The shape a flaky relay leaves: no answer at all on the step after two
+    // tool calls, one of which thought. The retry rebuilds the request from a
+    // transcript that now carries reasoning, and the decision about the echo
+    // must not be taken again there — the steps below it have already crossed
+    // the wire, and the provider's cache stops at the first of them (see the
+    // refusal half of the rule in `loop.test.ts`).
+    const bodies: Array<{ messages?: Array<Record<string, unknown>> }> = [];
+    let requests = 0;
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        requests += 1;
+        bodies.push(JSON.parse(body) as { messages?: Array<Record<string, unknown>> });
+        const chunk = (payload: Record<string, unknown>) => `data: ${JSON.stringify(payload)}\n\n`;
+        const delta = (message: Record<string, unknown>, finish: string | null = null) => ({
+          id: "c1",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "stub",
+          choices: [{ index: 0, delta: message, finish_reason: finish }],
+        });
+        if (requests === 3) {
+          // The call dies under the client with no answer at all — the picture
+          // earned it upstream, and nothing about the echo comes back.
+          req.socket.destroy();
+          return;
+        }
+        res.setHeader("content-type", "text/event-stream");
+        if (requests === 1) {
+          // A step that acts without a word of reasoning: it crosses the wire
+          // bare, and that is the step a retaken decision would refill.
+          res.write(
+            chunk(
+              delta({
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call-1",
+                    type: "function",
+                    function: { name: "bash", arguments: '{"command":"echo hi"}' },
+                  },
+                ],
+              }),
+            ),
+          );
+          res.write(chunk(delta({}, "tool_calls")));
+          res.write("data: [DONE]\n\n");
+          res.end();
+          return;
+        }
+        if (requests === 2) {
+          // The next step thinks: from here the transcript carries reasoning,
+          // which is what a retaken decision would read as its answer.
+          res.write(chunk(delta({ role: "assistant", reasoning_content: "думаю" })));
+          res.write(
+            chunk(
+              delta({
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call-2",
+                    type: "function",
+                    function: { name: "bash", arguments: '{"command":"echo bye"}' },
+                  },
+                ],
+              }),
+            ),
+          );
+          res.write(chunk(delta({}, "tool_calls")));
+          res.write("data: [DONE]\n\n");
+          res.end();
+          return;
+        }
+        res.write(chunk(delta({ role: "assistant", content: "готово" })));
+        res.write(
+          chunk({
+            id: "c1",
+            object: "chat.completion.chunk",
+            created: 0,
+            model: "stub",
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          }),
+        );
+        res.write("data: [DONE]\n\n");
+        res.end();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("stub did not bind a port");
+    const dir = tempDir();
+    try {
+      const { call } = boot(
+        {
+          builtinProviders: [
+            {
+              id: "p1",
+              name: "Relay",
+              url: `http://127.0.0.1:${address.port}/v1`,
+              apiKey: "",
+              models: [{ id: "m1", label: "M1", contextWindow: 8_000 }],
+            },
+          ],
+        },
+        dir,
+        (method) => {
+          if (method === "session/request_permission") {
+            return { outcome: { outcome: "selected", optionId: "allow_once" } };
+          }
+          if (method === "terminal/create") return { terminalId: "t1" };
+          if (method === "terminal/output") return { output: "hi\n" };
+          return {};
+        },
+      );
+      await call<{ sessionId: string }>("session/new", { cwd: dir });
+      const res = await call<{ stopReason: string }>("session/prompt", {
+        prompt: [{ type: "text", text: "hi" }],
+      });
+      expect(res.stopReason).toBe("end_turn");
+      // The refused call was made again, with the work it had produced kept.
+      expect(requests).toBe(4);
+      const acting = (index: number) =>
+        (bodies[index]?.messages ?? []).filter(
+          (message) => message.role === "assistant" && Array.isArray(message.tool_calls),
+        );
+      expect(acting(2)).toHaveLength(2);
+      // The retry's bytes: the step that went out bare is still bare, and the
+      // one that thought still carries its own reasoning. Anything else ends the
+      // provider's cached prefix at the first step, which is the bill the two
+      // chats paid.
+      expect(acting(3)).toHaveLength(2);
+      expect(acting(3)[0]).not.toHaveProperty("reasoning_content");
+      expect(JSON.stringify(acting(3)[0])).toBe(JSON.stringify(acting(2)[0]));
+      expect(acting(3)[1]?.reasoning_content).toBe("думаю");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it("keeps the echo decision when the answer that failed was already accepted", async () => {
     // The incident (chat 74e07024): a request came back `200` and then died with
     // an empty body, the turn retried, and the rerun took the echo again — six

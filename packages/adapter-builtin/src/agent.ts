@@ -50,6 +50,7 @@ import {
   foldInjected,
   hasReasoning,
   MAX_TURN_ATTEMPTS,
+  retakesEcho,
   isToolImagesNote,
   maskToolResults,
   pruneMessages,
@@ -2025,8 +2026,10 @@ export class BuiltinAgent implements InProcessAgentTransport {
    * a cached one, so the question may be asked again and the rerun can satisfy
    * an endpoint that demands the echo (`400 … The reasoning_content in the
    * thinking mode must be passed back to the API`) at the cost of one break
-   * the reader would have paid anyway. The same holds only for a refusal — an
-   * answer the endpoint accepted does not give the decision back (see `turn`).
+   * the reader would have paid anyway. The same holds only for a refusal, and
+   * only one that names the echo — an accepted answer does not give the
+   * decision back, and neither does a failure about something else (see
+   * `retakesEcho`).
    */
   private echoReasoning(): boolean {
     if (this.echoThinking === undefined) this.echoThinking = hasReasoning(this.messages);
@@ -3257,7 +3260,12 @@ export class BuiltinAgent implements InProcessAgentTransport {
         try {
           return await turnOnce();
         } catch (err) {
-          if (!(this.answerStatus && this.answerStatus < 400)) this.echoThinking = undefined;
+          // Only a refusal that names the echo takes the decision back: the
+          // rerun that fills it rewrites messages that already crossed the wire,
+          // and any other failure — an image the upstream cannot read (chat
+          // 0d9f0e26, 46 of 116 messages re-billed) — would pay that for an
+          // answer the endpoint never wanted.
+          if (retakesEcho(this.answerStatus, err)) this.echoThinking = undefined;
           throw err;
         }
       };

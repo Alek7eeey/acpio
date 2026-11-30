@@ -11,6 +11,7 @@ import {
   pruneMessages,
   renderTranscript,
   repairToolPairs,
+  retakesEcho,
   runTurn,
   runTurnWithRetry,
   TOOL_IMAGES_NOTE,
@@ -1352,6 +1353,42 @@ describe("runTurnWithRetry", () => {
  * history changes at compaction, on a turn's own boundary, and nowhere else. A
  * view that keeps its head is a view the provider's prefix cache already holds.
  */
+describe("the echo a failure may take back", () => {
+  const refusal = (message: string) =>
+    new Error(`Модель ответила ошибкой (HTTP 400, https://relay/v1): ${message}`);
+
+  it("hears the demand in the provider's own words, and nothing else", () => {
+    // 2026-11-30: chats `0d9f0e26` and `fd2cec73` paid 46 and 14 messages of
+    // prefix for a 400 about a picture. Any refusal took the echo decision
+    // back, the retry asked the transcript again, and the steps that had
+    // already crossed the wire grew `reasoning_content: ""`.
+    expect(
+      retakesEcho(
+        400,
+        refusal("The `reasoning_content` in the thinking mode must be passed back to the API."),
+      ),
+    ).toBe(true);
+    expect(
+      retakesEcho(
+        400,
+        refusal(
+          "Upstream request failed: [invalid_request_error] .messages[41].image[0]: " +
+            "You have uploaded an unsupported image.",
+        ),
+      ),
+    ).toBe(false);
+    // A call that never answered says nothing about the echo either.
+    expect(retakesEcho(undefined, new Error("socket hang up"))).toBe(false);
+    // An accepted answer is cached whatever its stream did next.
+    expect(retakesEcho(200, refusal("reasoning_content is required"))).toBe(false);
+    // A retried call keeps the provider's words in `errors[]`, and the body on
+    // `responseBody`: both are the same demand.
+    expect(
+      retakesEcho(400, { errors: [{ responseBody: '{"error":{"message":"reasoning_content is required"}}' }] }),
+    ).toBe(true);
+  });
+});
+
 describe("the view between steps", () => {
   /** The turn's own `prepareStep`, as the SDK would have called it. */
   async function stepOf(

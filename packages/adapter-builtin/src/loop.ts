@@ -1305,3 +1305,55 @@ function firstLineError(err: unknown): string {
   const message = (err instanceof Error ? err.message : String(err)).split("\n", 1)[0] ?? "";
   return message.length > 160 ? `${message.slice(0, 160)}…` : message;
 }
+
+/**
+ * Every string a failed call carries: the message `describeStreamError` shaped
+ * for it, the raw `responseBody`, and the per-attempt errors a retried call
+ * hides in `errors[]`. Which of them holds the provider's own words depends on
+ * where the call died, so the refusal is read out of all of them.
+ */
+function failureText(value: unknown, depth = 0): string {
+  if (depth > 4 || value === undefined || value === null) return "";
+  if (typeof value === "string") return value;
+  if (typeof value !== "object" && !(value instanceof Error)) return String(value);
+  const row = value as {
+    message?: unknown;
+    responseBody?: unknown;
+    cause?: unknown;
+    errors?: unknown;
+  };
+  const parts: string[] = [];
+  if (typeof row.message === "string") parts.push(row.message);
+  if (typeof row.responseBody === "string") parts.push(row.responseBody);
+  if (Array.isArray(row.errors)) {
+    for (const error of row.errors) parts.push(failureText(error, depth + 1));
+  }
+  if (row.cause) parts.push(failureText(row.cause, depth + 1));
+  return parts.join("\n");
+}
+
+/**
+ * Does this failure ask for the reasoning echo?
+ *
+ * The echo decision may be taken again only on this failure (see
+ * `echoReasoning`): the rerun that fills it adds `reasoning_content` to
+ * messages that already crossed the wire, and the provider's cache ends at the
+ * first of them. A refusal about anything else — an image the upstream cannot
+ * read cost chats `0d9f0e26` and `fd2cec73` 46 and 14 messages on 2026-11-30 —
+ * must leave the decision, and with it the prefix, alone.
+ */
+export function demandsReasoningEcho(value: unknown): boolean {
+  return /reasoning[_ -]?content|reasoning (?:is )?(?:required|missing)/i.test(failureText(value));
+}
+
+/**
+ * Whether a failed attempt may take the echo decision back.
+ *
+ * Both halves have to hold: the answer was refused or never came (an accepted
+ * one was read and cached whatever its stream did next, chat 74e07024), and it
+ * was refused *for the echo* — see `demandsReasoningEcho`.
+ */
+export function retakesEcho(status: number | undefined, err: unknown): boolean {
+  if (status !== undefined && status < 400) return false;
+  return demandsReasoningEcho(err);
+}
