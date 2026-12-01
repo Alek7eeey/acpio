@@ -1140,6 +1140,8 @@ export const ru = {
     loadingBranches: "Загрузка веток…",
     openChanges: "Открыть изменения",
     closeChanges: "Закрыть изменения",
+    expandFull: "Развернуть на весь экран",
+    collapseFull: "Выйти из полноэкранного режима",
     changedFiles: "{{count}} изменено",
     checkoutFailed: "Не удалось переключить ветку",
     checkoutOk: "Ветка переключена",

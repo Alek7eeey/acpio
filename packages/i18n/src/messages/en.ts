@@ -1123,6 +1123,8 @@ export const en = {
     loadingBranches: "Loading branches…",
     openChanges: "Open changes",
     closeChanges: "Close changes",
+    expandFull: "Expand to full screen",
+    collapseFull: "Leave full screen",
     changedFiles: "{{count}} changed",
     checkoutFailed: "Could not switch branch",
     checkoutOk: "Branch switched",

@@ -216,6 +216,24 @@ describe("GitChangesSidePanel", () => {
     expect(docked.parentElement).not.toBe(document.body);
   });
 
+  it("expands to the whole viewport from its header, and Escape brings the dock back", async () => {
+    const user = userEvent.setup();
+    const { container } = renderPanel();
+    await waitFor(() => expect(fileRow("src/a.ts")).toBeTruthy());
+
+    await user.click(screen.getByRole("button", { name: "Развернуть на весь экран" }));
+    const full = screen.getByRole("complementary", { name: "Git" });
+    expect(container.contains(full)).toBe(false);
+    expect(full.parentElement).toBe(document.body);
+    // Still the panel the reader was reading, not a second copy of it.
+    expect(fileRow("src/a.ts")).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(container.contains(screen.getByRole("complementary", { name: "Git" }))).toBe(true),
+    );
+  });
+
   it("draws a changed file by its type and marks the status as a letter", async () => {
     renderPanel();
 

@@ -124,8 +124,8 @@ function readStoredNavigatorWidth(): number | null {
 }
 
 /**
- * The bar a phone takeover shows in place of the shell header it covers: what
- * the panel is, and the way back out of it.
+ * The bar a takeover or a full view shows in place of the shell header it covers:
+ * what the panel is, and the way back out of it.
  */
 function StageHeader({ onBack }: { onBack: () => void }) {
   const t = useT();
@@ -189,6 +189,8 @@ export function GitChangesSidePanel({
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
+  /** The reader asked for the whole screen: the dock, and the chat beside it, step aside. */
+  const [fullscreen, setFullscreen] = useState(false);
   /** Fetch and the stash pair are rare next to pull/push: they live behind one button. */
   const [opsAnchor, setOpsAnchor] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const opsRef = useRef<HTMLButtonElement | null>(null);
@@ -660,6 +662,7 @@ export function GitChangesSidePanel({
     // The panel is hidden, not unmounted: close/reopen starts on the board, not
     // on the sheet or the full view the reader left behind.
     setNavigatorOpen(false);
+    setFullscreen(false);
     void refreshStatus().then(() => {
       void refreshCommits();
     });
@@ -739,6 +742,17 @@ export function GitChangesSidePanel({
     observer.observe(root);
     return () => observer.disconnect();
   }, [toolsEl, toolsLeadEl, tab]);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    // Bubble phase: a menu or a sheet that already claimed Escape keeps the view
+    // open, and the second press is what leaves the whole-screen review.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFullscreen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [fullscreen]);
 
   useEffect(() => {
     if (!navigatorOpen) return;
@@ -1380,6 +1394,30 @@ export function GitChangesSidePanel({
           ) : (
             <span className={styles.navTitle}>{t("git.title")}</span>
           )}
+          {sheetNavigator || takeover ? null : (
+            <button
+              type="button"
+              className={styles.iconBtn}
+              onClick={() => setFullscreen((open) => !open)}
+              title={fullscreen ? t("git.collapseFull") : t("git.expandFull")}
+              aria-label={fullscreen ? t("git.collapseFull") : t("git.expandFull")}
+              aria-pressed={fullscreen}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d={
+                    fullscreen
+                      ? "M4 9h5V4M20 9h-5V4M20 15h-5v5M4 15h5v5"
+                      : "M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5"
+                  }
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
           {sheetNavigator ? null : (
             <button
               type="button"
@@ -1720,10 +1758,19 @@ export function GitChangesSidePanel({
     />
   ) : null;
 
+  /**
+   * A takeover and a full view both cover the shell header, so an empty state has
+   * no header to lean on and draws its own bar — the way back out of the view.
+   */
+  const stageExit =
+    takeover || fullscreen ? (
+      <StageHeader onBack={takeover ? onClose : () => setFullscreen(false)} />
+    ) : null;
+
   const panelClasses = [
     styles.panel,
     overlay && styles.panelOverlay,
-    takeover && styles.panelTakeover,
+    (takeover || fullscreen) && styles.panelTakeover,
     sheetNavigator && styles.panelSheetNav,
     resizing && styles.resizing,
   ]
@@ -1742,7 +1789,7 @@ export function GitChangesSidePanel({
         } as CSSProperties
       }
     >
-      {!overlay ? (
+      {!overlay && !fullscreen ? (
         <div
           className={styles.splitter}
           onPointerDown={onSplitterDown}
@@ -1758,8 +1805,7 @@ export function GitChangesSidePanel({
       ) : null}
       {repoPending ? (
         <>
-          {/* A takeover covers the shell header: its own bar carries the way back. */}
-          {takeover ? <StageHeader onBack={onClose} /> : null}
+          {stageExit}
           <div className={`${styles.empty} ${styles.emptyLoading}`}>
             <span className={styles.loaderSpin} aria-hidden />
             {t("git.initializing")}
@@ -1767,7 +1813,7 @@ export function GitChangesSidePanel({
         </>
       ) : !status?.repo ? (
         <>
-          {takeover ? <StageHeader onBack={onClose} /> : null}
+          {stageExit}
           <div className={styles.empty}>{t("git.noRepo")}</div>
         </>
       ) : (
@@ -1862,5 +1908,5 @@ export function GitChangesSidePanel({
    * portalled to the body so no page container (or its `container-type`) can clip
    * them, and no ancestor stacking context can hold them under the shell header.
    */
-  return takeover ? createPortal(panel, document.body) : panel;
+  return takeover || fullscreen ? createPortal(panel, document.body) : panel;
 }

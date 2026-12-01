@@ -41,10 +41,11 @@
 }
 
 /**
- * Phone: the whole viewport, not the slice the shell leaves between its header
- * and its chat dock. Portalled to the body (see the component), so it also sits
- * above the shell chrome — the header costs no height here and the chats sheet
- * stays out of reach until the review is closed.
+ * The whole viewport, not the slice a dock leaves: the phone takeover, and the
+ * desktop reader expanding the tab from its own header. Portalled to the body
+ * (see the component), so it also sits above the shell chrome — the header costs
+ * no height here and nothing of the chat stays beside it. Under dialogs (500)
+ * and toasts (400), which must still be able to appear over it.
  */
 .panelTakeover {
   position: fixed;
@@ -66,11 +67,9 @@
 }
 
 /**
- * Full view: the whole screen, not a wider dock. Portalled to the body (see the
- * component), fixed to the viewport and above the shell chrome — under dialogs
- * (500) and toasts (400), which must still be able to appear over it.
+ * The bar a takeover or a full view shows in place of the shell header it covers:
+ * what the panel is, and the way back out of it.
  */
-/* The bar a phone takeover shows in place of the shell header it covers. */
 .stageHead {
   flex: 0 0 auto;
   display: flex;
