@@ -99,6 +99,8 @@ const ACTIVE_SESSION_KEY = "acpio.activeSessionId";
 const SIDEBAR_OPEN_KEY = "acpio.sidebarOpen.v1";
 /** The settings nav collapses independently of the chat tree, so it keeps its own. */
 const SETTINGS_SIDEBAR_OPEN_KEY = "acpio.sidebarOpen.settings.v1";
+/** The board's project rail folds on its own, and stays folded across a reload. */
+const BOARD_RAIL_OPEN_KEY = "acpio.boardRailOpen.v1";
 
 /** Which sidebar the live `sidebarOpen` flag describes. */
 export type SidebarPanel = "tree" | "settings";
@@ -1927,6 +1929,28 @@ function readStoredSidebarOpen(panel: SidebarPanel): boolean {
   }
 }
 
+/**
+ * The board rail is folded once and stays folded: a reload used to bring it back
+ * open, undoing a choice the reader made for their screen. Read synchronously so
+ * the first paint is already folded.
+ */
+function readStoredBoardRailOpen(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem(BOARD_RAIL_OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function writeStoredBoardRailOpen(open: boolean) {
+  try {
+    localStorage.setItem(BOARD_RAIL_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
+
 /** Mirror of {@link readStoredSidebarOpen} — mobile sheet toggles are not kept. */
 function writeStoredSidebarOpen(panel: SidebarPanel, open: boolean) {
   if (typeof window === "undefined" || window.innerWidth < 900) return;
@@ -2486,7 +2510,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   adaptersLoaded: false,
   sidebarOpen: readStoredSidebarOpen("tree"),
   boardFoldersOpen: false,
-  boardRailOpen: true,
+  boardRailOpen: readStoredBoardRailOpen(),
   openBoardId: null,
   boardFilterCwd: {},
   boardFavoritesOnly: {},
@@ -4100,6 +4124,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setBoardRailOpen(open) {
+    writeStoredBoardRailOpen(open);
     set({ boardRailOpen: open });
   },
 
