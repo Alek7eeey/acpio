@@ -4656,7 +4656,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     if (event.type === "error") {
-      set({ error: event.message });
+      // A failure of another chat (a board card, a pane the reader left) lands in
+      // whatever chat is open — name it, or a card's timeout reads as this chat's
+      // own (the review that never timed out, chat 88b2e7ba).
+      const owner =
+        event.sessionId && event.sessionId !== get().activeSessionId
+          ? get().sessions.find((s) => s.id === event.sessionId)?.title?.trim()
+          : undefined;
+      set({ error: owner ? `${owner}: ${event.message}` : event.message });
       rememberDiagnosticsError(event.message, "ws");
       void submitAutoErrorDump(event.message);
       const provider = get().activeSession?.provider ?? get().settings.defaultProvider;
