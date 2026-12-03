@@ -6168,9 +6168,10 @@ function ChatThread() {
           : at
             ? Math.min(Math.max(at.end, start), current.length)
             : (el?.selectionEnd ?? start);
-      // Appending keeps the insert off the word it lands after.
+      // The insert keeps off the word on its left, or two files pasted one
+      // after another glue their names into one.
       const body =
-        at === "end" && current.length > 0 && !/\s$/.test(current)
+        start > 0 && !/\s/.test(current[start - 1]!) && !/^\s/.test(insertion)
           ? ` ${insertion}`
           : insertion;
       const next = current.slice(0, start) + body + current.slice(end);

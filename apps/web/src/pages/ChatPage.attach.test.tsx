@@ -317,6 +317,22 @@ describe("the link an attached file writes into the composer", () => {
     ).toEqual(["notes.txt", "plan.md"]);
   });
 
+  // The caret sits right after the name a paste wrote, so a second paste lands
+  // on top of the first: without a space the two names read as one file.
+  it("keeps a second paste off the name of the first", async () => {
+    const { container } = renderComposer();
+    const textarea = container.querySelector<HTMLTextAreaElement>("textarea")!;
+    await screen.findByLabelText("Остановить");
+    fireEvent.change(textarea, { target: { value: "" } });
+
+    pasteImage(textarea);
+    await waitFor(() => expect(textarea.selectionStart).toBe("screenshot.png".length));
+
+    pasteImage(textarea);
+
+    await waitFor(() => expect(textarea.value).toBe("screenshot.png screenshot.png"));
+  });
+
   // The server renames a file whose name is taken, and the text has to follow:
   // a name in the message that no file answers to is a link to nothing.
   it("follows the name the server had to give", async () => {
@@ -378,7 +394,7 @@ describe("the link an attached file writes into the composer", () => {
     expect(pill.className).not.toContain(styles.pillPainted);
 
     pasteImage(textarea);
-    await waitFor(() => expect(textarea.value).toBe("приветscreenshot.png"));
+    await waitFor(() => expect(textarea.value).toBe("привет screenshot.png"));
     expect(pill.className).toContain(styles.pillPainted);
   });
 
