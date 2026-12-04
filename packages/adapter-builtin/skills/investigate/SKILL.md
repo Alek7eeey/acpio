@@ -1,6 +1,6 @@
 ---
 name: investigate
-description: Work out how a behaviour actually happens — trace the path through the code, prove every hop with a file, a command or a commit, and report the mechanism. Use for "how does X work", "where does this come from", "why is this happening" when the answer has to be traceable; read-only, nothing is edited.
+description: Work out why a behaviour is what it is — the cause in plain language, how to reproduce it (in business terms and in the code), and the options for fixing it. Use for "how does X work", "where does this come from", "why is this happening"; read-only, nothing is edited.
 read-only: true
 ---
 
@@ -15,7 +15,7 @@ read-only: true
   summary that happens to sound right;
 - not the fix. A proven cause then goes to `verify-bugfix` (it makes the change and its
   failing check) or to `plan` when the change is bigger than one hunk. This turn ends
-  with the mechanism understood.
+  with the cause understood and the options put, no code touched.
 
 ## The turn
 
@@ -36,14 +36,28 @@ trace concludes, it concludes in the chat.
   the reader sees. What runs after it is detail, and detail past that line is noise.
 - Say which state got it there: the value written a screen earlier, the caller that
   passed nothing, the cache keyed on the wrong thing, the branch that falls through.
+- The file never lands in the answer: a hop is `file:line` plus one line of what that
+  code does. Quote only the deciding lines, and only where the cause cannot be read
+  without them.
 
 ## The report
 
-- The mechanism in one or two lines first: "X happens because A writes B and C reads it
-  as D". The reader stops reading here when that is enough.
-- Then the trace, hop by hop, each with its evidence — the evidence is the deliverable,
-  not a garnish on it.
-- Then what was ruled out (one line each, with the command that ruled it out) and what
-  stayed unknown. A gap named as a gap is worth more than a plausible filling.
-- Close with one line naming the code a change would have to touch, and stop there: no
-  diff, no patch, no "shall I implement it?".
+The reader has to get the answer in one pass, without opening anything. Always these
+blocks, in this order:
+
+1. **What happens** — one or two lines of plain language: what the reader sees and why.
+   No function names, no paths; when that is already enough, it is the whole answer.
+2. **The cause** — the line that decides the behaviour: `file:line` and what is wrong
+   with it. At most three or four lines of quoted code, and only where the cause cannot
+   be read without them.
+3. **How to reproduce** — a short list, on both levels:
+   - in business terms: what the user does and with which data ("task without an
+     assignee → Save → the list shows an empty assignee");
+   - in the code: two to four steps "`file:line` — what happens", one line each.
+4. **What can be done** — two or three options, each saying what changes, what it fixes
+   and what it costs. Name the one you would pick in a single line, but leave the choice
+   to the reader. Options are words: no diff, no patch, nothing is implemented here.
+5. **What stayed unknown** — only when something did, one line.
+
+What the answer never carries: file dumps and listings, a tour of how the project is
+built, the story of the search ("first I looked at…"), and paths that decide nothing.
