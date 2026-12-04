@@ -1258,16 +1258,16 @@
   color: var(--danger);
 }
 
-/* The agent a task is done with, beside the folder chip: the outlined pill the
-   chat tree's rows wear, kept quiet so the folder name stays the louder one,
-   and clamped so a long agent name never pushes the chip out. */
+/* The agent a task is done with and the model it answers from, in one pill:
+   the outlined pill the chat tree's rows wear, kept quiet so the folder name
+   stays the louder one. */
 .agentBadge {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  max-width: 8rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 100%;
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -1278,9 +1278,41 @@
   color: var(--text-secondary);
 }
 
+.agentBadgeName,
+.agentBadgeModel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentBadgeName {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+/* The model half gives way first: the agent is the shorter, steadier word. */
+.agentBadgeModel {
+  flex: 0 1 auto;
+  font-weight: 600;
+}
+
+.agentBadgeSep {
+  flex: 0 0 auto;
+  opacity: 0.6;
+}
+
 /* An agent that is not available right now reads as such without a tooltip. */
 .agentBadgeOff {
   opacity: 0.55;
+}
+
+/* Who runs the card and on what model: its own line under the folder, so a
+   264px lane ellipsizes the model name instead of squeezing the pill. */
+.cardMeta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .cardSpacer {

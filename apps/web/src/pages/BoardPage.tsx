@@ -1641,6 +1641,9 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const tasks = useAppStore((s) => s.boardSessions);
   const defaultCwd = useAppStore((s) => s.settings.defaultCwd ?? "");
   const preferredProvider = useAppStore((s) => s.settings.defaultProvider ?? null);
+  /** What a card's model chip falls back to while nothing is pinned to it. */
+  const defaultModel = useAppStore((s) => s.settings.defaultModel ?? "");
+  const defaultModelByProvider = useAppStore((s) => s.settings.defaultModelByProvider);
   /** Look of the "Add task" placeholder an empty group offers (settings). */
   const boardAddCardStyle = useAppStore((s) => s.settings.boardAddCardStyle ?? "card");
   /** Whether the new-task form offers its agent picker (on unless switched off). */
@@ -3452,9 +3455,20 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   /** The prompt mode a card's chat sends in — `agent` unless one was picked. */
   const taskMode = (task: SessionDto) => composerModes[task.id] ?? "agent";
 
+  /** The model a card runs on: its own pick, else the agent's default (settings). */
+  const taskModelLabel = (task: SessionDto) =>
+    modelDisplayName(
+      task.model?.trim() ||
+        defaultModelByProvider?.[task.provider] ||
+        (preferredProvider === task.provider ? defaultModel : ""),
+      undefined,
+      t("models.auto"),
+    );
+
   const renderCard = (task: SessionDto, group: TodoGroup | null) => {
     const column = columnOf(task);
     const mode = taskMode(task);
+    const modelLabel = taskModelLabel(task);
     const inTodo = column.id === todoColumnId;
     const index = group ? group.tasks.findIndex((item) => item.id === task.id) : -1;
     const dropHint = taskDropHint?.id === task.id ? taskDropHint.position : null;
@@ -3521,16 +3535,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           {/* The folder's tag rides on the card, so it is read in every
               column — Todo already wears it on the lane head. */}
           {!inTodo ? renderFolderTag(task.cwd) : null}
-          {/* Who the task is done with, right next to where it runs: the same
-              label the chat tree's row badge wears. */}
-          <span
-            className={`${styles.agentBadge}${
-              agentAvailability[task.provider] === false ? ` ${styles.agentBadgeOff}` : ""
-            }`}
-            title={harnessLabel(task.provider, adapters)}
-          >
-            {harnessLabel(task.provider, adapters)}
-          </span>
           <span className={styles.cardSpacer} />
           <span className={styles.cardActions}>
             {/* A card that never ran can be started from wherever it stands: a
@@ -3641,6 +3645,25 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 />
               </svg>
             </button>
+          </span>
+        </div>
+        {/* Who the card runs on and on what model, in one pill: a line of its
+            own under the folder, so a narrow lane ellipsizes the model name
+            rather than squeezing the agent beside it. */}
+        <div className={styles.cardMeta}>
+          <span
+            className={`${styles.agentBadge}${
+              agentAvailability[task.provider] === false ? ` ${styles.agentBadgeOff}` : ""
+            }`}
+            title={`${harnessLabel(task.provider, adapters)} · ${modelLabel}`}
+          >
+            <span className={styles.agentBadgeName}>
+              {harnessLabel(task.provider, adapters)}
+            </span>
+            <span className={styles.agentBadgeSep} aria-hidden>
+              ·
+            </span>
+            <span className={styles.agentBadgeModel}>{modelLabel}</span>
           </span>
         </div>
         {headline ? <p className={styles.cardTitle}>{headline}</p> : null}

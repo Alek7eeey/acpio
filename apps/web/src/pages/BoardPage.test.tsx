@@ -191,6 +191,33 @@ describe("BoardPage card headline", () => {
     expect(screen.getAllByText("Fix the login bug")).toHaveLength(1);
   });
 
+  // The card says what its task runs on: the model pinned to it…
+  it("names the model its task is pinned to, next to the agent", async () => {
+    useAppStore.setState({
+      boardSessions: [{ ...task, model: "pmuuvdc2xm3dz::deepseek-v4.1-flash" }],
+    });
+    renderBoard();
+
+    const chip = await screen.findByText("Deepseek V4.1 Flash");
+    expect(chip.closest("[data-task-id]")).toBeTruthy();
+  });
+
+  // …and, with nothing pinned, the agent's default from settings; with none
+  // there either the chip says «auto» rather than naming a model nobody picked.
+  it("falls back to the agent's default model, and says auto without one", async () => {
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, defaultModelByProvider: { omp: "openai/gpt-5.2" } },
+      boardSessions: [{ ...task, model: null }],
+    });
+    const { unmount } = renderBoard();
+    await screen.findByText("GPT 5.2");
+    unmount();
+
+    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    renderBoard();
+    await screen.findByText("auto");
+  });
+
   // A task without a description falls back to the title as its body text.
   it("uses the title as the body when there is no description", async () => {
     useAppStore.setState({
