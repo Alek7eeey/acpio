@@ -44,6 +44,7 @@ import { OptionPicker } from "../components/OptionPicker";
 import { ShareLinkTip, useShareLinkTip } from "../components/ShareLinkTip";
 import { chatLink } from "../lib/shareLink";
 import { PickButton } from "../components/PathPickField";
+import { ServerFolderBrowseDialog } from "../components/ServerFolderBrowseDialog";
 import { SlashCommandMenu } from "../components/SlashCommandMenu";
 import { ModeHoverMenu } from "../components/ModeMenu";
 import { api } from "../lib/api";
@@ -1851,6 +1852,12 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     };
   }, [deriveTask, deriveAgent, deriveModel, taskEffortPicker]);
   const [railOpen, setRailOpen] = useState(false);
+  // The folders dialog's own "Добавить папку" browses in the page: a board
+  // folder is a path on the server's disk, and the OS dialog that a
+  // `PickButton` would open there is drawn by the server process — a window
+  // that can fail to appear at all, leaving the request to time out five
+  // minutes later as if the button were dead.
+  const [browseOpen, setBrowseOpen] = useState(false);
   const [mcpCwd, setMcpCwd] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<SessionDto | null>(null);
   /** The Todo card being rewritten: its edit form is the new-task form. */
@@ -5160,15 +5167,13 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 <p className={styles.modalText}>{t("chat.boardNoFolders")}</p>
               )}
               <div className={styles.modalActions}>
-                <PickButton
+                <button
+                  type="button"
                   className={styles.ghostBtn}
-                  caption={t("chat.boardAddFolder")}
-                  start={defaultCwd}
-                  onPick={(path) => {
-                    const folders = board?.folders ?? [];
-                    if (!folders.includes(path)) void setBoardFolders(boardId, [...folders, path]);
-                  }}
-                />
+                  onClick={() => setBrowseOpen(true)}
+                >
+                  {t("chat.boardAddFolder")}
+                </button>
                 <button
                   type="button"
                   className={styles.primaryBtn}
@@ -5373,6 +5378,17 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           <McpFolderDialog open cwd={mcpCwd} onClose={() => setMcpCwd(null)} />,
           document.body,
         )}
+
+      <ServerFolderBrowseDialog
+        open={browseOpen}
+        initialPath={defaultCwd}
+        onClose={() => setBrowseOpen(false)}
+        onSelect={(path) => {
+          const folders = board?.folders ?? [];
+          setBrowseOpen(false);
+          if (!folders.includes(path)) void setBoardFolders(boardId, [...folders, path]);
+        }}
+      />
 
       {newTaskPicker && (
         <CreateSessionFolderPicker
