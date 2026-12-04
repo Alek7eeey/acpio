@@ -96,10 +96,12 @@ describe("MediaDiff", () => {
 
     const { container } = renderDiff();
 
-    // The revision holds nothing: one picture, one caption, no empty half.
+    // The revision holds nothing: one picture and no caption to tell it apart
+    // from anything, no empty half.
     await waitFor(() => expect(container.querySelectorAll("img")).toHaveLength(1));
     expect(screen.queryByText("Файла нет в этой версии")).toBeNull();
-    expect(container.querySelector("figure")?.textContent).toContain("Стало");
+    expect(container.querySelector("figcaption")).toBeNull();
+    expect(container.textContent).not.toContain("Стало");
     expect(container.querySelector("[data-sides]")?.getAttribute("data-sides")).toBe("1");
   });
 

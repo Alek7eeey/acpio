@@ -88,6 +88,7 @@ export function MediaDiff({
 
   /** The format is the same on both sides: it is the file's own extension. */
   const kind = previewKindOf(path, infos?.find((info) => info.mime)?.mime ?? null);
+  const shown = infos?.filter((info) => info.exists).length ?? 0;
 
   const openOnDisk = async (side: Side) => {
     try {
@@ -139,13 +140,17 @@ export function MediaDiff({
         /* Only the sides the version actually has: an added file is one column
            of itself, not a picture beside an empty half — the same rule the
            text diff follows for a file git has never seen. */
-        <div className={styles.sides} data-sides={sides.filter((_, index) => infos[index]!.exists).length}>
+        <div className={styles.sides} data-sides={shown}>
           {sides.map((side, index) =>
             infos[index]!.exists ? (
               <figure className={styles.side} key={side.key}>
-                <figcaption className={styles.caption}>
-                  {t(side.key === "before" ? "git.previewBefore" : "git.previewAfter")}
-                </figcaption>
+                {/* A caption tells one column from the other: alone, an added
+                    file is nothing «after» anything. */}
+                {shown > 1 ? (
+                  <figcaption className={styles.caption}>
+                    {t(side.key === "before" ? "git.previewBefore" : "git.previewAfter")}
+                  </figcaption>
+                ) : null}
                 {body(side, infos[index]!)}
               </figure>
             ) : null,
