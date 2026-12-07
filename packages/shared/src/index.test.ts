@@ -552,6 +552,8 @@ describe("DEFAULT_SETTINGS", () => {
     chatHeaderIcons: ["lang", "install", "theme"],
     chatEnterToSend: true,
     chatArrowHistory: true,
+    hotkeys: {},
+    chatShiftModeCycle: true,
     chatShowMessageTime: false,
     chatSplit: true,
     chatAutoTitle: true,

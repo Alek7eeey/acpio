@@ -21,6 +21,8 @@ import { nextComposerMode, type ComposerMode } from "./composerMode";
 export function useShiftModeCycle(
   mode: ComposerMode,
   onPick: (mode: ComposerMode) => void,
+  /** Off (settings): Shift is a plain modifier and the ring never turns. */
+  enabled = true,
 ): {
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onKeyUp: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -36,7 +38,7 @@ export function useShiftModeCycle(
       if (event.key !== "Shift") return;
       const stepped = alone.current;
       alone.current = false;
-      if (stepped && event.currentTarget.value.trim() === "") {
+      if (enabled && stepped && event.currentTarget.value.trim() === "") {
         onPick(nextComposerMode(mode));
       }
     },

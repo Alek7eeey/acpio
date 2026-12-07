@@ -1232,3 +1232,61 @@ describe("Chat title from a model", () => {
     );
   });
 });
+
+// The hotkey page is a form of its own: every row writes itself into the store
+// at once, because the handlers read the store and a key the reader just set
+// must work on the next press — no Save in between.
+describe("Interface → Hotkeys", () => {
+  const renderHotkeys = () => {
+    useAppStore.setState({ settings: DEFAULT_SETTINGS, bootstrapped: true });
+    return render(
+      <MemoryRouter initialEntries={["/settings?section=interface&leaf=hotkeys"]}>
+        <I18nProvider>
+          <SettingsPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+  };
+
+  it("binds the combo the reader presses and saves it at once", async () => {
+    const user = userEvent.setup();
+    renderHotkeys();
+
+    await user.click(screen.getByRole("button", { name: "E" }));
+    await user.keyboard("{Alt>}e{/Alt}");
+
+    await waitFor(() =>
+      expect(apiMock.updateSettings).toHaveBeenCalledWith({ hotkeys: { edit: "Alt+KeyE" } }),
+    );
+    // The store — and with it every handler — carries the new key.
+    expect(useAppStore.getState().settings.hotkeys).toEqual({ edit: "Alt+KeyE" });
+  });
+
+  it("turns a key off with Delete and gives the default back with Reset", async () => {
+    const user = userEvent.setup();
+    renderHotkeys();
+
+    await user.click(screen.getByRole("button", { name: "E" }));
+    await user.keyboard("{Delete}");
+    await waitFor(() =>
+      expect(apiMock.updateSettings).toHaveBeenCalledWith({ hotkeys: { edit: "" } }),
+    );
+    expect(screen.getByRole("button", { name: "Off" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(apiMock.updateSettings).toHaveBeenLastCalledWith({ hotkeys: {} }));
+  });
+
+  it("refuses a combo another action already holds", async () => {
+    const user = userEvent.setup();
+    renderHotkeys();
+
+    // Ctrl+Shift+C is «copy the whole message»: the settings key may not take it.
+    await user.click(screen.getByRole("button", { name: "Ctrl+Shift+," }));
+    await user.keyboard("{Control>}{Shift>}c{/Shift}{/Control}");
+
+    // Nothing is written and the chip keeps the key it had.
+    expect(screen.getByRole("button", { name: "Ctrl+Shift+," })).toBeTruthy();
+    expect(apiMock.updateSettings).not.toHaveBeenCalled();
+  });
+});

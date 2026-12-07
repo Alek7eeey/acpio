@@ -445,6 +445,11 @@ export function settingsSearchIndex(
       "codemirror",
       "F12",
       "Mod-s",
+      t("settings.hotkeyOff"),
+      "переназначить",
+      "выключить",
+      "rebind",
+      "turn off",
     ],
     chat: [
       t("settings.chat"),

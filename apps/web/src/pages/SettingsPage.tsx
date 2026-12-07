@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   BUILD_INFO,
@@ -8,6 +8,10 @@ import {
   CUSTOM_AGENT_ID_RE,
   DEFAULT_CHAT_CHIP_OPTIONS,
   DEFAULT_EDITOR_KEYS,
+  DEFAULT_HOTKEYS,
+  HOTKEY_ACTIONS,
+  effectiveHotkeys,
+  type HotkeyAction,
   migrateModelParamValues,
   mergeChatChipOptions,
   normalizeChatTitleMaxLen,
@@ -89,8 +93,7 @@ import {
 } from "@acpio/shared";
 import { formatArgs, formatEnvLines, parseEnvLines, splitArgs } from "../lib/argsInput";
 import { COMPOSER_MODES, COMPOSER_MODE_LABEL_KEY } from "../lib/composerMode";
-import { messageHotkeyLabels } from "../lib/messageHotkeys";
-import { appHotkeyLabels } from "../lib/appHotkeys";
+import { HotkeyInput } from "../components/HotkeyInput";
 import { api } from "../lib/api";
 import { RESTART_TIMEOUT, RESTART_UNCHANGED, useAppUpdate } from "../lib/appUpdate";
 import { SubagentsEditor } from "../components/SubagentsEditor";
@@ -245,21 +248,69 @@ function toggleInOrder<T>(current: T[], id: T, order: T[]): T[] {
   return order.filter((v) => next.includes(v));
 }
 
+/** One row of the hotkey table: what it does on the left, its keys on the right. */
+type HotkeyTableRow = { id: string; label: string; hint?: string; control: ReactNode };
+type HotkeyTableGroup = {
+  id: string;
+  title: string;
+  /** What the whole group is about — under its own name, in smaller type. */
+  hint?: string;
+  rows: HotkeyTableRow[];
+};
+
 /**
- * One hotkey of the reference page: what the keys do, and the keys themselves.
- * `layout="row"` keeps the key chips on the right, in one column down the page.
+ * The keyboard-shortcuts editor, laid out the way VS Code's is: one table with
+ * a header, a row per command and the keys in their own column on the right.
+ * A group is a header row of that table rather than a block of its own, so the
+ * keys of every group sit on one vertical line down the page.
+ *
+ * A settings search filters the rows here, like `SettingRow` does for the rest
+ * of the app: a row matches on its name and its description, and a group with
+ * nothing left in it takes its header with it.
  */
-function HotkeyRow({ label, keys, hint }: { label: string; keys: string[]; hint?: string }) {
+function HotkeyTable({ groups }: { groups: HotkeyTableGroup[] }) {
+  const t = useT();
+  const { active, matches, highlight } = useSettingsSearch();
   return (
-    <SettingRow label={label} hint={hint} layout="row">
-      <span className={styles.hotkeyKeys}>
-        {keys.map((key) => (
-          <kbd key={key} className={styles.hotkey}>
-            {key}
-          </kbd>
-        ))}
-      </span>
-    </SettingRow>
+    <table className={styles.hotkeyTable}>
+      <thead>
+        <tr>
+          <th scope="col">{t("settings.hotkeyColumnAction")}</th>
+          <th scope="col" className={styles.hotkeyColumnKey}>
+            {t("settings.hotkeyColumnKeys")}
+          </th>
+        </tr>
+      </thead>
+      {groups.map((group) => {
+        const rows = active
+          ? group.rows.filter((row) => matches(`${row.label} ${row.hint ?? ""}`))
+          : group.rows;
+        if (rows.length === 0) return null;
+        return (
+          <tbody key={group.id}>
+            <tr className={styles.hotkeyGroup}>
+              <th colSpan={2}>
+                <span className={styles.hotkeyGroupName}>{highlight(group.title)}</span>
+                {group.hint ? (
+                  <span className={styles.hotkeyGroupHint}>{highlight(group.hint)}</span>
+                ) : null}
+              </th>
+            </tr>
+            {rows.map((row) => (
+              <tr key={row.id} className={styles.hotkeyRow}>
+                <td>
+                  <div className={styles.hotkeyName}>{highlight(row.label)}</div>
+                  {row.hint ? (
+                    <div className={styles.hotkeyHint}>{highlight(row.hint)}</div>
+                  ) : null}
+                </td>
+                <td className={styles.hotkeyCell}>{row.control}</td>
+              </tr>
+            ))}
+          </tbody>
+        );
+      })}
+    </table>
   );
 }
 
@@ -1759,8 +1810,8 @@ export function SettingsPage() {
     [form, savedSnapshot],
   );
   /** Pages whose settings are one form and one Save; Connect and Remote act on
-   *  a press of their own, the hotkey list is a reference and has nothing to
-   *  save, and the app page exports a file instead. */
+   *  a press of their own, every hotkey saves itself as it is pressed, and the
+   *  app page exports a file instead. */
   const pageHasSave =
     (section === "interface" && leaf !== "hotkeys") ||
     section === "builtin" ||
@@ -2687,10 +2738,34 @@ export function SettingsPage() {
           ? t("settings.builtinTitle")
           : t("settings.agents");
   const pageUrl = typeof window !== "undefined" ? window.location.origin : "";
-  /** The hotkey page's labels come from the code that binds the keys. */
-  const hotkeys = messageHotkeyLabels();
-  const appKeys = appHotkeyLabels();
+  /**
+   * The binding of every action as the settings say it right now — the page
+   * paints what the handlers will act on, defaults filled in.
+   */
+  const bindings = effectiveHotkeys(form.hotkeys);
   const modeRing = COMPOSER_MODES.map((mode) => t(COMPOSER_MODE_LABEL_KEY[mode])).join(" → ");
+
+  /**
+   * One combo per action: two actions on one key would fire together, so a
+   * taken combo is refused instead of stored. `null` drops the override and
+   * gives the action its default back.
+   */
+  const commitHotkey = (action: HotkeyAction, binding: string | null) => {
+    if (
+      binding &&
+      HOTKEY_ACTIONS.some((other) => other !== action && bindings[other] === binding)
+    ) {
+      showToast(t("settings.hotkeyTaken"), { tone: "danger", id: "hotkey-taken" });
+      return;
+    }
+    const next = { ...(form.hotkeys ?? {}) };
+    if (binding === null) delete next[action];
+    else next[action] = binding;
+    patch("hotkeys", next);
+    // Saved at once: the handlers read the store, and a key the reader just
+    // pressed in must work on the next press, before any Save.
+    void saveSettings({ hotkeys: next });
+  };
 
   const copyUrl = async () => {
     if (!pageUrl) return;
@@ -3248,109 +3323,116 @@ export function SettingsPage() {
         )}
 
         {section === "interface" && leaf === "hotkeys" && (
-          // No «Интерфейс:» in front of every key: the page is the reference
-          // list, not one more setting of a category.
-          <SettingsCategoryProvider value="">
-            <div className={styles.sectionBlock}>
-              <h2 className={styles.sectionHeading}>
-                {highlightText(t("settings.hotkeysApp"), settingsQuery)}
-              </h2>
-              <p className={styles.fieldHint}>
-                {highlightText(t("settings.hotkeysAppHint"), settingsQuery)}
-              </p>
-              <SettingTable>
-                <HotkeyRow
-                  label={t("settings.hotkeysAppSettings")}
-                  hint={t("settings.hotkeysAppSettingsHint")}
-                  keys={[appKeys.settings]}
-                />
-                <HotkeyRow
-                  label={t("settings.hotkeysAppExport")}
-                  hint={t("settings.hotkeysAppExportHint")}
-                  keys={[appKeys.export]}
-                />
-              </SettingTable>
-            </div>
-
-            <div className={styles.sectionBlock}>
-              <h2 className={styles.sectionHeading}>
-                {highlightText(t("settings.hotkeysMessages"), settingsQuery)}
-              </h2>
-              <p className={styles.fieldHint}>
-                {highlightText(t("settings.hotkeysMessagesHint"), settingsQuery)}
-              </p>
-              <SettingTable>
-                <HotkeyRow label={t("common.copy")} keys={[hotkeys.copy]} />
-                <HotkeyRow label={t("settings.hotkeysCopyAll")} keys={[hotkeys.copyMessage]} />
-                <HotkeyRow label={t("common.edit")} keys={[hotkeys.edit]} />
-                <HotkeyRow label={t("common.like")} keys={[hotkeys.like]} />
-                <HotkeyRow label={t("common.dislike")} keys={[hotkeys.dislike]} />
-                <HotkeyRow label={t("common.share")} keys={[hotkeys.share]} />
-                <HotkeyRow label={t("chat.regenerate")} keys={[hotkeys.regenerate]} />
-                <HotkeyRow label={t("chat.readAloud")} keys={[hotkeys.readAloud]} />
-              </SettingTable>
-            </div>
-
-            <div className={styles.sectionBlock}>
-              <h2 className={styles.sectionHeading}>
-                {highlightText(t("settings.hotkeysComposer"), settingsQuery)}
-              </h2>
-              <SettingTable>
-                <HotkeyRow
-                  label={t("settings.hotkeysModeNext")}
-                  keys={["Shift"]}
-                  hint={t("settings.hotkeysComposerShiftHint", { modes: modeRing })}
-                />
-              </SettingTable>
-            </div>
-
-            <div className={styles.sectionBlock}>
-              <h2 className={styles.sectionHeading}>
-                {highlightText(t("settings.hotkeysFiles"), settingsQuery)}
-              </h2>
-              <p className={styles.fieldHint}>
-                {highlightText(t("settings.hotkeysFilesHint"), settingsQuery)}
-              </p>
-              <SettingTable>
-                <HotkeyRow
-                  label={t("settings.hotkeysFileLmb")}
-                  hint={t("settings.hotkeysFileLmbHint")}
-                  keys={[t("settings.hotkeysMouseLeft")]}
-                />
-                <HotkeyRow
-                  label={t("settings.hotkeysFileRmb")}
-                  hint={t("settings.hotkeysFileRmbHint")}
-                  keys={[t("settings.hotkeysMouseRight")]}
-                />
-              </SettingTable>
-            </div>
-
-            <div className={styles.sectionBlock}>
-              <h2 className={styles.sectionHeading}>
-                {highlightText(t("settings.hotkeysEditor"), settingsQuery)}
-              </h2>
-              <p className={styles.fieldHint}>
-                {highlightText(t("settings.hotkeysEditorHint"), settingsQuery)}
-              </p>
-              <SettingTable>
-                {(
-                  [
-                    ["definition", t("settings.hotkeysEditorDefinition"), form.editorKeyDefinition],
-                    ["usages", t("settings.hotkeysEditorUsages"), form.editorKeyUsages],
-                    ["save", t("settings.hotkeysEditorSave"), form.editorKeySave],
-                    ["ask", t("settings.hotkeysEditorAsk"), form.editorKeyAsk],
-                    ["format", t("settings.hotkeysEditorFormat"), form.editorKeyFormat],
-                  ] as const
-                ).map(([action, label, combo]) => (
-                  <HotkeyRow
-                    key={action}
-                    label={label}
-                    keys={[combo || DEFAULT_EDITOR_KEYS[action]]}
-                  />
-                ))}
-              </SettingTable>
-            </div>
-          </SettingsCategoryProvider>
+          <HotkeyTable
+            groups={[
+              {
+                id: "app",
+                title: t("settings.hotkeysApp"),
+                hint: t("settings.hotkeysAppHint"),
+                rows: ([
+                  ["settings", t("settings.hotkeysAppSettings"), t("settings.hotkeysAppSettingsHint")],
+                  ["export", t("settings.hotkeysAppExport"), t("settings.hotkeysAppExportHint")],
+                ] as const).map(([action, label, hint]) => ({
+                  id: action,
+                  label,
+                  hint,
+                  control: (
+                    <HotkeyInput
+                      value={bindings[action]}
+                      defaultValue={DEFAULT_HOTKEYS[action]}
+                      onCommit={(binding) => commitHotkey(action, binding)}
+                    />
+                  ),
+                })),
+              },
+              {
+                id: "messages",
+                title: t("settings.hotkeysMessages"),
+                hint: t("settings.hotkeysMessagesHint"),
+                rows: ([
+                  ["copy", t("common.copy")],
+                  ["copyMessage", t("settings.hotkeysCopyAll")],
+                  ["edit", t("common.edit")],
+                  ["like", t("common.like")],
+                  ["dislike", t("common.dislike")],
+                  ["share", t("common.share")],
+                  ["regenerate", t("chat.regenerate")],
+                  ["readAloud", t("chat.readAloud")],
+                ] as const).map(([action, label]) => ({
+                  id: action,
+                  label,
+                  control: (
+                    <HotkeyInput
+                      value={bindings[action]}
+                      defaultValue={DEFAULT_HOTKEYS[action]}
+                      onCommit={(binding) => commitHotkey(action, binding)}
+                    />
+                  ),
+                })),
+              },
+              {
+                id: "composer",
+                title: t("settings.hotkeysComposer"),
+                rows: [
+                  {
+                    id: "modeCycle",
+                    label: t("settings.hotkeysModeNext"),
+                    hint: t("settings.hotkeysComposerShiftHint", { modes: modeRing }),
+                    control: (
+                      <>
+                        <kbd className={styles.hotkey}>Shift</kbd>
+                        <Toggle
+                          checked={form.chatShiftModeCycle !== false}
+                          onChange={(on) => {
+                            patch("chatShiftModeCycle", on);
+                            void saveSettings({ chatShiftModeCycle: on });
+                          }}
+                          label={t("settings.hotkeysModeNext")}
+                        />
+                      </>
+                    ),
+                  },
+                ],
+              },
+              {
+                id: "files",
+                title: t("settings.hotkeysFiles"),
+                hint: t("settings.hotkeysFilesHint"),
+                rows: [
+                  {
+                    id: "lmb",
+                    label: t("settings.hotkeysFileLmb"),
+                    hint: t("settings.hotkeysFileLmbHint"),
+                    control: <kbd className={styles.hotkey}>{t("settings.hotkeysMouseLeft")}</kbd>,
+                  },
+                  {
+                    id: "rmb",
+                    label: t("settings.hotkeysFileRmb"),
+                    hint: t("settings.hotkeysFileRmbHint"),
+                    control: <kbd className={styles.hotkey}>{t("settings.hotkeysMouseRight")}</kbd>,
+                  },
+                ],
+              },
+              {
+                id: "editor",
+                title: t("settings.hotkeysEditor"),
+                hint: t("settings.hotkeysEditorHint"),
+                rows: ([
+                  ["definition", t("settings.hotkeysEditorDefinition"), form.editorKeyDefinition],
+                  ["usages", t("settings.hotkeysEditorUsages"), form.editorKeyUsages],
+                  ["save", t("settings.hotkeysEditorSave"), form.editorKeySave],
+                  ["ask", t("settings.hotkeysEditorAsk"), form.editorKeyAsk],
+                  ["format", t("settings.hotkeysEditorFormat"), form.editorKeyFormat],
+                ] as const).map(([action, label, combo]) => ({
+                  id: action,
+                  label,
+                  control: (
+                    <kbd className={styles.hotkey}>{combo || DEFAULT_EDITOR_KEYS[action]}</kbd>
+                  ),
+                })),
+              },
+            ]}
+          />
         )}
 
         {section === "interface" && leaf === "board" && (

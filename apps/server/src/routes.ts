@@ -421,6 +421,10 @@ const settingsSchema = z.object({
   chatHeaderIcons: z.array(z.string()).optional(),
   chatEnterToSend: z.boolean().optional(),
   chatArrowHistory: z.boolean().optional(),
+  chatShiftModeCycle: z.boolean().optional(),
+  // Rebound and turned-off keys (`""` is off); the merge heals the combos and
+  // drops unknown actions, so a stale client cannot bind something unreadable.
+  hotkeys: z.record(z.string(), z.string()).optional(),
   chatShowMessageTime: z.boolean().optional(),
   chatGitBranchPosition: z.enum(["below", "above"]).optional(),
   chatChipOptions: z

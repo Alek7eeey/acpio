@@ -507,8 +507,10 @@ const NewTaskComposer = memo(function NewTaskComposer({
   const showEditShortcuts = prefersHotkeyHints();
   /** Shift on its own over the description steps the mode the task is written
    *  in — the ring the field's menu lists, the last mode wrapping to the first. */
-  const shiftMode = useShiftModeCycle(modePicker?.value ?? "agent", (next) =>
-    modePicker?.onChange(next),
+  const shiftMode = useShiftModeCycle(
+    modePicker?.value ?? "agent",
+    (next) => modePicker?.onChange(next),
+    useAppStore((s) => s.settings.chatShiftModeCycle !== false),
   );
   /**
    * The field's own undo/redo: the stack belongs to the browser and a menu row

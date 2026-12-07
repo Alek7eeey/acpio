@@ -2268,17 +2268,108 @@
 }
 
 /**
- * The key of a hotkey row: a chip, not a button — nothing here is pressed on
- * this page, the list only says what is already bound.
+ * VS Code's keyboard-shortcuts editor: one table, a hairline between rows, the
+ * keys in a column of their own on the right. No card per row and no borders
+ * around the cells — the list is the page.
  */
-.hotkeyKeys {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+.hotkeyTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--settings-label-size);
 }
 
+.hotkeyTable > thead > tr > th {
+  padding: 4px 10px 8px;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Wide enough for a four-modifier combo, and it never grows past that. */
+.hotkeyColumnKey {
+  width: 190px;
+}
+
+.hotkeyGroup > th {
+  padding: 18px 10px 4px;
+  text-align: left;
+  font-size: var(--settings-section-size);
+  font-weight: var(--settings-section-weight);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.hotkeyGroupName {
+  display: block;
+}
+
+.hotkeyGroupHint {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--settings-hint-size);
+  font-weight: var(--settings-hint-weight);
+  line-height: var(--settings-hint-line);
+  color: var(--text-secondary);
+}
+
+.hotkeyRow > td {
+  padding: 7px 10px 8px;
+  border-top: 1px solid var(--border-soft);
+  vertical-align: middle;
+}
+
+/* The first row of a group has the group's own name above it already. */
+.hotkeyGroup + .hotkeyRow > td {
+  border-top: none;
+}
+
+.hotkeyRow:hover > td {
+  background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
+}
+
+.hotkeyName {
+  font-weight: var(--settings-label-weight);
+  color: var(--text);
+}
+
+.hotkeyHint {
+  margin-top: 1px;
+  font-size: var(--settings-hint-size);
+  font-weight: var(--settings-hint-weight);
+  line-height: var(--settings-hint-line);
+  color: var(--text-secondary);
+}
+
+.hotkeyCell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hotkeyCell > * {
+  vertical-align: middle;
+}
+
+.hotkeyCell > * + * {
+  margin-left: 8px;
+}
+
+@media (max-width: 700px) {
+  .hotkeyColumnKey {
+    width: 96px;
+  }
+
+  .hotkeyTable > thead > tr > th,
+  .hotkeyRow > td {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
+/** A key the page only names (a gesture, the editor's own combo): a chip. */
 .hotkey {
   display: inline-flex;
   align-items: center;

@@ -8,6 +8,7 @@ import type {
   PromptDelivery,
 } from "./adapters.js";
 import type { PluginEntryConfig, PluginSkillFolder } from "./pluginSource.js";
+import type { HotkeyAction } from "./hotkeys.js";
 import {
   DEFAULT_EDITOR_KEYS,
   DEFAULT_EDITOR_NAV_PLACEMENT,
@@ -51,6 +52,18 @@ export type {
   EditorToolSource,
   FileOpenTarget,
 } from "./editorKeys.js";
+export {
+  DEFAULT_HOTKEYS,
+  HOTKEY_ACTIONS,
+  effectiveHotkeys,
+  hotkeyFromEvent,
+  hotkeyLabel,
+  isHotkeyCode,
+  matchesHotkey,
+  normalizeHotkeys,
+  parseHotkey,
+} from "./hotkeys.js";
+export type { HotkeyAction, ParsedHotkey } from "./hotkeys.js";
 
 export type {
   AdapterExtensionKind,
@@ -2735,6 +2748,13 @@ export interface AppSettings {
   fileOpenTarget: FileOpenTarget;
   /** Which end of the pane holds «назад/вперёд»: the tab strip or the status bar. */
   editorNavPlacement: EditorNavPlacement;
+  /**
+   * Keys the reader rebound or turned off, by action — see `hotkeys.ts`. An
+   * action absent from it keeps its default; `""` is a key turned off.
+   */
+  hotkeys: Partial<Record<HotkeyAction, string>>;
+  /** Shift over an empty composer steps the prompt mode; off leaves Shift alone. */
+  chatShiftModeCycle: boolean;
   /** CodeMirror notation, healed on read — see `editorKeys.ts`. */
   editorKeyDefinition: string;
   editorKeyUsages: string;
@@ -2858,6 +2878,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   chatHeaderIcons: ["lang", "install", "theme"],
   chatEnterToSend: true,
   chatArrowHistory: true,
+  // Every key keeps its default until the reader rebinds or turns it off.
+  hotkeys: {},
+  chatShiftModeCycle: true,
   chatShowMessageTime: false,
   chatSplit: true,
   chatAutoTitle: true,

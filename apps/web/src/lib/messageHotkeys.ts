@@ -1,5 +1,5 @@
 /** Message action hotkeys — physical keys via `KeyboardEvent.code` (RU layout mirrored). */
-import { isAppleUi } from "./editShortcuts";
+import { hotkeyLabels, hotkeyMatches } from "./hotkeyBindings";
 
 export type MessageHotAction =
   | "copy"
@@ -16,18 +16,20 @@ export type MessageHotAction =
  * menu and on the settings page's hotkey list, which read the same table so a
  * rebound key cannot leave a wrong hint behind.
  */
-export function messageHotkeyLabels(apple = isAppleUi()) {
-  return {
-    copySelection: apple ? "⌘C" : "Ctrl+C",
-    copyMessage: apple ? "⌘⇧C" : "Ctrl+Shift+C",
-    copy: apple ? "⌘C" : "Ctrl+C",
-    edit: "E",
-    like: "L",
-    dislike: "D",
-    share: "S",
-    regenerate: "R",
-    readAloud: "A",
-  } as const;
+export function messageHotkeyLabels(): {
+  copySelection: string;
+  copyMessage: string;
+  copy: string;
+  edit: string;
+  like: string;
+  dislike: string;
+  share: string;
+  regenerate: string;
+  readAloud: string;
+} {
+  const labels = hotkeyLabels();
+  // Copying a selection is the copy key with a selection: one binding, two rows.
+  return { ...labels, copySelection: labels.copy };
 }
 
 export type MessageHotkeyTarget = {
@@ -122,47 +124,36 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']"));
 }
 
+/** The one-key commands, in the order the menu lists them. */
+const BARE_ACTIONS = ["edit", "like", "dislike", "share", "regenerate", "readAloud"] as const;
+
 /**
- * Map a keydown to a message action using physical key codes so RU/EN layouts
- * hit the same keys (KeyE → edit whether the glyph is E or У, etc.).
+ * Map a keydown to a message action. The keys themselves are the reader's
+ * (`hotkeyBindings`, rebound or turned off on the settings page) and are read
+ * by physical code, so RU/EN layouts hit the same keys (KeyE → edit whether
+ * the glyph is E or У, etc.).
  */
 export function resolveMessageHotkey(e: KeyboardEvent): MessageHotAction | null {
   if (e.defaultPrevented) return null;
   if (e.repeat) return null;
   if (isTypingTarget(e.target)) return null;
 
-  const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.code === "KeyC") {
-    if (e.altKey) return null;
+  // Copied whole beats copied-by-selection: its combo holds the other's Shift.
+  if (hotkeyMatches(e, "copyMessage")) {
+    return getMessageHotkeyTarget() ? "copy" : null;
+  }
+  if (hotkeyMatches(e, "copy")) {
     const target = getMessageHotkeyTarget();
     if (!target) return null;
-    if (e.shiftKey) return "copy";
     const sel = (window.getSelection()?.toString() ?? "").trim();
-    if (sel) {
-      if (target.selectionInMessage?.()) return "copySelection";
-      return null;
-    }
-    return "copy";
+    if (!sel) return "copy";
+    return target.selectionInMessage?.() ? "copySelection" : null;
   }
 
-  if (mod || e.altKey) return null;
-
-  switch (e.code) {
-    case "KeyE":
-      return "edit";
-    case "KeyL":
-      return "like";
-    case "KeyD":
-      return "dislike";
-    case "KeyS":
-      return "share";
-    case "KeyR":
-      return "regenerate";
-    case "KeyA":
-      return "readAloud";
-    default:
-      return null;
+  for (const action of BARE_ACTIONS) {
+    if (hotkeyMatches(e, action)) return action;
   }
+  return null;
 }
 
 /** Install the global document listener once. Returns unsubscribe. */

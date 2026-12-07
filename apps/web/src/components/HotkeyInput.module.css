@@ -1,0 +1,71 @@
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The combo chip — a button, unlike the reference rows' plain `kbd`: this one
+   is where the reader presses the key they want instead. */
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  min-width: 34px;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-secondary) 60%, transparent);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.key:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+/* The app's own focus: a hairline ring outside the chip, the chip itself left
+   as it is (an accent border on a dashed «Выкл» read as an error, not a focus). */
+.key:focus-visible {
+  outline: none;
+  box-shadow: var(--settings-focus-ring);
+}
+
+/* Waiting for a key: accent, not a dashed outline — the chip is armed, and the
+   list under it already says «Нажмите сочетание…». */
+.keyCapturing {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* A key turned off says so in ash: the word and the muted colour are the whole
+   message, a dashed border only made it look like something went wrong. */
+.keyOff {
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.reset {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.reset:hover {
+  color: var(--accent);
+}

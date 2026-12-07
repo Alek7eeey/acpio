@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { appHotkeyLabels, resolveAppHotkey } from "./appHotkeys";
+import { resolveAppHotkey } from "./appHotkeys";
+import { hotkeyLabels, setHotkeyOverrides } from "./hotkeyBindings";
 
 /** A keydown of `code` with the given modifiers, over the given target. */
 function key(code: string, mods: Partial<KeyboardEventInit> = {}, target?: EventTarget) {
@@ -55,9 +56,26 @@ describe("resolveAppHotkey", () => {
   });
 });
 
-describe("appHotkeyLabels", () => {
+describe("hotkeyLabels", () => {
+  afterEach(() => setHotkeyOverrides(undefined));
+
   it("writes the combos the way each platform marks them", () => {
-    expect(appHotkeyLabels(false)).toEqual({ settings: "Ctrl+Shift+,", export: "Ctrl+Shift+E" });
-    expect(appHotkeyLabels(true)).toEqual({ settings: "⌘⇧,", export: "⌘⇧E" });
+    const apple = hotkeyLabels(true);
+    expect(apple.settings).toBe("⌘⇧,");
+    expect(apple.export).toBe("⌘⇧E");
+    expect(apple.edit).toBe("E");
+    const other = hotkeyLabels(false);
+    expect(other.settings).toBe("Ctrl+Shift+,");
+    expect(other.copyMessage).toBe("Ctrl+Shift+C");
+  });
+
+  // The page and the handlers read one table: a rebound key works on the next
+  // press and the chips say the new combo.
+  it("follows the reader's own binding, and a turned-off key", () => {
+    setHotkeyOverrides({ settings: "Alt+KeyS", edit: "" });
+    expect(hotkeyLabels(false).settings).toBe("Alt+S");
+    expect(hotkeyLabels(false).edit).toBe("");
+    expect(resolveAppHotkey(key("KeyS", { altKey: true }))).toBe("settings");
+    expect(resolveAppHotkey(key("Comma", combo))).toBeNull();
   });
 });

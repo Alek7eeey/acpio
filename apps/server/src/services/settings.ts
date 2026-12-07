@@ -25,6 +25,7 @@ import {
   normalizeBuiltinPresets,
   normalizeBuiltinSubagents,
   DEFAULT_EDITOR_KEYS,
+  normalizeHotkeys,
   normalizeEditorKeyCombo,
   normalizeEditorNavPlacement,
   normalizeEditorSplit,
@@ -212,6 +213,8 @@ function mergeSettings(raw: unknown): AppSettings {
     merged.editorKeyFormat,
     DEFAULT_EDITOR_KEYS.format,
   );
+  merged.hotkeys = normalizeHotkeys(merged.hotkeys);
+  merged.chatShiftModeCycle = merged.chatShiftModeCycle !== false;
   merged.editorToolTypescript = normalizeEditorToolSource(merged.editorToolTypescript);
   merged.editorToolOxlint = normalizeEditorToolSource(merged.editorToolOxlint);
   merged.editorToolOxfmt = normalizeEditorToolSource(merged.editorToolOxfmt);

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAppStore } from "./lib/store";
 import { I18nProvider } from "./lib/i18n";
 import { installMessageHotkeys } from "./lib/messageHotkeys";
+import { setHotkeyOverrides } from "./lib/hotkeyBindings";
 import { useSessionSocket } from "./lib/useSessionSocket";
 import { AppShell } from "./components/AppShell";
 import { AgentGate, AgentOfflineWarning, HarnessNotConfiguredWarning } from "./components/AgentGate";
@@ -70,6 +71,11 @@ export function App() {
   }, [loadBootstrap, remoteLock]);
 
   useEffect(() => installMessageHotkeys(), []);
+
+  // The keys the reader rebound are the ones the handlers must act on: the
+  // store is the only place they are written, so this is where the two meet.
+  const hotkeys = useAppStore((s) => s.settings.hotkeys);
+  useEffect(() => setHotkeyOverrides(hotkeys), [hotkeys]);
 
   useSessionSocket(activeSessionId, remoteLock === "open" && !loading);
 
