@@ -23,6 +23,7 @@ import {
   CreateSessionFolderPicker,
 } from "./CreateSessionFolderPicker";
 import { ExportDialog } from "./ExportDialog";
+import { resolveAppHotkey } from "../lib/appHotkeys";
 import { McpFolderDialog } from "./McpFolderDialog";
 import { ShareLinkTip, useShareLinkTip } from "./ShareLinkTip";
 import { chatLink } from "../lib/shareLink";
@@ -331,6 +332,27 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
 
   const [liked, setLiked] = useState<LikedMessage[]>(() => listLikedMessages());
   useEffect(() => subscribeLikedMessages(() => setLiked(listLikedMessages())), []);
+
+  /**
+   * Settings and the open chat's export from any page. The listener lives here
+   * because the sidebar is the one component the shell keeps mounted everywhere
+   * and it already owns the export dialog.
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const action = resolveAppHotkey(event);
+      if (action === "settings") {
+        if (location.pathname.startsWith("/settings")) return;
+        event.preventDefault();
+        navigate("/settings");
+      } else if (action === "export" && activeSessionId) {
+        event.preventDefault();
+        setExportDialogId(activeSessionId);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeSessionId, location.pathname, navigate]);
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");

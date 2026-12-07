@@ -7,6 +7,7 @@ import {
   CHAT_TREE_RECENT_LIMIT_MAX,
   CUSTOM_AGENT_ID_RE,
   DEFAULT_CHAT_CHIP_OPTIONS,
+  DEFAULT_EDITOR_KEYS,
   migrateModelParamValues,
   mergeChatChipOptions,
   normalizeChatTitleMaxLen,
@@ -87,6 +88,9 @@ import {
   pushRecentModel,
 } from "@acpio/shared";
 import { formatArgs, formatEnvLines, parseEnvLines, splitArgs } from "../lib/argsInput";
+import { COMPOSER_MODES, COMPOSER_MODE_LABEL_KEY } from "../lib/composerMode";
+import { messageHotkeyLabels } from "../lib/messageHotkeys";
+import { appHotkeyLabels } from "../lib/appHotkeys";
 import { api } from "../lib/api";
 import { RESTART_TIMEOUT, RESTART_UNCHANGED, useAppUpdate } from "../lib/appUpdate";
 import { SubagentsEditor } from "../components/SubagentsEditor";
@@ -239,6 +243,24 @@ const CHAT_HEADER_ICON_ORDER: ChatHeaderIconId[] = ["lang", "install", "theme"];
 function toggleInOrder<T>(current: T[], id: T, order: T[]): T[] {
   const next = current.includes(id) ? current.filter((v) => v !== id) : [...current, id];
   return order.filter((v) => next.includes(v));
+}
+
+/**
+ * One hotkey of the reference page: what the keys do, and the keys themselves.
+ * `layout="row"` keeps the key chips on the right, in one column down the page.
+ */
+function HotkeyRow({ label, keys, hint }: { label: string; keys: string[]; hint?: string }) {
+  return (
+    <SettingRow label={label} hint={hint} layout="row">
+      <span className={styles.hotkeyKeys}>
+        {keys.map((key) => (
+          <kbd key={key} className={styles.hotkey}>
+            {key}
+          </kbd>
+        ))}
+      </span>
+    </SettingRow>
+  );
 }
 
 /** One path per line, trimmed, blanks dropped. */
@@ -1737,9 +1759,10 @@ export function SettingsPage() {
     [form, savedSnapshot],
   );
   /** Pages whose settings are one form and one Save; Connect and Remote act on
-   *  a press of their own, and the app page exports a file instead. */
+   *  a press of their own, the hotkey list is a reference and has nothing to
+   *  save, and the app page exports a file instead. */
   const pageHasSave =
-    section === "interface" ||
+    (section === "interface" && leaf !== "hotkeys") ||
     section === "builtin" ||
     (section === "agent" && leaf !== "connect" && leaf !== "remote");
   /**
@@ -2596,9 +2619,11 @@ export function SettingsPage() {
               ? t("settings.voiceTitle")
               : leaf === "chat"
                 ? t("settings.chatTitle")
-                : leaf === "board"
-                  ? t("settings.boardTitle")
-                  : t("settings.appearance")
+                : leaf === "hotkeys"
+                  ? t("settings.hotkeysTitle")
+                  : leaf === "board"
+                    ? t("settings.boardTitle")
+                    : t("settings.appearance")
           : section === "builtin"
             ? // Each tree entry is a page of its own: its name is the page's title.
               builtinLeafLabel(t, leaf)
@@ -2630,9 +2655,11 @@ export function SettingsPage() {
               ? t("settings.voiceDesc")
               : leaf === "chat"
                 ? t("settings.chatDesc")
-                : leaf === "board"
-                  ? t("settings.boardDesc")
-                  : t("settings.sidebarCollapseHint")
+                : leaf === "hotkeys"
+                  ? t("settings.hotkeysDesc")
+                  : leaf === "board"
+                    ? t("settings.boardDesc")
+                    : t("settings.sidebarCollapseHint")
           : section === "builtin"
             ? t("settings.builtinHint")
             : section === "agent" && leaf === "skills"
@@ -2660,6 +2687,10 @@ export function SettingsPage() {
           ? t("settings.builtinTitle")
           : t("settings.agents");
   const pageUrl = typeof window !== "undefined" ? window.location.origin : "";
+  /** The hotkey page's labels come from the code that binds the keys. */
+  const hotkeys = messageHotkeyLabels();
+  const appKeys = appHotkeyLabels();
+  const modeRing = COMPOSER_MODES.map((mode) => t(COMPOSER_MODE_LABEL_KEY[mode])).join(" → ");
 
   const copyUrl = async () => {
     if (!pageUrl) return;
@@ -3214,6 +3245,112 @@ export function SettingsPage() {
               />
             </SettingRow>
           </SettingTable>
+        )}
+
+        {section === "interface" && leaf === "hotkeys" && (
+          // No «Интерфейс:» in front of every key: the page is the reference
+          // list, not one more setting of a category.
+          <SettingsCategoryProvider value="">
+            <div className={styles.sectionBlock}>
+              <h2 className={styles.sectionHeading}>
+                {highlightText(t("settings.hotkeysApp"), settingsQuery)}
+              </h2>
+              <p className={styles.fieldHint}>
+                {highlightText(t("settings.hotkeysAppHint"), settingsQuery)}
+              </p>
+              <SettingTable>
+                <HotkeyRow
+                  label={t("settings.hotkeysAppSettings")}
+                  hint={t("settings.hotkeysAppSettingsHint")}
+                  keys={[appKeys.settings]}
+                />
+                <HotkeyRow
+                  label={t("settings.hotkeysAppExport")}
+                  hint={t("settings.hotkeysAppExportHint")}
+                  keys={[appKeys.export]}
+                />
+              </SettingTable>
+            </div>
+
+            <div className={styles.sectionBlock}>
+              <h2 className={styles.sectionHeading}>
+                {highlightText(t("settings.hotkeysMessages"), settingsQuery)}
+              </h2>
+              <p className={styles.fieldHint}>
+                {highlightText(t("settings.hotkeysMessagesHint"), settingsQuery)}
+              </p>
+              <SettingTable>
+                <HotkeyRow label={t("common.copy")} keys={[hotkeys.copy]} />
+                <HotkeyRow label={t("settings.hotkeysCopyAll")} keys={[hotkeys.copyMessage]} />
+                <HotkeyRow label={t("common.edit")} keys={[hotkeys.edit]} />
+                <HotkeyRow label={t("common.like")} keys={[hotkeys.like]} />
+                <HotkeyRow label={t("common.dislike")} keys={[hotkeys.dislike]} />
+                <HotkeyRow label={t("common.share")} keys={[hotkeys.share]} />
+                <HotkeyRow label={t("chat.regenerate")} keys={[hotkeys.regenerate]} />
+                <HotkeyRow label={t("chat.readAloud")} keys={[hotkeys.readAloud]} />
+              </SettingTable>
+            </div>
+
+            <div className={styles.sectionBlock}>
+              <h2 className={styles.sectionHeading}>
+                {highlightText(t("settings.hotkeysComposer"), settingsQuery)}
+              </h2>
+              <SettingTable>
+                <HotkeyRow
+                  label={t("settings.hotkeysModeNext")}
+                  keys={["Shift"]}
+                  hint={t("settings.hotkeysComposerShiftHint", { modes: modeRing })}
+                />
+              </SettingTable>
+            </div>
+
+            <div className={styles.sectionBlock}>
+              <h2 className={styles.sectionHeading}>
+                {highlightText(t("settings.hotkeysFiles"), settingsQuery)}
+              </h2>
+              <p className={styles.fieldHint}>
+                {highlightText(t("settings.hotkeysFilesHint"), settingsQuery)}
+              </p>
+              <SettingTable>
+                <HotkeyRow
+                  label={t("settings.hotkeysFileLmb")}
+                  hint={t("settings.hotkeysFileLmbHint")}
+                  keys={[t("settings.hotkeysMouseLeft")]}
+                />
+                <HotkeyRow
+                  label={t("settings.hotkeysFileRmb")}
+                  hint={t("settings.hotkeysFileRmbHint")}
+                  keys={[t("settings.hotkeysMouseRight")]}
+                />
+              </SettingTable>
+            </div>
+
+            <div className={styles.sectionBlock}>
+              <h2 className={styles.sectionHeading}>
+                {highlightText(t("settings.hotkeysEditor"), settingsQuery)}
+              </h2>
+              <p className={styles.fieldHint}>
+                {highlightText(t("settings.hotkeysEditorHint"), settingsQuery)}
+              </p>
+              <SettingTable>
+                {(
+                  [
+                    ["definition", t("settings.hotkeysEditorDefinition"), form.editorKeyDefinition],
+                    ["usages", t("settings.hotkeysEditorUsages"), form.editorKeyUsages],
+                    ["save", t("settings.hotkeysEditorSave"), form.editorKeySave],
+                    ["ask", t("settings.hotkeysEditorAsk"), form.editorKeyAsk],
+                    ["format", t("settings.hotkeysEditorFormat"), form.editorKeyFormat],
+                  ] as const
+                ).map(([action, label, combo]) => (
+                  <HotkeyRow
+                    key={action}
+                    label={label}
+                    keys={[combo || DEFAULT_EDITOR_KEYS[action]]}
+                  />
+                ))}
+              </SettingTable>
+            </div>
+          </SettingsCategoryProvider>
         )}
 
         {section === "interface" && leaf === "board" && (

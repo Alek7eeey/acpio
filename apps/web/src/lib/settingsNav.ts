@@ -20,7 +20,15 @@ export type SettingsBuiltinLeaf =
   | "prompt"
   | "tools"
   | "subagents";
-export type SettingsInterfaceLeaf = "appearance" | "colors" | "voice" | "chat" | "board";
+export type SettingsInterfaceLeaf =
+  | "appearance"
+  | "colors"
+  | "voice"
+  | "chat"
+  // The keys already bound in the UI, written down where a reader looks for
+  // them: the chat's message menu, the composer and the file picker.
+  | "hotkeys"
+  | "board";
 export type SettingsLeaf = SettingsAgentLeaf | SettingsBuiltinLeaf | SettingsInterfaceLeaf;
 
 /**
@@ -125,6 +133,7 @@ export function getSettingsTree(t: TranslateFn): TreeBranch[] {
         { id: "colors", label: t("settings.colors") },
         { id: "voice", label: t("settings.voice") },
         { id: "chat", label: t("settings.chat") },
+        { id: "hotkeys", label: t("settings.hotkeys") },
         { id: "board", label: t("settings.board") },
       ],
     },
@@ -195,9 +204,11 @@ export function parseSettingsSearch(search: string): SettingsLocation {
           ? "voice"
           : rawLeaf === "chat"
             ? "chat"
-            : rawLeaf === "board"
-              ? "board"
-              : "appearance";
+            : rawLeaf === "hotkeys"
+              ? "hotkeys"
+              : rawLeaf === "board"
+                ? "board"
+                : "appearance";
     return { section: "interface", leaf };
   }
   if (rawSection === "builtin") {

@@ -142,6 +142,7 @@ import { openFileInEditor } from "../lib/fileOpen";
 import { sessionTreeDisplayTitle } from "../lib/sessionTitle";
 import {
   armMessageHotkey,
+  messageHotkeyLabels,
   prefersHotkeyHints,
   registerMessageHotkeys,
   setMessageHotkeyHover,
@@ -173,7 +174,7 @@ import {
 } from "../lib/composerMode";
 import { useShiftModeCycle } from "../lib/useShiftModeCycle";
 import { shouldShowGitComposerUi } from "../lib/gitUi";
-import { composerEditShortcuts, isAppleUi } from "../lib/editShortcuts";
+import { composerEditShortcuts } from "../lib/editShortcuts";
 // The mode palette, read by the pill, the switcher and the sent message alike.
 import "../lib/modeColors.css";
 import styles from "./ChatPage.module.css";
@@ -295,21 +296,8 @@ function selectionInsideMessage(messageId: string): boolean {
   return Boolean(el?.closest(`[data-msg-hotkey="${safeId}"]`));
 }
 
-/** Shortcut labels shown in the message context menu (platform-aware). */
-function messageCtxShortcuts(apple = isAppleUi()) {
-  return {
-    copySelection: apple ? "⌘C" : "Ctrl+C",
-    copyMessage: apple ? "⌘⇧C" : "Ctrl+Shift+C",
-    copy: apple ? "⌘C" : "Ctrl+C",
-    edit: "E",
-    like: "L",
-    dislike: "D",
-    share: "S",
-    regenerate: "R",
-    readAloud: "A",
-  } as const;
-}
-
+/** The menu's shortcut labels live with the keys themselves
+ *  (`messageHotkeyLabels`): the settings page lists the same table. */
 function useShowHotkeyHints() {
   const [show, setShow] = useState(() => prefersHotkeyHints());
   useEffect(() => subscribeHotkeyHintPreference(() => setShow(prefersHotkeyHints())), []);
@@ -1498,7 +1486,7 @@ function UserMessageActions({
       ),
     [chatActions, allowEdit],
   );
-  const shortcuts = messageCtxShortcuts();
+  const shortcuts = messageHotkeyLabels();
   const showCtxMenu = Boolean(ctxPos && (menuActions.length > 0 || ctxSelection));
 
   runRef.current = (action) => {
@@ -4032,7 +4020,7 @@ function MessageActions({
     return unreg;
   }, [message.id, ctxPos, enabledActions, session]);
 
-  const shortcuts = messageCtxShortcuts();
+  const shortcuts = messageHotkeyLabels();
   const hint = (value: string | undefined) => (showHints ? value : undefined);
 
   const ctxShortcut = (id: (typeof enabledActions)[number]) => {

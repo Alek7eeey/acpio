@@ -1,4 +1,5 @@
 /** Message action hotkeys — physical keys via `KeyboardEvent.code` (RU layout mirrored). */
+import { isAppleUi } from "./editShortcuts";
 
 export type MessageHotAction =
   | "copy"
@@ -9,6 +10,25 @@ export type MessageHotAction =
   | "share"
   | "regenerate"
   | "readAloud";
+
+/**
+ * The keys above as the reader sees them written — in the message's context
+ * menu and on the settings page's hotkey list, which read the same table so a
+ * rebound key cannot leave a wrong hint behind.
+ */
+export function messageHotkeyLabels(apple = isAppleUi()) {
+  return {
+    copySelection: apple ? "⌘C" : "Ctrl+C",
+    copyMessage: apple ? "⌘⇧C" : "Ctrl+Shift+C",
+    copy: apple ? "⌘C" : "Ctrl+C",
+    edit: "E",
+    like: "L",
+    dislike: "D",
+    share: "S",
+    regenerate: "R",
+    readAloud: "A",
+  } as const;
+}
 
 export type MessageHotkeyTarget = {
   id: string;

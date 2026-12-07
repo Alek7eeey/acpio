@@ -87,7 +87,7 @@ describe("parseSettingsSearch", () => {
     });
   });
 
-  it.each(["appearance", "colors", "voice", "chat", "board"] as const)(
+  it.each(["appearance", "colors", "voice", "chat", "hotkeys", "board"] as const)(
     "parses the interface leaf %j",
     (leaf) => {
       expect(parseSettingsSearch(`?section=interface&leaf=${leaf}`)).toEqual({
@@ -252,7 +252,7 @@ describe("settingsPath", () => {
     },
   );
 
-  it.each(["appearance", "colors", "voice", "chat"] as const)(
+  it.each(["appearance", "colors", "voice", "chat", "hotkeys"] as const)(
     "round-trips the interface leaf %j",
     (leaf) => {
       const path = settingsPath("interface", leaf);
@@ -336,6 +336,7 @@ describe("getSettingsTree", () => {
       "colors",
       "voice",
       "chat",
+      "hotkeys",
       "board",
     ]);
     expect(tree[2].children.map((c) => c.label)).toEqual([
@@ -343,6 +344,7 @@ describe("getSettingsTree", () => {
       "settings.colors",
       "settings.voice",
       "settings.chat",
+      "settings.hotkeys",
       "settings.board",
     ]);
   });

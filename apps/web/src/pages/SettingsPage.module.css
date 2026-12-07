@@ -2267,6 +2267,35 @@
   }
 }
 
+/**
+ * The key of a hotkey row: a chip, not a button — nothing here is pressed on
+ * this page, the list only says what is already bound.
+ */
+.hotkeyKeys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.hotkey {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-secondary) 60%, transparent);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  white-space: nowrap;
+}
+
 .chatSettingsIntro {
   margin: 0 0 10px;
   padding: var(--settings-note-pad-y) var(--settings-note-pad-x);
