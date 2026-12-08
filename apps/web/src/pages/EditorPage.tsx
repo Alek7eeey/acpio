@@ -250,8 +250,11 @@ const MENU_MIN_WIDTH = 230;
 /** Держать в согласии с `.popover { width }`: по ней панель прижимается к кнопке. */
 const PANEL_WIDTH = 300;
 
-/** Где встать поповеру настроек: над кнопкой, а не у правого края окна. */
-type PanelPlacement = { left: number; bottom: number; maxHeight: number };
+/** Где встать поповеру настроек: над тем, что нажали, — а не хватает места, под ним. */
+type PanelPlacement = { left: number; maxHeight: number } & ({ bottom: number } | { top: number });
+
+/** Меньше этого панель настроек не имеет смысла: заголовок и первая строка. */
+const PANEL_MIN_HEIGHT = 200;
 
 /** A file and its diff are two tabs over one document, as in VS Code. */
 type EditorTab = { path: string; kind: "file" | "diff"; pinned: boolean };
@@ -749,6 +752,43 @@ export function EditorPage({
   // Привязка считается в момент нажатия: панель висит там, где кнопка, а не
   // у правого края окна — панель редактора бывает узкой и стоит слева от чата.
   const [panelPlacement, setPanelPlacement] = useState<PanelPlacement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const panelButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Открывается и кнопкой в статус-баре, и строкой меню: привязку берём у того,
+  // что нажали, иначе панели негде встать и она не появляется вовсе.
+  const openSettings = useCallback((anchor: { left: number; right: number; top: number }) => {
+    const maxLeft = window.innerWidth - PANEL_WIDTH - 8;
+    // Правый край панели — у правого края кнопки, как у меню в VS Code.
+    // Не влезает (панель редактора у левого края) — ведём от левого края кнопки.
+    const rightAligned = anchor.right - PANEL_WIDTH;
+    const left = Math.max(8, Math.min(rightAligned >= 8 ? rightAligned : anchor.left, maxLeft));
+    // У верха окна (меню ПКМ) над точкой нажатия места нет — панель идёт вниз.
+    if (anchor.top - 14 >= PANEL_MIN_HEIGHT) {
+      setPanelPlacement({
+        left,
+        bottom: Math.max(8, window.innerHeight - anchor.top + 6),
+        maxHeight: anchor.top - 14,
+      });
+    } else {
+      setPanelPlacement({
+        left,
+        top: anchor.top + 6,
+        maxHeight: Math.max(PANEL_MIN_HEIGHT, window.innerHeight - anchor.top - 18),
+      });
+    }
+    setPanelOpen(true);
+  }, []);
+  // Клик мимо панели её закрывает, нажатие на её собственную кнопку — переключает.
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (panelRef.current?.contains(target) || panelButtonRef.current?.contains(target)) return;
+      setPanelOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, [panelOpen]);
   const [treeTab, setTreeTab] = useState<"files" | "changes">("files");
   const [changeView, setChangeView] = useState<ChangeView>(readChangeView);
 
@@ -1934,12 +1974,15 @@ export function EditorPage({
       <div className={styles.headerTools}>
         {panelOpen && panelPlacement ? (
           <div
+            ref={panelRef}
             className={styles.popover}
             role="dialog"
             aria-label="Настройки редактора"
             style={{
               left: panelPlacement.left,
-              bottom: panelPlacement.bottom,
+              ...("bottom" in panelPlacement
+                ? { bottom: panelPlacement.bottom }
+                : { top: panelPlacement.top }),
               maxHeight: panelPlacement.maxHeight,
             }}
           >
@@ -2476,6 +2519,7 @@ export function EditorPage({
         <button
           type="button"
           className={`${styles.barChip} ${styles.barAction}`}
+          ref={panelButtonRef}
           aria-expanded={panelOpen}
           title="Настройки редактора"
           onClick={(event) => {
@@ -2483,20 +2527,7 @@ export function EditorPage({
               setPanelOpen(false);
               return;
             }
-            const box = event.currentTarget.getBoundingClientRect();
-            const maxLeft = window.innerWidth - PANEL_WIDTH - 8;
-            // Правый край панели — у правого края кнопки, как у меню в VS Code.
-            // Не влезает (панель редактора у левого края) — ведём от левого края кнопки.
-            const rightAligned = box.right - PANEL_WIDTH;
-            setPanelPlacement({
-              left: Math.max(
-                8,
-                Math.min(rightAligned >= 8 ? rightAligned : box.left, maxLeft),
-              ),
-              bottom: Math.max(8, window.innerHeight - box.top + 6),
-              maxHeight: Math.max(200, box.top - 14),
-            });
-            setPanelOpen(true);
+            openSettings(event.currentTarget.getBoundingClientRect());
           }}
         >
           <svg viewBox="0 0 16 16" aria-hidden className={styles.barGear}>
@@ -2725,7 +2756,13 @@ export function EditorPage({
                 () => setProblemsOpen((open) => !open),
                 problems.length > 0,
               )}
-              {menuItem("Настройки редактора", "", () => setPanelOpen(true))}
+              {menuItem("Настройки редактора", "", () =>
+                openSettings({
+                  left: menu.x,
+                  right: menu.x,
+                  top: menu.up ? window.innerHeight - menu.y : menu.y,
+                }),
+              )}
             </div>,
             document.body,
           )
