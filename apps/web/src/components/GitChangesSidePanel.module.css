@@ -191,6 +191,26 @@
   background: color-mix(in srgb, var(--accent) 80%, transparent);
 }
 
+/* The navigator folded away: a strip on the dock's right edge, the way back. */
+.navRestore {
+  flex: 0 0 24px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 10px 0;
+  border: none;
+  border-left: 1px solid var(--border-soft);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.navRestore:hover {
+  background: var(--bg-tertiary);
+  color: var(--text);
+}
+
 .stageHost {
   flex: 1 1 auto;
   min-width: 0;

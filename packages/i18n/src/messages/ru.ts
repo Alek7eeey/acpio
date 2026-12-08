@@ -1183,6 +1183,8 @@ export const ru = {
     closeChanges: "Закрыть изменения",
     expandFull: "Развернуть на весь экран",
     collapseFull: "Выйти из полноэкранного режима",
+    collapseChanges: "Свернуть панель изменений",
+    expandChanges: "Развернуть панель изменений",
     changedFiles: "{{count}} изменено",
     checkoutFailed: "Не удалось переключить ветку",
     checkoutOk: "Ветка переключена",

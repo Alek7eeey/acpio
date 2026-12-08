@@ -269,6 +269,22 @@ describe("GitChangesSidePanel", () => {
     expect(apiMock.gitDiff).not.toHaveBeenCalled();
   });
 
+  it("folds the changes column away so the diff takes the whole dock", async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem("acpio.gitNavigatorCollapsed.v1");
+    renderPanel();
+
+    // Folded, the diff stays and the list, its tabs and its splitter go with it.
+    await user.click(await screen.findByRole("button", { name: "Свернуть панель изменений" }));
+    expect(screen.queryByRole("tab", { name: "Изменения" })).toBeNull();
+    expect(document.querySelector('[data-editor-diff="src/a.ts"]')).toBeTruthy();
+    expect(localStorage.getItem("acpio.gitNavigatorCollapsed.v1")).toBe("1");
+
+    await user.click(screen.getByRole("button", { name: "Развернуть панель изменений" }));
+    expect(screen.getByRole("tab", { name: "Изменения" })).toBeTruthy();
+    expect(localStorage.getItem("acpio.gitNavigatorCollapsed.v1")).toBe("0");
+  });
+
   it("reads a commit's file between its parent and the commit itself", async () => {
     const user = userEvent.setup();
     const parent = "pppppppppppppppppppppppppppppppppppppppp";

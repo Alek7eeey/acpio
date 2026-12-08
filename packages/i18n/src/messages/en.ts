@@ -1166,6 +1166,8 @@ export const en = {
     closeChanges: "Close changes",
     expandFull: "Expand to full screen",
     collapseFull: "Leave full screen",
+    collapseChanges: "Collapse changes panel",
+    expandChanges: "Expand changes panel",
     changedFiles: "{{count}} changed",
     checkoutFailed: "Could not switch branch",
     checkoutOk: "Branch switched",

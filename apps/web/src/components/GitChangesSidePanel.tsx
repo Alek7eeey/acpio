@@ -123,6 +123,17 @@ function readStoredNavigatorWidth(): number | null {
   }
 }
 
+/** The navigator folded away to give the diff the whole dock, remembered per browser. */
+const NAV_COLLAPSED_KEY = "acpio.gitNavigatorCollapsed.v1";
+
+function readStoredNavCollapsed(): boolean {
+  try {
+    return localStorage.getItem(NAV_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The bar a takeover or a full view shows in place of the shell header it covers:
  * what the panel is, and the way back out of it.
@@ -239,6 +250,8 @@ export function GitChangesSidePanel({
   const [draggedWidth, setDraggedWidth] = useState<number | null>(readStoredPanelWidth);
   const [resizing, setResizing] = useState(false);
   const resizeDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  /** The reader folded the changes column away: the diff reads on the whole dock. */
+  const [navCollapsed, setNavCollapsed] = useState(readStoredNavCollapsed);
   /** Dragged width of the navigator column (the changes list) inside the dock. */
   const [draggedNavigatorWidth, setDraggedNavigatorWidth] = useState<number | null>(readStoredNavigatorWidth);
   const [navResizing, setNavResizing] = useState(false);
@@ -265,6 +278,14 @@ export function GitChangesSidePanel({
       /* ignore */
     }
   }, [draggedNavigatorWidth]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NAV_COLLAPSED_KEY, navCollapsed ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [navCollapsed]);
 
   /**
    * The dock takes a slice of the page and the navigator takes a slice of the
@@ -1394,6 +1415,25 @@ export function GitChangesSidePanel({
           ) : (
             <span className={styles.navTitle}>{t("git.title")}</span>
           )}
+          {withStage && !sheetNavigator ? (
+            <button
+              type="button"
+              className={styles.iconBtn}
+              onClick={() => setNavCollapsed(true)}
+              title={t("git.collapseChanges")}
+              aria-label={t("git.collapseChanges")}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M9 5l7 7-7 7"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          ) : null}
           {sheetNavigator || takeover ? null : (
             <button
               type="button"
@@ -1758,6 +1798,9 @@ export function GitChangesSidePanel({
     />
   ) : null;
 
+  /** Folded only against a stage: with no diff to read, the list is the whole dock. */
+  const navFolded = navCollapsed && Boolean(stageSlot) && !sheetNavigator;
+
   /**
    * A takeover and a full view both cover the shell header, so an empty state has
    * no header to lean on and draws its own bar — the way back out of the view.
@@ -1819,7 +1862,7 @@ export function GitChangesSidePanel({
       ) : (
         <>
           {stageSlot ? <div className={styles.stageHost}>{stageSlot}</div> : null}
-          {!stageSlot || sheetNavigator ? null : (
+          {!stageSlot || sheetNavigator || navFolded ? null : (
             <div
               className={styles.navSplitter}
               onPointerDown={onNavigatorSplitterDown}
@@ -1895,6 +1938,25 @@ export function GitChangesSidePanel({
                 </>
               ) : null}
             </>
+          ) : navFolded ? (
+            <button
+              type="button"
+              className={styles.navRestore}
+              onClick={() => setNavCollapsed(false)}
+              title={t("git.expandChanges")}
+              aria-label={t("git.expandChanges")}
+              aria-expanded={false}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M15 5l-7 7 7 7"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
           ) : (
             navigatorInner
           )}
