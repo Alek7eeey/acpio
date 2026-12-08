@@ -161,6 +161,23 @@ describe("the brand chip's way home", () => {
     expect(screen.getByTestId("board-page")).toBeTruthy();
   });
 
+  // A chat's detail lands a moment after the press, and the previous one sits
+  // under the skeleton until then: the header still names the chat being
+  // opened, not the one the reader left.
+  it("names the chat being opened while its thread loads", () => {
+    useAppStore.setState({ activeSessionId: task.id, sessionLoading: true });
+    window.history.replaceState({}, "", "/chat");
+    const { container } = render(
+      <BrowserRouter>
+        <I18nProvider>
+          <AppShell />
+        </I18nProvider>
+      </BrowserRouter>,
+    );
+
+    expect(container.querySelector(`.${styles.headerChatTitle}`)?.textContent).toBe(task.title);
+  });
+
   // Two panes on different folders: the folder you leave keeps its code pane —
   // tab, buffers and all — and only the focused one is on screen.
   it("keeps one editor per folder and shows the focused pane's", async () => {

@@ -227,6 +227,9 @@ export function AppShell() {
     document.documentElement.style.setProperty("--header-height", `${headerHeightPx}px`);
   }, [headerHeightPx]);
   const activeSession = useAppStore((s) => s.activeSession);
+  // The chat the user just opened, set before its detail lands — the header
+  // names it while the thread is still a skeleton, not the chat they left.
+  const activeSessionId = useAppStore((s) => s.activeSessionId);
   const sessionDetails = useAppStore((s) => s.sessionDetails);
   const chatPaneIds = useAppStore((s) => s.chatPaneIds);
   const focusedPaneIndex = useAppStore((s) => s.focusedPaneIndex ?? 0);
@@ -242,11 +245,11 @@ export function AppShell() {
     const focusedId =
       (chatPaneIds?.length ?? 0) > 1
         ? (chatPaneIds?.[focusedPaneIndex] ?? null)
-        : (activeSession?.id ?? null);
+        : (activeSessionId ?? activeSession?.id ?? null);
     if (!focusedId) return activeSession;
     if (activeSession?.id === focusedId) return activeSession;
     return sessions.find((s) => s.id === focusedId) ?? activeSession;
-  }, [activeSession, chatPaneIds, focusedPaneIndex, sessions]);
+  }, [activeSession, activeSessionId, chatPaneIds, focusedPaneIndex, sessions]);
   /**
    * The board a board-task chat belongs to — the header's one-click way back.
    * Null for regular chats (and for a board deleted in the meantime).
