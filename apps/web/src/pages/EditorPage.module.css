@@ -1087,8 +1087,10 @@
   color: var(--accent);
 }
 
-/* A block widget: the question field opens as a row under the line. */
+/* A block widget: the question field opens as a row under the line. Its width is
+   set from the scrollport in `AskWidget.toDOM` — the line itself is wider than the pane. */
 :global(.cm-askBox) {
+  position: sticky;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1123,4 +1125,20 @@
   background: var(--accent-soft);
   color: var(--accent);
   cursor: pointer;
+}
+
+:global(.cm-askCancel) {
+  flex: none;
+  font: inherit;
+  padding: 1px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+:global(.cm-askCancel:hover) {
+  border-color: var(--border);
+  color: var(--text);
 }

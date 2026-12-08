@@ -109,6 +109,8 @@ class AskWidget extends WidgetType {
     super();
   }
 
+  private resize?: ResizeObserver;
+
   eq() {
     return false;
   }
@@ -118,9 +120,23 @@ class AskWidget extends WidgetType {
     return true;
   }
 
-  toDOM() {
+  destroy() {
+    this.resize?.disconnect();
+  }
+
+  toDOM(view: EditorView) {
     const box = document.createElement("div");
     box.className = "cm-askBox";
+    // The widget's line is as wide as the longest line of the file, so `width: 100%`
+    // pushed the buttons past the right edge — the box takes the visible width instead.
+    const fit = () => {
+      const gutter = view.contentDOM.offsetLeft;
+      box.style.width = `${Math.max(180, view.scrollDOM.clientWidth - gutter)}px`;
+      box.style.left = `${gutter}px`;
+    };
+    fit();
+    this.resize = new ResizeObserver(fit);
+    this.resize.observe(view.scrollDOM);
     const input = document.createElement("input");
     input.className = "cm-askInput";
     input.placeholder = ASK_PLACEHOLDER;
@@ -138,13 +154,19 @@ class AskWidget extends WidgetType {
         this.handlers.cancel();
       }
     });
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "cm-askCancel";
+    cancel.textContent = "✕";
+    cancel.title = "Отменить вопрос (Esc)";
+    cancel.addEventListener("click", () => this.handlers.cancel());
     const button = document.createElement("button");
     button.type = "button";
     button.className = "cm-askSend";
     button.textContent = "→";
     button.title = "Отправить в чат";
     button.addEventListener("click", send);
-    box.append(input, button);
+    box.append(input, cancel, button);
     setTimeout(() => input.focus(), 0);
     return box;
   }
