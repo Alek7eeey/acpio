@@ -65,7 +65,8 @@ import { useOutsidePointerClose } from "../lib/useOutsidePointerClose";
 import styles from "./EditorPage.module.css";
 
 // shortcut: spike copy is hardcoded; move it into @acpio/i18n if the pane stays.
-const ASK_PLACEHOLDER = "Спросить про эту строку…";
+const askPlaceholder = (from: number, to: number) =>
+  from === to ? `Спросить про строку ${from}…` : `Спросить про строки ${from}–${to}…`;
 
 type EditorKeys = { definition: string; usages: string; save: string; ask: string; format: string };
 
@@ -82,28 +83,48 @@ const KEY_LABELS: Record<keyof EditorKeys, string> = {
   definition: "К определению",
   usages: "Использования",
   save: "Сохранить файл",
-  ask: "Спросить про строку",
+  ask: "Спросить про строку или выделение",
   format: "Форматировать файл",
 };
 
-const setAsk = StateEffect.define<number | null>();
+/** The lines a question is about, and where its field opens: under the last of them. */
+export type AskTarget = { pos: number; from: number; to: number };
+
+/**
+ * A question is about the selection when there is one, else about the caret's line.
+ * A selection that stops at column 0 of the next line does not include that line.
+ */
+export function askTargetOf(state: EditorState): AskTarget {
+  const sel = state.selection.main;
+  let last = state.doc.lineAt(sel.to);
+  if (sel.to > sel.from && last.from === sel.to && last.number > 1) {
+    last = state.doc.line(last.number - 1);
+  }
+  return { pos: last.to, from: state.doc.lineAt(sel.from).number, to: last.number };
+}
+
+/** `12` for one line, `12-18` for a range — a reference an agent reads the way grep writes it. */
+export const askRef = (target: AskTarget) =>
+  target.from === target.to ? `${target.from}` : `${target.from}-${target.to}`;
+
+const setAsk = StateEffect.define<AskTarget | null>();
 
 /** The theme and the keymap are reconfigurable: both are settings, not code. */
 const themeSlot = new Compartment();
 const keysSlot = new Compartment();
 
 type AskHandlers = {
-  submit: (pos: number, question: string) => void;
+  submit: (target: AskTarget, question: string) => void;
   cancel: () => void;
 };
 
 /**
- * The inline "question about this line" field. A block widget, so it opens as a
- * full-width row *under* the line instead of squeezing in at the end of it.
+ * The inline "question about these lines" field. A block widget, so it opens as a
+ * full-width row *under* the lines instead of squeezing in at the end of one.
  */
 class AskWidget extends WidgetType {
   constructor(
-    private readonly pos: number,
+    private readonly target: AskTarget,
     private readonly handlers: AskHandlers,
   ) {
     super();
@@ -137,13 +158,14 @@ class AskWidget extends WidgetType {
     fit();
     this.resize = new ResizeObserver(fit);
     this.resize.observe(view.scrollDOM);
+    const placeholder = askPlaceholder(this.target.from, this.target.to);
     const input = document.createElement("input");
     input.className = "cm-askInput";
-    input.placeholder = ASK_PLACEHOLDER;
-    input.setAttribute("aria-label", ASK_PLACEHOLDER);
+    input.placeholder = placeholder;
+    input.setAttribute("aria-label", placeholder);
     const send = () => {
       const question = input.value.trim();
-      if (question) this.handlers.submit(this.pos, question);
+      if (question) this.handlers.submit(this.target, question);
     };
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
@@ -173,17 +195,19 @@ class AskWidget extends WidgetType {
 }
 
 function askField(handlers: AskHandlers) {
-  return StateField.define<number | null>({
+  return StateField.define<AskTarget | null>({
     create: () => null,
     update(value, tr) {
       for (const effect of tr.effects) if (effect.is(setAsk)) return effect.value;
       return tr.docChanged ? null : value;
     },
     provide: (field) =>
-      EditorView.decorations.from(field, (pos) => {
-        if (pos == null) return Decoration.none;
-        const widget = new AskWidget(pos, handlers);
-        return Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(pos)]);
+      EditorView.decorations.from(field, (target) => {
+        if (!target) return Decoration.none;
+        const widget = new AskWidget(target, handlers);
+        return Decoration.set([
+          Decoration.widget({ widget, block: true, side: 1 }).range(target.pos),
+        ]);
       }),
   });
 }
@@ -193,24 +217,24 @@ class AskGutterMarker extends GutterMarker {
     const dot = document.createElement("span");
     dot.className = "cm-askGutterButton";
     dot.textContent = "✦";
-    dot.title = "Спросить про строку";
+    dot.title = "Спросить про строку или выделение";
     return dot;
   }
 }
 
 const askMarker = new AskGutterMarker();
 
-/** A clickable mark on the cursor's line — the cheapest "act on this line" affordance. */
-function askGutter(open: (pos: number) => void) {
+/** A clickable mark on the target's last line — the cheapest "act on this" affordance. */
+function askGutter(open: (target: AskTarget) => void) {
   return gutter({
     class: "cm-askGutter",
     markers: (view) => {
-      const line = view.state.doc.lineAt(view.state.selection.main.head);
+      const line = view.state.doc.line(askTargetOf(view.state).to);
       return RangeSet.of([{ from: line.from, to: line.from, value: askMarker }], true);
     },
     domEventHandlers: {
-      mousedown(view, line) {
-        open(line.to);
+      mousedown(view) {
+        open(askTargetOf(view.state));
         return true;
       },
     },
@@ -432,7 +456,6 @@ type EditorHandlers = {
   usages: () => void;
   save: () => void;
   format: () => void;
-  ask: (pos: number) => void;
   menu: (request: MenuRequest) => void;
 };
 
@@ -568,7 +591,11 @@ function pointerExtensions(handlers: { current: EditorHandlers }) {
       contextmenu(event, view) {
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
         event.preventDefault();
-        if (pos != null) view.dispatch({ selection: { anchor: pos } });
+        // A right click inside the selection keeps it: the menu acts on those lines.
+        const sel = view.state.selection.main;
+        if (pos != null && (pos < sel.from || pos > sel.to)) {
+          view.dispatch({ selection: { anchor: pos } });
+        }
         handlers.current.menu({
           x: event.clientX,
           y: event.clientY,
@@ -875,14 +902,14 @@ export function EditorPage({
     [refreshProblems],
   );
 
-  const sendQuestion = useCallback(async (path: string, line: number, question: string) => {
+  const sendQuestion = useCallback(async (path: string, target: AskTarget, question: string) => {
     const id = sessionRef.current;
     if (!id) {
       showToast("Нет активной сессии — вопрос некуда отправить", { tone: "danger" });
       return;
     }
     try {
-      await api.prompt(id, `${question}\n\n${path}:${line}`, {});
+      await api.prompt(id, `${question}\n\n${path}:${askRef(target)}`, {});
       showToast("Вопрос отправлен в чат", { tone: "success" });
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Не удалось отправить вопрос", {
@@ -897,8 +924,7 @@ export function EditorPage({
         {
           key: k.ask,
           run: (view) => {
-            const line = view.state.doc.lineAt(view.state.selection.main.head);
-            view.dispatch({ effects: setAsk.of(line.to) });
+            view.dispatch({ effects: setAsk.of(askTargetOf(view.state)) });
             return true;
           },
         },
@@ -948,7 +974,6 @@ export function EditorPage({
     usages: () => {},
     save: () => {},
     format: () => {},
-    ask: () => {},
     menu: () => {},
   });
 
@@ -966,12 +991,9 @@ export function EditorPage({
   const docExtensions = useCallback(
     (path: string, rootPath: string) => {
       const handlers: AskHandlers = {
-        submit: (pos, question) => {
-          const view = viewRef.current;
-          if (!view) return;
-          const line = view.state.doc.lineAt(pos).number;
-          view.dispatch({ effects: setAsk.of(null) });
-          void sendQuestion(path, line, question);
+        submit: (target, question) => {
+          viewRef.current?.dispatch({ effects: setAsk.of(null) });
+          void sendQuestion(path, target, question);
         },
         cancel: () => viewRef.current?.dispatch({ effects: setAsk.of(null) }),
       };
@@ -985,7 +1007,7 @@ export function EditorPage({
         lintGutter(),
         autocompletion({ activateOnTyping: false, override: [lspCompletion(path)] }),
         askField(handlers),
-        askGutter((pos) => viewRef.current?.dispatch({ effects: setAsk.of(pos) })),
+        askGutter((target) => viewRef.current?.dispatch({ effects: setAsk.of(target) })),
         pointerExtensions(handlersRef),
         themeSlot.of(editorTheme(scheme)),
         keysSlot.of(cmKeys(keys)),
@@ -1598,7 +1620,6 @@ export function EditorPage({
     usages: () => void findReferences(),
     save: () => void saveActive(),
     format: () => void formatActive(),
-    ask: (pos) => viewRef.current?.dispatch({ effects: setAsk.of(pos) }),
     menu: (request) => setMenu(request),
   };
 
@@ -2672,9 +2693,12 @@ export function EditorPage({
                 menuCode && menuWord !== "",
               )}
               {menuItem(
-                "Спросить про эту строку",
+                "Спросить про строку или выделение",
                 keys.ask,
-                () => viewRef.current?.dispatch({ effects: setAsk.of(menu.pos) }),
+                () => {
+                  const view = viewRef.current;
+                  if (view) view.dispatch({ effects: setAsk.of(askTargetOf(view.state)) });
+                },
                 activePath != null,
               )}
               {menuItem(

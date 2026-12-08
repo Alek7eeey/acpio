@@ -751,7 +751,7 @@ export const en = {
     hotkeysEditorDefinition: "Go to definition",
     hotkeysEditorUsages: "Find usages",
     hotkeysEditorSave: "Save the file",
-    hotkeysEditorAsk: "Ask about the line",
+    hotkeysEditorAsk: "Ask about the line or selection",
     hotkeysEditorFormat: "Format the file",
     chatTitle: "Chat settings",
     chatDesc: "Message action buttons, the composer bar and message layout.",
