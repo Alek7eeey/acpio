@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { I18nProvider } from "../lib/i18n";
 import { MarkdownContent } from "./MarkdownContent";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function renderMarkdown(text: string, sessionId: string | null = "s1") {
   return render(
@@ -125,5 +128,48 @@ describe("a link to a file in agent markdown", () => {
     const { container } = renderMarkdown("[https://example.com/a/b](https://example.com/a/b)");
 
     expect(container.querySelector("a")?.textContent).toBe("https://example.com/a/b");
+  });
+});
+
+// A picture with a file behind it can still be no picture at all — the bytes are
+// a saved error page, not pixels — and that is the one failure no check on the
+// server can see. The element says it, and the chat tells the server, so the
+// model learns what its own link did without the reader typing the complaint.
+describe("a picture the browser could not draw", () => {
+  const messageId = "11111111-1111-4111-8111-111111111111";
+
+  function renderInMessage(text: string, id: string = messageId) {
+    return render(
+      <I18nProvider>
+        <MarkdownContent text={text} sessionId="s1" messageId={id} />
+      </I18nProvider>,
+    );
+  }
+
+  it("is reported once, with the path and the message it belongs to", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Two mounts of the same picture: a re-render asks nothing twice.
+    for (const _ of [0, 1]) {
+      const { container } = renderInMessage("вот ![shot](broken/shot.png)");
+      fireEvent.error(container.querySelector("img")!);
+    }
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/sessions/s1/picture-failed");
+    expect(JSON.parse(String(init.body))).toEqual({ src: "broken/shot.png", messageId });
+  });
+
+  it("keeps the caption in the text after the report", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderInMessage("вот ![снимок](broken/other.png)");
+    fireEvent.error(container.querySelector("img")!);
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("снимок");
   });
 });

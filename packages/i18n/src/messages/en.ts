@@ -1348,6 +1348,13 @@ export const en = {
       "Answer to your earlier question.\n\nQuestion: {{question}}\nMy answer: {{answer}}\n\nContinue from this answer.",
     continueInterrupted:
       "The previous acpio run was interrupted in the middle of this turn (server restart). Continue from where you stopped — do not start over.",
+    pictureNote: "[Pictures in the previous answer]",
+    pictureNoteMissing: "no file at this path",
+    pictureNoteNotImage: "this is not a picture",
+    pictureNoteUnreadable: "the reader's browser could not open it — the file is there, but it is not a working picture",
+    pictureNoteMore: "- and {{count}} more — the rest of the list is not repeated",
+    pictureNoteHint:
+      "The reader saw a caption instead of these pictures: the path leads to a file this chat cannot show. A relative path is read from the chat's folder ({{cwd}}), an absolute one as it stands. Save the picture to a file and point at it as a markdown picture — the caption in square brackets, the path in round ones. If the file is gone, say so without linking to it.",
     subagent: "Subagent",
   },
   diagnostics: {

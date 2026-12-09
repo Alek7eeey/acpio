@@ -18,6 +18,8 @@ import {
   readSettingsFileAt,
   updateSettings,
 } from "./services/settings.js";
+import { localPathOf, pictureFailure } from "./services/messageSnapshots.js";
+import { addBrokenPictures } from "./services/pictureNote.js";
 import {
   addTaskAttachments,
   createSession,
@@ -2596,6 +2598,42 @@ export async function registerRoutes(app: FastifyInstance) {
       `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(filePath))}`,
     );
     return reply.type("application/octet-stream").send(await fsp.readFile(filePath));
+  });
+
+  /** A picture the chat could not draw.
+   *
+   * The reader's browser is the only witness of the failure no disk check can
+   * prove: a file with a picture's name whose bytes are not a picture (a saved
+   * error page, a half-written screenshot) serves fine and still draws nothing,
+   * and the element says so — `MarkdownImage` reports it here. The other two
+   * failures are read off the same file (see `pictureFailure`), so which one it
+   * was is decided here; what cannot be decided is left as "a file that looks
+   * like a picture, and the reader's browser still could not open it".
+   *
+   * Only the chat's newest answer counts: a picture of a message the reader
+   * scrolled back to belongs to history, not to the model's last link, and a
+   * note about it would interrupt the next turn with a year-old path. */
+  app.post("/api/sessions/:id/picture-failed", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        /** The markdown destination as the answer wrote it — a path, or a URL. */
+        src: z.string().min(1).max(4096),
+        messageId: z.string().uuid().optional(),
+      })
+      .parse(req.body);
+    const detail = await getSessionDetail(id);
+    if (!detail) return reply.code(404).send({ error: "Not found" });
+    if (body.messageId) {
+      const last = detail.messages.filter((m) => m.role === "assistant").at(-1);
+      if (last?.id !== body.messageId) return { ok: true, noted: false };
+    }
+    // A destination that is not a path is a URL the browser fetched itself, so
+    // the file is not what failed — and there is nothing here to look at.
+    const local = localPathOf(body.src);
+    const reason = local ? ((await pictureFailure(local, detail.cwd)) ?? "unreadable") : "unreadable";
+    await addBrokenPictures(id, [{ path: local ?? body.src.trim(), reason }]);
+    return { ok: true, noted: true };
   });
 
   app.post("/api/sessions/:id/cancel", async (req) => {

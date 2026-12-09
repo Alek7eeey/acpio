@@ -64,6 +64,11 @@ export const sessions = sqliteTable("sessions", {
    *  note goes with the first turn of the card in the column and never again,
    *  so the same text is not re-sent on every follow-up. `""` = none yet. */
   boardNoteSent: text("board_note_sent").notNull().default(""),
+  /** The pictures the previous answer pointed at and the reader could not see,
+   *  as JSON `{ path, reason }[]` (see `addBrokenPictures`): the next turn turns
+   *  them into a note and clears the row, so one list rides one turn.
+   *  `""` = nothing broke. */
+  pictureNote: text("picture_note").notNull().default(""),
   /** Pictures attached when the task was created: staged in acpio's own data
    *  folder and carried along by the task's first turn. */
   taskAttachments: text("task_attachments", { mode: "json" })

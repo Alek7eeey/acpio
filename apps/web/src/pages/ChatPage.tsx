@@ -2029,6 +2029,10 @@ function PartView({
         text={text}
         streaming={streaming}
         sessionId={sessionId}
+        // A picture this part shows and the browser cannot draw is reported
+        // against this message — the server judges whether it is still the
+        // chat's newest answer (see `reportBrokenPicture`).
+        messageId={part.messageId}
         className={embedded ? styles.textEmbedded : streaming ? styles.streaming : undefined}
       />
     );

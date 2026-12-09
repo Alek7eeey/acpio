@@ -78,7 +78,12 @@ import {
   claimBoardTaskTurn,
 } from "../services/sessions.js";
 import { refineSessionTitle } from "../services/chatTitle.js";
-import { snapshotMessageImages } from "../services/messageSnapshots.js";
+import {
+  brokenPictures,
+  snapshotMessageImages,
+  type BrokenPicture,
+} from "../services/messageSnapshots.js";
+import { addBrokenPictures, takePictureNote } from "../services/pictureNote.js";
 import { broadcastToSession } from "../services/wsHub.js";
 import {
   backgroundJobNoteTail,
@@ -2959,14 +2964,21 @@ export async function runPrompt(
   // Persist the busy state too (not just in memory): a reload reads the list and
   // the detail row, and both must already say "running".
   await updateSession(sessionId, { status: "running" }).catch(() => {});
-  /** The reader's words as the agent reads them: a column's instructions trail
-   *  them, so the text is still the first thing the model sees. */
-  const noted = (value: string) =>
-    opts.columnNote
-      ? value.trim()
-        ? `${value}\n\n${opts.columnNote}`
-        : opts.columnNote
-      : value;
+  // What the previous answer's pictures did to the reader is known only after
+  // that answer was finished, so it arrives here, in the tail of this turn,
+  // claimed by reading it — never in the head, which is the bytes the provider
+  // caches. A prompt that dies before the agent sees it loses the note; the next
+  // reader's words still describe the same broken picture (see
+  // `takePictureNote`).
+  const pictureNote = await takePictureNote(sessionId, opts.cwd, locale).catch(() => null);
+  /** The reader's words as the agent reads them: a column's instructions and
+   *  the previous answer's broken pictures trail them, so the text is still the
+   *  first thing the model sees. */
+  const noted = (value: string) => {
+    const tail = [opts.columnNote, pictureNote].filter(Boolean).join("\n\n");
+    if (!tail) return value;
+    return value.trim() ? `${value}\n\n${tail}` : tail;
+  };
   let promptUserText = noted(text);
   /** Images that ride with this prompt (built-in agent only). */
   const promptImages: PromptImageBlock[] = [];
@@ -3617,10 +3629,15 @@ async function snapshotTurnImages(sessionId: string) {
   const detail = await getSessionDetail(sessionId);
   const last = detail?.messages.filter((m) => m.role === "assistant").at(-1);
   if (!detail || !last) return;
+  const broken: BrokenPicture[] = [];
   for (const part of last.parts) {
     if (part.type !== "text") continue;
     const text = String(part.payload.text ?? "");
     if (!text.includes("![")) continue;
+    // Read off the text the answer was written with, before the copies below
+    // rewrite it: what no copy could be made of is exactly what the reader sees
+    // as a caption.
+    broken.push(...(await brokenPictures(text, detail.cwd)));
     const next = await snapshotMessageImages({
       sessionId,
       cwd: detail.cwd,
@@ -3629,6 +3646,9 @@ async function snapshotTurnImages(sessionId: string) {
     });
     if (next !== text) await updatePart(sessionId, part.id, { text: next });
   }
+  // The words are written when the note is read, so a failure the browser
+  // reports later (see `POST /picture-failed`) joins the same list.
+  await addBrokenPictures(sessionId, broken);
 }
 
 /** `durationMs` for a call whose first event we timed; undefined when unknown. */

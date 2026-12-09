@@ -280,6 +280,16 @@ export async function ensureSchema() {
     if (!isDuplicateColumn(err)) throw err;
   }
 
+  // The pictures the last answer pointed at and the reader could not see: they
+  // wait here (JSON) for the chat's next turn, so the model learns what its own
+  // link did without the reader typing the complaint. Every row written before
+  // this column says "" — nothing broke.
+  try {
+    db.run(sql`ALTER TABLE sessions ADD COLUMN picture_note TEXT NOT NULL DEFAULT ''`);
+  } catch (err) {
+    if (!isDuplicateColumn(err)) throw err;
+  }
+
   // Accounts were never wired — this is a single-user local install — so the
   // two tables only gathered dust in every dump. Drop them from databases that
   // already carry them; auth_sessions goes first, it references users.

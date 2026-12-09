@@ -16,6 +16,43 @@ const MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024;
 /** A markdown image, the shape the reader parses: `![alt](dest)`. */
 const IMAGE_REF = /!\[([^\]\n]*)\]\(([^)\n]*)\)/g;
 
+/** A picture an answer pointed at that the reader will not see. */
+export type BrokenPicture = {
+  /** The destination as the answer wrote it — a relative path stays relative. */
+  path: string;
+  /**
+   * No file behind the path; a file the route only downloads; or a file that
+   * looks like a picture and that the reader's browser still could not draw
+   * (the only one of the three no check here can prove — see the route below).
+   */
+  reason: "missing" | "notImage" | "unreadable";
+};
+
+/**
+ * Why this chat cannot draw the file a picture names — null when it can.
+ *
+ * The judgement is the file route's own (`/api/sessions/:id/file`): it reads a
+ * file in place and inlines only the types `IMAGE_MIME` names, the same set a
+ * browser draws. A path with nothing behind it is a 404, a folder is not a file,
+ * and a foreign extension is served as a download an `<img>` cannot draw.
+ */
+export async function pictureFailure(
+  file: string,
+  cwd: string,
+): Promise<"missing" | "notImage" | null> {
+  const source = path.isAbsolute(file) ? path.resolve(file) : path.resolve(cwd, file);
+  // Read from disk before judging the name: a file that is gone is the more
+  // exact answer, and `notes.txt` that was never written is both.
+  let isFile = true;
+  try {
+    isFile = (await stat(source)).isFile();
+  } catch {
+    isFile = false;
+  }
+  if (!isFile) return "missing";
+  return IMAGE_MIME[path.extname(source).slice(1).toLowerCase()] ? null : "notImage";
+}
+
 function decodePath(raw: string): string {
   try {
     return decodeURIComponent(raw);
@@ -30,7 +67,7 @@ function decodePath(raw: string): string {
  * same way; a scheme that is not a file (`data:`, `https:`) is not a path and
  * is left to the browser.
  */
-function localPathOf(dest: string): string | null {
+export function localPathOf(dest: string): string | null {
   const trimmed = dest.trim();
   const url =
     trimmed.startsWith("<") && trimmed.endsWith(">") ? trimmed.slice(1, -1).trim() : trimmed;
@@ -43,6 +80,45 @@ function localPathOf(dest: string): string | null {
   }
   if (/^[A-Za-z]:[\\/]/.test(url)) return decodePath(url);
   return /^[a-z][a-z0-9+.-]+:/i.test(url) ? null : decodePath(url);
+}
+
+/**
+ * The answer without the markdown it only talks about.
+ *
+ * A fenced block or a code span holding an image example is prose about markdown,
+ * not a picture the reader is shown — and this repository's chats are full of
+ * them, because its own answers and docs quote markdown. Reporting one would
+ * tell the model about a caption nobody saw.
+ */
+function shownText(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+}
+
+/**
+ * The pictures an answer points at that the reader cannot see.
+ *
+ * Every destination reaches the chat as a URL on this chat's own file route
+ * (see `/api/sessions/:id/file`), so the failures `pictureFailure` names are
+ * exactly the ones that leave a caption behind. These are the failures the
+ * server can prove on its own — a URL the browser fetches itself (`https:`,
+ * `data:`) is left alone, because a check here would be a guess. What a browser
+ * proves and the disk does not (bytes that are not the picture they claim) is
+ * reported from the chat itself, and arrives as `unreadable`.
+ */
+export async function brokenPictures(text: string, cwd: string): Promise<BrokenPicture[]> {
+  const out: BrokenPicture[] = [];
+  const seen = new Set<string>();
+  for (const ref of shownText(text).matchAll(IMAGE_REF)) {
+    const local = localPathOf(ref[2] ?? "");
+    if (!local) continue;
+    const reason = await pictureFailure(local, cwd);
+    if (!reason) continue;
+    const key = `${reason}:${local}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ path: local, reason });
+  }
+  return out;
 }
 
 /** A file name for the copy: the original's, stripped of what a path rejects. */

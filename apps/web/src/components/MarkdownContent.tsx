@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useT } from "../lib/i18n";
+import { reportBrokenPicture } from "../lib/brokenPictures";
 import { lastPathSegment } from "../lib/pathSegments";
 import { absoluteFor, isAbsolutePath, openFileInEditor } from "../lib/fileOpen";
 import { selectLiveSessionDetail, useAppStore } from "../lib/store";
@@ -312,6 +313,12 @@ type MarkdownContentProps = {
   /** The chat whose folder a local image path is resolved against. */
   sessionId?: string | null;
   /**
+   * The message this text is part of — what a failed picture is reported
+   * against. Absent outside a message (a plan dialog, a bare render), and then
+   * nothing is reported: there is no answer whose link could be wrong.
+   */
+  messageId?: string | null;
+  /**
    * Fit the width the text is given rather than its natural one: code wraps
    * (whatever the reader's wrapping setting says) and a table breaks its cells
    * at their words instead of asking for a sideways scroll — until a table's
@@ -511,10 +518,12 @@ export function MarkdownImage({
   src,
   alt,
   sessionId = null,
+  messageId = null,
 }: {
   src: string;
   alt?: string;
   sessionId?: string | null;
+  messageId?: string | null;
 }) {
   const t = useT();
   const [broken, setBroken] = useState(false);
@@ -562,7 +571,13 @@ export function MarkdownImage({
           alt={caption}
           title={tooltip}
           loading="lazy"
-          onError={() => setBroken(true)}
+          onError={() => {
+            setBroken(true);
+            // The server can prove a dead path or a file it would only serve as
+            // a download; the bytes not being the picture they claim is only
+            // visible here (see `reportBrokenPicture`).
+            reportBrokenPicture(sessionId, messageId, decodePath(src));
+          }}
         />
       </button>
       {viewing
@@ -587,7 +602,11 @@ function matchesChartFence(language?: string | null) {
 
 // Stable identity per layout mode — a fresh `components` object every render
 // remounts the whole tree.
-function makeMarkdownComponents(fitWidth: boolean, sessionId: string | null): Components {
+function makeMarkdownComponents(
+  fitWidth: boolean,
+  sessionId: string | null,
+  messageId: string | null,
+): Components {
   return {
     p: ({ children }) => <p className={styles.paragraph}>{children}</p>,
     ul: ({ children }) => <ul className={styles.list}>{children}</ul>,
@@ -639,6 +658,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   streaming = false,
   className,
   sessionId = null,
+  messageId = null,
   fitWidth = false,
 }: MarkdownContentProps) {
   // Render the server buffer directly. Each incoming chunk becomes visible
@@ -649,12 +669,17 @@ export const MarkdownContent = memo(function MarkdownContent({
   // render remounts the whole tree (see the note above the builder).
   const components = useMemo<Components>(
     () => ({
-      ...makeMarkdownComponents(fitWidth, sessionId),
+      ...makeMarkdownComponents(fitWidth, sessionId, messageId),
       img: ({ src, alt }) => (
-        <MarkdownImage src={typeof src === "string" ? src : ""} alt={alt} sessionId={sessionId} />
+        <MarkdownImage
+          src={typeof src === "string" ? src : ""}
+          alt={alt}
+          sessionId={sessionId}
+          messageId={messageId}
+        />
       ),
     }),
-    [sessionId, fitWidth],
+    [sessionId, fitWidth, messageId],
   );
   if (!text.trim()) return null;
 
