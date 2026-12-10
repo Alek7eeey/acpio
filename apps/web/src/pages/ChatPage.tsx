@@ -4114,7 +4114,7 @@ function MessageActions({
             aria-label={dislikeActive ? t("chat.disliked") : t("common.dislike")}
             aria-pressed={dislikeActive}
             tabIndex={tabIndex}
-            onClick={() => setDislikeOpen(true)}
+            onClick={() => (dislikeActive ? setRating(null) : setDislikeOpen(true))}
           >
             <MsgIcon>
               <path
