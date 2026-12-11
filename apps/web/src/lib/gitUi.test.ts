@@ -184,9 +184,9 @@ describe("formatGitErrorToast", () => {
 
 describe("isGitConflictFile", () => {
   it("detects unmerged porcelain states", () => {
-    expect(isGitConflictFile({ path: "a.ts", index: "U", worktree: "U", staged: true, unstaged: true, additions: 0, deletions: 0 })).toBe(true);
-    expect(isGitConflictFile({ path: "b.ts", index: "A", worktree: "A", staged: true, unstaged: true, additions: 0, deletions: 0 })).toBe(true);
-    expect(isGitConflictFile({ path: "c.ts", index: "M", worktree: "M", staged: true, unstaged: true, additions: 1, deletions: 1 })).toBe(false);
+    expect(isGitConflictFile({ path: "a.ts", index: "U", worktree: "U", staged: true, unstaged: true, additions: 0, deletions: 0, stagedAdditions: 0, stagedDeletions: 0, unstagedAdditions: 0, unstagedDeletions: 0 })).toBe(true);
+    expect(isGitConflictFile({ path: "b.ts", index: "A", worktree: "A", staged: true, unstaged: true, additions: 0, deletions: 0, stagedAdditions: 0, stagedDeletions: 0, unstagedAdditions: 0, unstagedDeletions: 0 })).toBe(true);
+    expect(isGitConflictFile({ path: "c.ts", index: "M", worktree: "M", staged: true, unstaged: true, additions: 1, deletions: 1, stagedAdditions: 1, stagedDeletions: 1, unstagedAdditions: 0, unstagedDeletions: 0 })).toBe(false);
   });
 });
 

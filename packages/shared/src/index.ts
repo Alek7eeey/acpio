@@ -3469,8 +3469,15 @@ export interface GitChangedFileDto {
   worktree: string;
   staged: boolean;
   unstaged: boolean;
+  /** Both halves together: what a folder row and the header count. */
   additions: number;
   deletions: number;
+  /** The index against HEAD — the change the staged list shows for this file. */
+  stagedAdditions: number;
+  stagedDeletions: number;
+  /** The disk against the index — the unstaged half of the same file. */
+  unstagedAdditions: number;
+  unstagedDeletions: number;
 }
 
 export interface GitStatusDto {

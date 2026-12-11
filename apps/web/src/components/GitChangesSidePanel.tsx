@@ -18,6 +18,7 @@ import {
   GitChangesCommitPane,
   readChangesView,
   type ChangesView,
+  type StageZone,
 } from "./GitChangesCommitPane";
 import { GitCommitHistory } from "./GitCommitHistory";
 import { GitCommitDetail } from "./GitCommitDetail";
@@ -78,8 +79,14 @@ type GitToolAction = {
 const TOOL_BUTTON_STEP = 32;
 const TOOL_ROW_GAP = 8;
 type Selection =
-  | { kind: "working"; path: string | null }
+  | { kind: "working"; path: string | null; staged?: boolean }
   | { kind: "commit"; hash: string; filePath: string | null };
+
+/**
+ * The index's copy of a path — git's stage 0. A staged change is read against
+ * HEAD and an unstaged one against this: the two halves of a file edited twice.
+ */
+const INDEX_REV = ":0";
 
 /** Reader-dragged dock width, remembered per browser. */
 const PANEL_WIDTH_KEY = "acpio.gitPanelWidth.v1";
@@ -792,9 +799,9 @@ export function GitChangesSidePanel({
    * A changed file is read in the panel itself, by the code pane's own diff —
    * picking it is what puts it on the stage.
    */
-  const openWorkingDiff = useCallback((path: string) => {
+  const openWorkingDiff = useCallback((path: string, staged = false) => {
     setBlame(null);
-    setSelection({ kind: "working", path });
+    setSelection({ kind: "working", path, staged });
     if (sheetNavigator) setNavigatorOpen(false);
   }, [sheetNavigator]);
 
@@ -1209,6 +1216,20 @@ export function GitChangesSidePanel({
   const workingSignature = workingFile
     ? `${workingFile.index}${workingFile.worktree}:${workingFile.additions}:${workingFile.deletions}:${reloadToken}`
     : String(reloadToken);
+  /**
+   * Which of a file's two changes the stage reads. A picked row decides between
+   * them when git reports both; a file in conflict has no stage 0 at all and
+   * stays read against HEAD, the way it always was.
+   */
+  const workingScope: "staged" | "unstaged" | "conflict" =
+    workingFile && isGitConflictFile(workingFile)
+      ? "conflict"
+      : workingFile?.staged &&
+          (!workingFile.unstaged || (selection.kind === "working" && selection.staged === true))
+        ? "staged"
+        : "unstaged";
+  /** The list the marked row is in: the same path is a row in both. */
+  const workingZone: StageZone = workingScope === "staged" ? "staged" : "unstaged";
 
   const commitPaneProps = {
     files,
@@ -1222,6 +1243,7 @@ export function GitChangesSidePanel({
     // What the panel shows, not only what was clicked: the first change opens
     // the panel with its diff, so its row is the one marked.
     selectionPath: workingSelected ? workingPath : null,
+    selectionZone: workingZone,
     commitSummary,
     commitDescription,
     onSummaryChange: setCommitSummary,
@@ -1229,7 +1251,7 @@ export function GitChangesSidePanel({
     onStageAll: () => void stageAll(),
     onUnstageAll: () => void unstageAll(),
     onStagePaths: (paths: string[], staged: boolean) => void setFilesStage(paths, staged),
-    onSelectFile: openWorkingDiff,
+    onSelectFile: (path: string, zone: StageZone) => openWorkingDiff(path, zone === "staged"),
     onCommit: (e: FormEvent) => void onCommit(e),
     onCommitAndPush: () => void onCommitAndPush(),
     onStageAndCommit: () => void stageAll(),
@@ -1779,13 +1801,17 @@ export function GitChangesSidePanel({
     <GitBlameView path={blame.path} text={blame.text} onClose={() => setBlame(null)} />
   ) : workingPath && status?.root ? (
     /* A change is read by the editor itself — the same diff the code pane shows,
-       inside the panel, so a file never has to be opened somewhere else. */
+       inside the panel, so a file never has to be opened somewhere else. The
+       scope decides the pair: a staged change is the index against HEAD, an
+       unstaged one the disk against the index. */
     <EditorDiff
       sessionId={sessionId}
       root={status.root}
       path={workingPath}
       deleted={workingDeleted}
       signature={workingSignature}
+      workingBase={workingScope === "unstaged" ? INDEX_REV : "HEAD"}
+      compare={workingScope === "staged" ? { from: "HEAD", to: INDEX_REV } : undefined}
     />
   ) : commitPath && commitCompare && status?.root ? (
     /* A commit is read the same way, between its parent's copy and its own —

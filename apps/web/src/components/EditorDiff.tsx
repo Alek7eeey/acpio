@@ -165,6 +165,7 @@ export function EditorDiff({
   deleted = false,
   signature = "",
   compare,
+  workingBase = "HEAD",
 }: {
   sessionId: string;
   /** The folder git talks in: `path` is relative to it. */
@@ -179,11 +180,17 @@ export function EditorDiff({
   signature?: string;
   /**
    * Read both sides at these revisions instead of from the disk: a commit's
-   * change is what the commit did, and the working copy has nothing to do with
-   * it. `from` is the parent (null for a root commit), `fromPath` the name the
-   * file had there — a rename reads the old name.
+   * change is what the commit did, and a staged change is what the index holds
+   * against HEAD. `from` is the parent (null for a root commit), `fromPath` the
+   * name the file had there — a rename reads the old name.
    */
   compare?: { from: string | null; fromPath?: string; to: string };
+  /**
+   * The revision the working copy is read against. An unstaged change is read
+   * against the index (`:0`) — the staged half is a separate change — while a
+   * file in conflict has no stage 0 and stays on HEAD.
+   */
+  workingBase?: string;
 }) {
   const t = useT();
   const settings = useAppStore((s) => s.settings);
@@ -215,7 +222,7 @@ export function EditorDiff({
     // revision is a `git show`, which for a generated file is megabytes we
     // would fetch only to throw away.
     const text = deleted ? "" : (await editorApi.file(root, path)).text;
-    const revision = await api.gitFileText(sessionId, path);
+    const revision = await api.gitFileText(sessionId, path, workingBase);
     return { base: revision.text, text };
   };
 
@@ -240,7 +247,7 @@ export function EditorDiff({
   const text = canOpenInEditor(path);
 
   useEffect(() => {
-    const key = `${sessionId}\n${path}\n${deleted}\n${signature}\n${fromRev}\n${fromPath}\n${toRev}`;
+    const key = `${sessionId}\n${path}\n${deleted}\n${signature}\n${fromRev}\n${fromPath}\n${toRev}\n${workingBase}`;
     const cached = sidesCache.get(key);
     setFailed(null);
     if (cached) {
@@ -266,7 +273,7 @@ export function EditorDiff({
     return () => {
       alive = false;
     };
-  }, [deleted, fromPath, fromRev, path, root, sessionId, signature, text, toRev]);
+  }, [deleted, fromPath, fromRev, path, root, sessionId, signature, text, toRev, workingBase]);
 
   /**
    * A file git never had (or has lost) has one side, and a second column would
@@ -360,6 +367,7 @@ export function EditorDiff({
         path={path}
         signature={signature}
         compare={compare}
+        workingBase={workingBase}
       />
     );
   }

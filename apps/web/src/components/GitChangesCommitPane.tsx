@@ -60,11 +60,11 @@ function readSectionSizes(): Partial<Record<SectionKey, number>> {
   }
 }
 
-type StageZone = "staged" | "unstaged";
+export type StageZone = "staged" | "unstaged";
 /** Changed files as one row per file (…/a/b.ts) or one per folder level (b → b/b.ts). */
 export type ChangesView = "list" | "tree";
 type FileMenuState =
-  | { kind: "file"; x: number; y: number; file: GitChangedFileDto }
+  | { kind: "file"; x: number; y: number; file: GitChangedFileDto; zone: StageZone }
   | { kind: "dir"; x: number; y: number; path: string };
 
 /** The navigator header owns the switch; the rows here only read the answer. */
@@ -255,6 +255,12 @@ function FileRow({
   }
   if (dirShown.length > 26) dirShown = "…" + dirShown.slice(-25);
 
+  /** Each list counts its own half: a file staged and edited again is two changes. */
+  const stats =
+    zone === "staged"
+      ? { additions: file.stagedAdditions, deletions: file.stagedDeletions }
+      : { additions: file.unstagedAdditions, deletions: file.unstagedDeletions };
+
   const handleRowDragStart = (e: DragEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest(`.${styles.fileStageBtn}`)) {
@@ -306,10 +312,10 @@ function FileRow({
           <span className={styles.fileName}>{name}</span>
           <FileStatus file={file} />
         </span>
-        {(file.additions > 0 || file.deletions > 0) && (
+        {(stats.additions > 0 || stats.deletions > 0) && (
           <GitDiffStats
-            additions={file.additions}
-            deletions={file.deletions}
+            additions={stats.additions}
+            deletions={stats.deletions}
             className={styles.fileStats}
           />
         )}
@@ -387,6 +393,7 @@ function FileList({
   collapsedDirs,
   workingSelected,
   selectionPath,
+  selectionZone,
   selectedPaths,
   dragPaths,
   busy,
@@ -405,6 +412,8 @@ function FileList({
   collapsedDirs: ReadonlySet<string>;
   workingSelected: boolean;
   selectionPath: string | null;
+  /** The list the selected row sits in: the same path is a row in both. */
+  selectionZone: StageZone;
   selectedPaths: Set<string>;
   dragPaths: string[] | null;
   busy: boolean;
@@ -414,7 +423,7 @@ function FileList({
   onToggleStage: (file: GitChangedFileDto) => void;
   onDragStart: (file: GitChangedFileDto, e: DragEvent) => void;
   onDragEnd: () => void;
-  onContextMenu: (file: GitChangedFileDto, e: MouseEvent) => void;
+  onContextMenu: (file: GitChangedFileDto, zone: StageZone, e: MouseEvent) => void;
   onDirContextMenu: (path: string, e: MouseEvent) => void;
 }) {
   /** Files under each folder of this section, for the folder badge. */
@@ -441,7 +450,7 @@ function FileList({
       file={file}
       zone={zone}
       depth={depth}
-      active={workingSelected && selectionPath === file.path}
+      active={workingSelected && selectionPath === file.path && selectionZone === zone}
       selected={selectedPaths.has(file.path)}
       dragging={Boolean(dragPaths?.includes(file.path))}
       busy={busy}
@@ -450,7 +459,7 @@ function FileList({
       onToggleStage={() => onToggleStage(file)}
       onDragStart={(e) => onDragStart(file, e)}
       onDragEnd={onDragEnd}
-      onContextMenu={(e) => onContextMenu(file, e)}
+      onContextMenu={(e) => onContextMenu(file, zone, e)}
     />
   );
 
@@ -490,6 +499,7 @@ export function GitChangesCommitPane({
   busy,
   workingSelected,
   selectionPath,
+  selectionZone,
   commitSummary,
   commitDescription,
   onSummaryChange,
@@ -524,6 +534,7 @@ export function GitChangesCommitPane({
   busy: boolean;
   workingSelected: boolean;
   selectionPath: string | null;
+  selectionZone: StageZone;
   commitSummary: string;
   commitDescription: string;
   onSummaryChange: (value: string) => void;
@@ -531,7 +542,7 @@ export function GitChangesCommitPane({
   onStageAll: () => void;
   onUnstageAll: () => void;
   onStagePaths: (paths: string[], staged: boolean) => void;
-  onSelectFile: (path: string) => void;
+  onSelectFile: (path: string, zone: StageZone) => void;
   onCommit: (e: FormEvent) => void;
   onCommitAndPush: () => void;
   onStageAndCommit: () => void;
@@ -586,10 +597,10 @@ export function GitChangesCommitPane({
     });
   }, []);
 
-  const openFileMenu = useCallback((file: GitChangedFileDto, e: MouseEvent) => {
+  const openFileMenu = useCallback((file: GitChangedFileDto, zone: StageZone, e: MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setFileMenu({ kind: "file", x: e.clientX, y: e.clientY, file });
+    setFileMenu({ kind: "file", x: e.clientX, y: e.clientY, file, zone });
   }, []);
 
   const openDirMenu = useCallback((dirPath: string, e: MouseEvent) => {
@@ -833,13 +844,13 @@ export function GitChangesCommitPane({
   const handleFileSelect = useCallback(
     (file: GitChangedFileDto, zone: StageZone, zoneVisible: GitChangedFileDto[], e: MouseEvent) => {
       const multiSelect = e.shiftKey || e.ctrlKey || e.metaKey;
-      if (!multiSelect && selectionPath === file.path) {
-        onSelectFile(file.path);
+      if (!multiSelect && selectionPath === file.path && selectionZone === zone) {
+        onSelectFile(file.path, zone);
         lastClickRef.current = { path: file.path, zone };
         return;
       }
 
-      onSelectFile(file.path);
+      onSelectFile(file.path, zone);
       setSelectedPaths((prev) => {
         if (e.shiftKey && lastClickRef.current?.zone === zone) {
           const paths = zoneVisible.map((f) => f.path);
@@ -863,7 +874,7 @@ export function GitChangesCommitPane({
       });
       lastClickRef.current = { path: file.path, zone };
     },
-    [onSelectFile, selectionPath, workingSelected],
+    [onSelectFile, selectionPath, selectionZone, workingSelected],
   );
 
   const resolveDragPaths = useCallback(
@@ -1054,6 +1065,7 @@ export function GitChangesCommitPane({
     collapsedDirs,
     workingSelected,
     selectionPath,
+    selectionZone,
     selectedPaths,
     dragPaths,
     busy,
@@ -1290,7 +1302,7 @@ export function GitChangesCommitPane({
                 type="button"
                 role="menuitem"
                 disabled={busy}
-                onClick={() => runMenuAction(() => onSelectFile(fileMenu.file.path))}
+                onClick={() => runMenuAction(() => onSelectFile(fileMenu.file.path, fileMenu.zone))}
               >
                 {t("git.viewDiff")}
               </button>

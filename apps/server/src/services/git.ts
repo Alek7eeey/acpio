@@ -339,19 +339,6 @@ function parseNumstat(output: string): Map<string, { additions: number; deletion
   return map;
 }
 
-function mergeNumstat(
-  target: Map<string, { additions: number; deletions: number }>,
-  source: Map<string, { additions: number; deletions: number }>,
-) {
-  for (const [filePath, stats] of source) {
-    const prev = target.get(filePath);
-    target.set(filePath, {
-      additions: (prev?.additions ?? 0) + stats.additions,
-      deletions: (prev?.deletions ?? 0) + stats.deletions,
-    });
-  }
-}
-
 function isConflictFile(f: { index: string; worktree: string }) {
   return (
     f.index === "U" ||
@@ -361,7 +348,11 @@ function isConflictFile(f: { index: string; worktree: string }) {
   );
 }
 
-function parsePorcelain(output: string, numstat: Map<string, { additions: number; deletions: number }>) {
+type LineStats = Map<string, { additions: number; deletions: number }>;
+
+const NO_LINES = { additions: 0, deletions: 0 };
+
+function parsePorcelain(output: string, indexStats: LineStats = new Map(), worktreeStats: LineStats = new Map()) {
   const files: GitChangedFileDto[] = [];
   for (const line of output.split("\n")) {
     if (!line.trim()) continue;
@@ -372,7 +363,10 @@ function parsePorcelain(output: string, numstat: Map<string, { additions: number
     const rawPath = match[3]!.trim();
     // Renames arrive as `old -> new`; git quotes each side separately.
     const filePath = unquoteGitPath((rawPath.includes(" -> ") ? rawPath.split(" -> ").pop()! : rawPath).trim());
-    const stats = numstat.get(filePath) ?? { additions: 0, deletions: 0 };
+    // A file staged and then edited again has two changes at once: each list the
+    // panel draws counts its own half, and `additions`/`deletions` stay the total.
+    const inIndex = indexStats.get(filePath) ?? NO_LINES;
+    const inWorktree = worktreeStats.get(filePath) ?? NO_LINES;
     const untracked = index === "?" && worktree === "?";
     const staged = !untracked && index !== " ";
     const unstaged = untracked || (worktree !== " " && worktree !== "?");
@@ -382,8 +376,12 @@ function parsePorcelain(output: string, numstat: Map<string, { additions: number
       worktree,
       staged,
       unstaged,
-      additions: stats.additions,
-      deletions: stats.deletions,
+      additions: inIndex.additions + inWorktree.additions,
+      deletions: inIndex.deletions + inWorktree.deletions,
+      stagedAdditions: inIndex.additions,
+      stagedDeletions: inIndex.deletions,
+      unstagedAdditions: inWorktree.additions,
+      unstagedDeletions: inWorktree.deletions,
     });
   }
   return files;
@@ -415,7 +413,7 @@ async function buildStatusSummary(root: string): Promise<GitStatusDto> {
     branchCall.then((result) => gitAheadBehind(root, result.ok ? result.out : "")),
     branchCall.then((result) => protectedBranchNames(root, result.ok ? result.out : "")),
   ]);
-  const files = parsePorcelain(porcelain.out, new Map());
+  const files = parsePorcelain(porcelain.out);
   const conflict = files.some(isConflictFile);
   const stagedCount = files.filter((f) => f.staged).length;
   const unstagedCount = files.filter((f) => f.unstaged).length;
@@ -459,11 +457,11 @@ async function buildStatus(root: string): Promise<GitStatusDto> {
       branchCall.then((result) => protectedBranchNames(root, result.ok ? result.out : "")),
     ]);
 
-  const numstat = new Map<string, { additions: number; deletions: number }>();
-  mergeNumstat(numstat, parseNumstat(cachedNumstat.out));
-  mergeNumstat(numstat, parseNumstat(worktreeNumstat.out));
-
-  const files = parsePorcelain(porcelain.out, numstat);
+  const files = parsePorcelain(
+    porcelain.out,
+    parseNumstat(cachedNumstat.out),
+    parseNumstat(worktreeNumstat.out),
+  );
   const conflict = files.some(isConflictFile);
   const stagedCount = files.filter((f) => f.staged).length;
   const unstagedCount = files.filter((f) => f.unstaged).length;

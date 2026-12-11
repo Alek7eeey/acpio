@@ -25,6 +25,7 @@ export function MediaDiff({
   path,
   signature = "",
   compare,
+  workingBase = "HEAD",
 }: {
   sessionId: string;
   /** The folder git talks in: `path` is relative to it. */
@@ -34,6 +35,8 @@ export function MediaDiff({
   signature?: string;
   /** A commit's pair of revisions — the parent's copy and its own. */
   compare?: { from: string | null; fromPath?: string; to: string };
+  /** The revision the working copy is read against: HEAD, or the index for an unstaged change. */
+  workingBase?: string;
 }) {
   const t = useT();
   // Pulled out one by one: an object literal from the parent is a new identity
@@ -50,12 +53,12 @@ export function MediaDiff({
       list.push({ key: "after", rev: toRev, path });
       return list;
     }
-    // The working copy against HEAD — the same pair the text diff reads.
+    // The working copy against what git holds — the same pair the text diff reads.
     return [
-      { key: "before", rev: "HEAD", path },
+      { key: "before", rev: workingBase, path },
       { key: "after", rev: null, path },
     ];
-  }, [fromPath, fromRev, path, toRev]);
+  }, [fromPath, fromRev, path, toRev, workingBase]);
 
   /**
    * What the sides hold, tagged with the pair it describes: a click on the next

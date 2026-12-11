@@ -39,6 +39,10 @@ const STATUS = {
       unstaged: true,
       additions: 3,
       deletions: 1,
+      stagedAdditions: 0,
+      stagedDeletions: 0,
+      unstagedAdditions: 3,
+      unstagedDeletions: 1,
     },
   ],
   stagedCount: 0,
@@ -259,7 +263,7 @@ describe("GitChangesSidePanel", () => {
       expect(node).toBeTruthy();
       return node as HTMLElement;
     });
-    expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", "src/a.ts");
+    expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", "src/a.ts", ":0");
     expect(editorFileMock).toHaveBeenCalledWith("C:/repo", "src/a.ts");
     expect(diff.textContent).toContain("const a = 2;");
 
@@ -267,6 +271,48 @@ describe("GitChangesSidePanel", () => {
     // Still the panel's own stage: nothing was handed to the code pane.
     expect(useAppStore.getState().editorReveal).toBeNull();
     expect(apiMock.gitDiff).not.toHaveBeenCalled();
+  });
+
+  it("reads a file's staged and unstaged changes apart", async () => {
+    const user = userEvent.setup();
+    // One path, two changes at once: the index over HEAD, and the disk over the
+    // index. Each row is read on its own side of that line.
+    const both = {
+      path: "src/b.ts",
+      index: "M",
+      worktree: "M",
+      staged: true,
+      unstaged: true,
+      additions: 4,
+      deletions: 2,
+      stagedAdditions: 3,
+      stagedDeletions: 1,
+      unstagedAdditions: 1,
+      unstagedDeletions: 1,
+    };
+    renderPanel({
+      status: { ...STATUS, files: [both], stagedCount: 1, unstagedCount: 1 },
+    });
+
+    const rows = await waitFor(() => {
+      const found = document.querySelectorAll<HTMLElement>('[role="button"][title="src/b.ts"]');
+      expect(found.length).toBe(2);
+      return [...found];
+    });
+    // The unstaged list comes first, and each row counts its own half.
+    expect(rows[0]!.textContent).toContain("+1");
+    expect(rows[1]!.textContent).toContain("+3");
+
+    // Opens on the unstaged change: the disk against the index.
+    await waitFor(() =>
+      expect(document.querySelector('[data-editor-diff="src/b.ts"]')).toBeTruthy(),
+    );
+    expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", "src/b.ts", ":0");
+
+    apiMock.gitFileText.mockClear();
+    await user.click(rows[1]!);
+    // The staged row reads the index against HEAD.
+    await waitFor(() => expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", "src/b.ts", "HEAD"));
   });
 
   it("folds the changes column away so the diff takes the whole dock", async () => {

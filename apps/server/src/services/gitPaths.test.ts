@@ -189,6 +189,25 @@ describe("changed-line totals", () => {
     expect([summary.additions, summary.deletions]).toEqual([1, 0]);
   });
 
+  it("keeps the two halves of a file staged and edited again apart", async () => {
+    const dir = repo();
+    write(dir, "tracked.txt", "base\nstaged\n");
+    git(dir, ["add", "tracked.txt"]);
+    write(dir, "tracked.txt", "base\nedited\n");
+
+    // The panel lists the path twice and each row counts its own half — the
+    // index over HEAD, then the disk over the index. The totals stay the sum.
+    const [file] = (await getGitStatus(dir)).files;
+    expect([
+      file!.stagedAdditions,
+      file!.stagedDeletions,
+      file!.unstagedAdditions,
+      file!.unstagedDeletions,
+      file!.additions,
+      file!.deletions,
+    ]).toEqual([1, 0, 1, 1, 2, 1]);
+  });
+
   it("counts a repository that has no commits yet", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acpio-gitpaths-fresh-"));
     repos.push(dir);

@@ -57,7 +57,7 @@ describe("EditorDiff", () => {
   it("reads both sides and shows them in the editor's diff", async () => {
     const { container } = renderDiff();
 
-    await waitFor(() => expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", PATH));
+    await waitFor(() => expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", PATH, "HEAD"));
     expect(fileMock).toHaveBeenCalledWith("C:/repo", PATH);
     // The two sides are the revision and the working copy, in one merge view.
     await waitFor(() => expect(container.querySelector(".cm-mergeView")).toBeTruthy());
