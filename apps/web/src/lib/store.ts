@@ -17,6 +17,7 @@ import type {
   SessionDto,
   SessionStatus,
   SlashCommandDto,
+  TaskAttachmentDto,
   Theme,
   WsServerEvent,
 } from "@acpio/shared";
@@ -1799,6 +1800,28 @@ function scheduleComposerDraftPersist(get: () => AppState) {
 
 setComposerDraftPersistSink(() => scheduleComposerDraftPersist(useAppStore.getState));
 
+/**
+ * Upload the files a card was given and answer with everything the task now
+ * carries. The server binds each upload to the task itself, and the board paints
+ * a card's files from that list — a row left without them lost the attachment
+ * and its link colour as soon as the card was opened again.
+ */
+async function uploadTaskFiles(
+  id: string,
+  files: File[] | undefined,
+  bound: TaskAttachmentDto[] | undefined,
+): Promise<TaskAttachmentDto[]> {
+  const next = [...(bound ?? [])];
+  for (const file of files ?? []) {
+    try {
+      const saved = await api.uploadAttachment(id, file, file.name || "file");
+      next.push({ name: saved.name, path: saved.path });
+    } catch {
+      // The task exists; one lost file must not undo the write.
+    }
+  }
+  return next;
+}
 
 async function loadAppData(
   set: (partial: Partial<AppState>) => void,
@@ -2382,15 +2405,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       // The files ride behind the row (the upload is per session) and are
       // bound to the task server-side, so they reach the agent with the first
       // turn — including one that runs days later, from another device.
-      for (const file of files ?? []) {
-        try {
-          await api.uploadAttachment(task.id, file, file.name || "file");
-        } catch {
-          // The task exists; one lost file must not undo the creation.
-        }
-      }
-      set((s) => ({ boardSessions: [task, ...s.boardSessions] }));
-      return task;
+      const row = {
+        ...task,
+        taskAttachments: await uploadTaskFiles(task.id, files, task.taskAttachments),
+      };
+      set((s) => ({ boardSessions: [row, ...s.boardSessions] }));
+      return row;
     } catch {
       return null;
     }
@@ -2458,14 +2478,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     // The files ride behind the row (the upload is per session) and are bound
     // to the task server-side, so they reach the agent with the first turn.
-    for (const file of files ?? []) {
-      try {
-        await api.uploadAttachment(id, file, file.name || "file");
-      } catch {
-        // The task is rewritten; one lost file must not undo the edit.
-      }
-    }
-    set((s) => ({ boardSessions: s.boardSessions.map((b) => (b.id === id ? updated : b)) }));
+    const row = {
+      ...updated,
+      taskAttachments: await uploadTaskFiles(id, files, updated.taskAttachments),
+    };
+    set((s) => ({ boardSessions: s.boardSessions.map((b) => (b.id === id ? row : b)) }));
   },
   reorderBoardTasks: async (items) => {
     // Optimistic: the board already shows the new order. This shortcut avoids

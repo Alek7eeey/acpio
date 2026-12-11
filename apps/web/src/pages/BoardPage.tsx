@@ -32,6 +32,7 @@ import {
   type ModelParamDto,
   type SessionDto,
   type SlashCommandDto,
+  type TaskAttachmentDto,
 } from "@acpio/shared";
 import { AttachDialog } from "../components/AttachDialog";
 import { BoardColumnsDialog, pickBoardColumn } from "../components/BoardColumnsDialog";
@@ -55,7 +56,7 @@ import { prefersHotkeyHints } from "../lib/messageHotkeys";
 import { isTypingKey } from "../lib/menuPosition";
 // The mode palette, read by the card's pill and its switcher alike.
 import "../lib/modeColors.css";
-import { readComposerDraft, setComposerDraft } from "../lib/composerDrafts";
+import { readComposerDraft, setComposerDraft, setComposerDraftFiles } from "../lib/composerDrafts";
 import { splitLinkNames } from "../lib/linkNames";
 import { isLargePastedText, pastedTextFileName, spliceComposerText } from "../lib/pasteAsFile";
 import { showToast } from "../lib/toast";
@@ -412,10 +413,16 @@ const NewTaskComposer = memo(function NewTaskComposer({
   /** The composer draft this form writes into: the text outlives the form, so
    *  leaving the board for a task's chat keeps the half-written task. */
   draftKey: string;
-  /** A task being rewritten (the edit of a Todo card): its text, the model it
-   *  starts on and that model's params fill the very fields a new task is
-   *  written into — the form is the same one, opened on the task. */
-  seed?: { text: string; model?: string | null; params?: Record<string, string> | null };
+  /** A task being rewritten (the edit of a Todo card): its text, the files it
+   *  already carries, the model it starts on and that model's params fill the
+   *  very fields a new task is written into — the form is the same one, opened
+   *  on the task. */
+  seed?: {
+    text: string;
+    model?: string | null;
+    params?: Record<string, string> | null;
+    files?: TaskAttachmentDto[];
+  };
   /** What the primary button says: an edit saves where a creation creates. */
   submitLabel: string;
   /** The prompt mode the card sends in, as the chat's field shows it: a small
@@ -447,8 +454,15 @@ const NewTaskComposer = memo(function NewTaskComposer({
   /** What the box opens on: the task being rewritten, or the draft the reader
    *  left in this folder's form. */
   const [draft, setDraft] = useState(() => seed?.text ?? readComposerDraft(draftKey));
-  /** Files for the task being written — uploaded with it, staged in acpio. */
-  const [files, setFiles] = useState<DraftFile[]>([]);
+  /** Files for the task being written — uploaded with it, staged in acpio. A
+   *  rewritten card opens on the files its task already carries. */
+  const [files, setFiles] = useState<DraftFile[]>(() =>
+    (seed?.files ?? []).map((entry, i) => ({
+      id: `seed-file-${i}`,
+      name: entry.name,
+      path: entry.path,
+    })),
+  );
   /** Agent this task is created for; empty = the default the form opened on. */
   const [draftProvider, setDraftProvider] = useState<AgentProvider | "">("");
   /** Model this task starts on; empty = whatever the agent defaults to. */
@@ -2444,6 +2458,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     const description = task.taskDescription?.trim();
     if (!task.startedAt && description && !readComposerDraft(task.id)) {
       setComposerDraft(task.id, description);
+      // The files the task carries are what that text names: without them the
+      // draft paints the names as plain words and the first turn goes out with
+      // no chips — the attachment looked gone after a reopen.
+      setComposerDraftFiles(task.id, task.taskAttachments ?? []);
     }
     // The click answers before the network: navigate runs with no await
     // ahead of it, and on the common path selectSession's synchronous prefix
@@ -3706,6 +3724,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 text: task.taskDescription?.trim() || task.title,
                 model: task.model ?? "",
                 params: task.modelParams ?? {},
+                files: task.taskAttachments ?? [],
               }}
               submitLabel={t("common.save")}
               showAutoStart={false}
