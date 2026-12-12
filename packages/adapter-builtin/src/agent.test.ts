@@ -4875,10 +4875,16 @@ describe("compaction reporting", () => {
       expect(stored?.compaction?.summary).toBe("конспект");
       expect(stored?.compaction?.covered ?? 0).toBeGreaterThan(0);
 
-      // And the next turn rides it instead of folding the same bytes again.
+      // And the next turn rides it instead of folding the same bytes again: any
+      // later pass starts where the stored one ended (chat 9590a5eb paid for two
+      // passes over the same prefix, 104k and 106k tokens at full price).
       await call("session/prompt", { prompt: [{ type: "text", text: "ещё" }] });
-      expect(compactionRows(frames)).toHaveLength(1);
-      expect(stub.bodies.filter((body) => body.stream !== true)).toHaveLength(1);
+      const rows = compactionRows(frames);
+      for (const [i, row] of rows.entries()) {
+        if (i > 0) expect(row.coveredBefore).toBe(rows[i - 1]!.coveredAfter);
+      }
+      // One digest ask per fold, and none over a prefix already covered.
+      expect(stub.bodies.filter((body) => body.stream !== true)).toHaveLength(rows.length);
     } finally {
       await stub.close();
       await new Promise<void>((resolve) => mcp.close(() => resolve()));
@@ -5108,9 +5114,13 @@ describe("compaction reporting", () => {
 
       await call("session/prompt", { prompt: [{ type: "text", text: "дальше" }] });
 
-      // One pass in the chat, and its digest is what the next turn sends.
-      expect(compactionRows(frames)).toHaveLength(1);
-      expect(digestAsks()).toHaveLength(1);
+      // Every pass continues from where the previous one stopped, and its digest
+      // is what the next turn sends — no pass re-reads a prefix it already covers.
+      const rows = compactionRows(frames);
+      for (const [i, row] of rows.entries()) {
+        if (i > 0) expect(row.coveredBefore).toBe(rows[i - 1]!.coveredAfter);
+      }
+      expect(digestAsks()).toHaveLength(rows.length);
       const next = sentMessages(stub.bodies.at(-1)!);
       expect(String(next[1]?.content)).toContain("конспект");
       expect(cards).toEqual([]);

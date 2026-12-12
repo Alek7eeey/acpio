@@ -115,23 +115,108 @@ describe("compactMessages", () => {
     expect(compacted.length).toBeGreaterThan(1);
   });
 
-  it("falls back to pruning when the summariser fails", async () => {
+  it("never cuts the head of a view that only crossed the soft line", async () => {
+    // No boundary meets the tail budget (the newest turn on its own is bigger),
+    // and the summariser dies. The pass used to prune to the *trigger* line right
+    // there: chat 5d7ab80d lost 4 messages off its opening turn that way and
+    // re-read 190 498 tokens at full price with no digest request on the wire.
+    const messages = [...turn("t0", 600), ...turn("t1", 600), ...turn("t2", 100)];
+    const summarize = vi.fn(async () => {
+      throw new Error("model exploded");
+    });
+    const result = await compactHistory({
+      messages,
+      contextWindow: 1000,
+      thresholdPercent: 20,
+      keepRecentPercent: 5,
+      summarize,
+    });
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(result.messages).toEqual(messages);
+    expect(result.state).toBeUndefined();
+    expect(text(result.messages[0]!)).toMatch(/^t0-u/);
+  });
+
+  it("folds at the newest boundary when no boundary meets the tail budget", async () => {
+    const messages = [...turn("t0", 600), ...turn("t1", 600), ...turn("t2", 100)];
+    const summarize = vi.fn(async () => "the task was X");
+    const result = await compactHistory({
+      messages,
+      contextWindow: 1000,
+      thresholdPercent: 20,
+      keepRecentPercent: 1,
+      summarize,
+    });
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(summarize.mock.calls[0]![0]).toEqual(messages.slice(0, 4));
+    expect(result.state?.covered).toBe(4);
+    expect(text(result.messages[0]!)).toContain("the task was X");
+    expect(text(result.messages[result.messages.length - 1]!)).toMatch(/^t2-a/);
+  });
+
+  it("does not ask for a digest whose tail alone sits above the fit line", async () => {
+    // The tail past the newest boundary is the least a fold could leave behind:
+    // above the fit line no digest gets the view under it. Asking anyway buys a
+    // digest every turn and leaves the same view.
+    const messages = [...turn("t0", 600), ...turn("t1", 600), ...turn("t2", 600)];
+    const stopping = vi.fn(async () => "the task was X");
+    const stopped = await compactHistory({
+      messages,
+      contextWindow: 1000,
+      thresholdPercent: 20,
+      keepRecentPercent: 5,
+      summarize: stopping,
+    });
+    expect(stopping).not.toHaveBeenCalled();
+    expect(stopped.messages).toEqual(messages);
+    expect(stopped.state).toBeUndefined();
+
+    const asking = vi.fn(async () => "the task was X");
+    const folded = await compactHistory({
+      messages,
+      contextWindow: 1000,
+      thresholdPercent: 20,
+      keepRecentPercent: 5,
+      fitPercent: 40,
+      summarize: asking,
+    });
+    expect(asking).toHaveBeenCalledTimes(1);
+    expect(folded.state?.covered).toBe(4);
+  });
+
+  it("still cuts what the window itself cannot hold", async () => {
+    const messages = [...turn("t0", 600), ...turn("t1", 600), ...turn("t2", 600)];
+    const compacted = await compactHistory({
+      messages,
+      contextWindow: 400,
+      thresholdPercent: 20,
+      keepRecentPercent: 5,
+      summarize: async () => "   ",
+    });
+    expect(compacted.state).toBeUndefined();
+    expect(compacted.messages.length).toBeLessThan(messages.length);
+    expect(estimateTokens(compacted.messages)).toBeLessThanOrEqual(400);
+    expect(text(compacted.messages[0]!)).toMatch(/^t2-u/);
+  });
+
+  it("sends the view whole when the summariser fails and the window can hold it", async () => {
     const messages = [...turn("t0", 600), ...turn("t1", 600), ...turn("t2", 600)];
     const summarize = vi.fn(async () => {
       throw new Error("model exploded");
     });
     const compacted = await compactMessages({ messages, contextWindow: 1000, summarize });
-    expect(compacted).toEqual(pruneMessages(messages, 1000));
+    expect(compacted).toEqual(messages);
+    expect(text(compacted[0]!)).toMatch(/^t0-u/);
   });
 
-  it("falls back to pruning when the summary fails to shrink the view", async () => {
+  it("sends the view whole when the summary fails to shrink it", async () => {
     // A summariser that retells instead of condensing leaves the view above
     // the trigger line: nearly everything is re-read anyway, and the cached
-    // prefix is destroyed on top. Pruning is strictly better there.
+    // prefix is destroyed on top. Sending the view as it is costs nothing.
     const messages = [...turn("t0", 600), ...turn("t1", 600), ...turn("t2", 600)];
     const summarize = vi.fn(async () => "retold: " + "x".repeat(20_000));
     const compacted = await compactMessages({ messages, contextWindow: 1000, summarize });
-    expect(compacted).toEqual(pruneMessages(messages, 1000));
+    expect(compacted).toEqual(messages);
   });
 
   it("fires at a lowered line but still has to land under the configured one", async () => {
@@ -162,14 +247,14 @@ describe("compactMessages", () => {
     expect(collapsed.state).toBeUndefined();
   });
 
-  it("falls back to pruning when the summary comes back empty", async () => {
+  it("sends the view whole when the summary comes back empty", async () => {
     const messages = [...turn("t0", 600), ...turn("t1", 600), ...turn("t2", 600)];
     const compacted = await compactMessages({
       messages,
       contextWindow: 1000,
       summarize: async () => "   ",
     });
-    expect(compacted).toEqual(pruneMessages(messages, 1000));
+    expect(compacted).toEqual(messages);
   });
 
   it("counts an attachment by its pixels, not by the length of its base64", () => {

@@ -554,7 +554,10 @@ const DEFAULT_KEEP_RECENT_PERCENT = 60;
  *
  * Any failure — the summariser throws, comes back empty, or hands back a
  * digest that leaves the view above the fit line — falls back to
- * {@link pruneMessages}, so a broken summariser never breaks a chat.
+ * {@link pruneMessages}, so a broken summariser never breaks a chat. That
+ * fallback only shortens a view the *window* cannot hold: a cut made to reach
+ * the reader's own threshold throws away the provider's cached prefix for a few
+ * thousand tokens, and the chat pays for its whole history again.
  */
 export async function compactHistory(
   opts: CompactHistoryOptions,
@@ -567,7 +570,8 @@ export async function compactHistory(
   const entered = promptView(messages, state);
   // The estimate is a floor, not a verdict: the provider's own count outvotes
   // it whenever a request carrying this history has been billed.
-  const filled = Math.max(estimateTokens(entered), opts.measuredTokens ?? 0);
+  const viewTokens = estimateTokens(entered);
+  const filled = Math.max(viewTokens, opts.measuredTokens ?? 0);
   if (!(contextWindow > 0) || filled <= line) {
     return { messages: entered, ...keepState };
   }
@@ -584,16 +588,46 @@ export async function compactHistory(
       break;
     }
   }
+  if (cut <= covered) {
+    // No boundary meets the tail budget: the newest turn on its own is bigger
+    // than it. Fold at the newest boundary anyway, so the pass always *starts* a
+    // digest — giving up here used to send it straight into `pruneFallback`,
+    // which cut the head without a digest request ever going out (chat 5d7ab80d:
+    // 4 messages off the chat's opening turn, 190 498 tokens re-read at full
+    // price, nothing on the wire that asked for a summary).
+    for (let i = messages.length - 1; i > covered; i--) {
+      if (!isCutBoundary(messages[i])) continue;
+      cut = i;
+      break;
+    }
+  }
+  const fit = contextWindow * ((opts.fitPercent ?? opts.thresholdPercent) / 100);
+  // A digest that cannot land under the fit line is not asked for: the tail past
+  // the newest boundary is the least the fold could leave behind, so a tail
+  // already above the line never gets under it at any digest size. Asking anyway
+  // buys a digest on every turn and leaves the same view — and cutting the head
+  // instead is worse: the request re-reads everything at full price with the
+  // cached prefix gone.
+  if (
+    cut > covered &&
+    viewTokens <= contextWindow &&
+    estimateTokens(messages.slice(cut)) > fit
+  ) {
+    return { messages: entered, ...keepState };
+  }
   const pruneFallback = (): ModelMessage[] => {
     // The digest a previous pass paid for is worth keeping: prune the verbatim
     // tail under it instead of sending the covered prefix back whole.
     if (state) {
-      return [
-        digestMessage(state.summary),
-        ...pruneMessages(messages.slice(state.covered), contextWindow, opts.thresholdPercent),
-      ];
+      const digest = digestMessage(state.summary);
+      const room = Math.max(1, contextWindow - estimateTokens([digest]));
+      return [digest, ...pruneMessages(messages.slice(state.covered), room, 100)];
     }
-    return pruneMessages(messages, contextWindow, opts.thresholdPercent);
+    // Cutting to the *trigger* line here is what made a soft line a break: the
+    // head moved, the provider's cache died with it, and the chat paid for its
+    // whole history again to free a few thousand tokens. The fallback exists to
+    // keep the request sendable, so only the window itself may cut.
+    return pruneMessages(messages, contextWindow, 100);
   };
   if (cut <= covered) return { messages: pruneFallback(), ...keepState };
 
@@ -605,7 +639,6 @@ export async function compactHistory(
     const trimmed = summary.trim();
     if (!trimmed) return { messages: pruneFallback(), ...keepState };
     const view: ModelMessage[] = [digestMessage(trimmed), ...messages.slice(cut)];
-    const fit = contextWindow * ((opts.fitPercent ?? opts.thresholdPercent) / 100);
     // A view above the fit line re-reads nearly everything anyway while still
     // destroying the cached prefix (observed on the 2026-10-05 long run: two
     // compactions bought 25149 -> 24235 wire tokens each): the summariser
