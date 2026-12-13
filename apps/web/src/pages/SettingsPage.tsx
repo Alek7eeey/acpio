@@ -1845,6 +1845,9 @@ export function SettingsPage() {
   const [addProviderOpen, setAddProviderOpen] = useState(false);
   const providerSearchActive = settingsQuery.trim().length > 0;
   const [copied, setCopied] = useState(false);
+  /** The remote access key's own "Copied" — the URL row below has its own. */
+  const [keyCopied, setKeyCopied] = useState(false);
+  const keyInputRef = useRef<HTMLInputElement>(null);
 
   // Live-preview the appearance (font + palettes) while editing; the store
   // re-applies the saved settings after saveSettings.
@@ -2776,6 +2779,25 @@ export function SettingsPage() {
     } catch {
       // ignore
     }
+  };
+
+  /**
+   * The key is read on the PC and typed on the phone, so it is copied here, off
+   * the text the field shows. `clipboard.writeText` needs a secure context and
+   * the phone opens this page over plain http:// on the LAN — there the field is
+   * selected instead, so long-press / Ctrl+C still copies the key.
+   */
+  const copyKey = async () => {
+    const value = (form.remoteAccessKey ?? "").trim();
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      keyInputRef.current?.select();
+      return;
+    }
+    setKeyCopied(true);
+    window.setTimeout(() => setKeyCopied(false), 1500);
   };
 
   return (
@@ -6045,6 +6067,7 @@ export function SettingsPage() {
               >
                 <div className={styles.remoteKeyRow}>
                   <input
+                    ref={keyInputRef}
                     type="text"
                     autoComplete="off"
                     spellCheck={false}
@@ -6053,6 +6076,46 @@ export function SettingsPage() {
                     placeholder={t("settings.remoteKeyPlaceholder")}
                     aria-label={t("settings.remoteKeyTitle")}
                   />
+                  <button
+                    type="button"
+                    className={`${styles.secondaryBtn} ${styles.remoteKeyCopy}${
+                      keyCopied ? ` ${styles.remoteKeyCopyDone}` : ""
+                    }`}
+                    disabled={!(form.remoteAccessKey ?? "").trim()}
+                    title={keyCopied ? t("settings.remoteCopied") : t("settings.remoteCopy")}
+                    aria-label={keyCopied ? t("settings.remoteCopied") : t("settings.remoteCopy")}
+                    onClick={() => void copyKey()}
+                  >
+                    {keyCopied ? (
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+                        <path
+                          d="M5 12.5 10 17.5 19 7"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    ) : (
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+                        <rect
+                          x="9"
+                          y="9"
+                          width="11"
+                          height="11"
+                          rx="2.5"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                        />
+                        <path
+                          d="M15 6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    )}
+                  </button>
                   <button
                     type="button"
                     className={styles.secondaryBtn}

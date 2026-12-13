@@ -644,6 +644,18 @@
   white-space: nowrap;
 }
 
+/* Копирование — иконка без слова: ширина в один глиф, высоту она берёт у
+   строки (align-self: stretch выше), чтобы не раздувать ряд подписанных кнопок. */
+.remoteKeyRow .remoteKeyCopy {
+  width: 38px;
+  padding: 0;
+}
+
+.remoteKeyRow .remoteKeyCopyDone,
+.remoteKeyRow .remoteKeyCopyDone:hover:not(:disabled) {
+  color: var(--success);
+}
+
 .secretRow input {
   min-width: 0;
 }
