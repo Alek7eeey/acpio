@@ -3003,16 +3003,34 @@ export class BuiltinAgent implements InProcessAgentTransport {
     const asked = readOnly
       ? `${expanded}${readOnlyTurnNote(this.frozenHead?.locale ?? this.opts.settings.locale)}`
       : expanded;
+    // A steer aimed at an earlier turn must not ride into this one.
+    this.settleSteers(false);
+
+    const live = await this.settings();
+    // A rule whose `globs` match a file this conversation has already opened
+    // belongs in front of the model — but behind everything already sent, so
+    // the cached prefix still answers and only the note is charged. It goes in
+    // with the reader's own message, ahead of it and in the same breath: pushed
+    // after that message and spliced in later, the note lands behind bytes that
+    // are already on the wire, and the provider then re-bills from the splice
+    // (chat dfe8240c matched 141 of 142 on the turn it happened).
+    const turnNotes = await renderRuleNotes(
+      this.cwd,
+      live.builtinProjectRules,
+      touchedFiles(this.messages, this.cwd),
+      new Set(this.deliveredRules),
+    );
+    if (turnNotes.text) {
+      this.deliveredRules.push(...turnNotes.paths);
+      this.messages.push(userContent([{ type: "text", text: turnNotes.text }]));
+    }
     // Recorded before the push, so the point names this turn's own first
     // message — the index an edit rewinds to (see `openSession`).
     const turnId = turnMessageId(params);
     if (turnId) this.turnIndex[turnId] = this.messages.length;
     this.messages.push(userContent(asked ? [{ type: "text", text: asked }] : promptParts));
     this.persist();
-    // A steer aimed at an earlier turn must not ride into this one.
-    this.settleSteers(false);
 
-    const live = await this.settings();
     // Settings → Diagnostics: whether a request's head is compared at all. Read
     // here, per turn, so the switch reaches a chat that is already running.
     this.watching = live.diagnosticsContextDrift === true;
@@ -3029,25 +3047,6 @@ export class BuiltinAgent implements InProcessAgentTransport {
     await this.freezeHead(live, skills);
     const head = this.frozenHead;
     if (!head) throw new Error("prompt head не заморожен");
-    // A rule whose `globs` match a file this conversation has already opened
-    // belongs in front of the model — but behind everything already sent, so
-    // the cached prefix still answers and only the note is charged. It lands
-    // in front of the reader's own turn, never inside it.
-    const ruleNotes = await renderRuleNotes(
-      this.cwd,
-      live.builtinProjectRules,
-      touchedFiles(this.messages, this.cwd),
-      new Set(this.deliveredRules),
-    );
-    if (ruleNotes.text) {
-      this.deliveredRules.push(...ruleNotes.paths);
-      this.messages.splice(
-        Math.max(0, this.messages.length - 1),
-        0,
-        userContent([{ type: "text", text: ruleNotes.text }]),
-      );
-      this.persist();
-    }
     const ask = (toolCall: {
       title: string;
       kind: string;
