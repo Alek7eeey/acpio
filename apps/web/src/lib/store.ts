@@ -47,7 +47,7 @@ import {
   writeStoredChatPanes,
   type ChatPaneSlot,
 } from "./chatPanes";
-import { pickCreateProvider, isBuiltinFamilyAdapter, isBuiltinFamilyProvider, harnessNotConfiguredReason, type AgentAvailabilityMap, hasStoredAgentAvailability, readStoredAgentAvailability, writeStoredAgentAvailability } from "./harness";
+import { pickCreateProvider, isBuiltinFamilyAdapter, isBuiltinFamilyProvider, harnessNotConfiguredReason, type AgentAvailabilityMap, hasStoredAgentAvailability, markGateTransferSeen, readStoredAgentAvailability, writeStoredAgentAvailability } from "./harness";
 import { rememberDiagnosticsError, submitAutoErrorDump } from "./diagnostics";
 import {
   hydrateSessionSlashCommands,
@@ -2588,6 +2588,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   dismissAgentGate() {
+    markGateTransferSeen();
     set({ agentGateDismissed: true });
   },
 

@@ -4,7 +4,12 @@ import { mergeClientAppSettings, type AppSettings } from "@acpio/shared";
 import { api } from "../lib/api";
 import { applyAppearance } from "../lib/appearance";
 import { useT } from "../lib/i18n";
-import { harnessLabel, isBuiltinFamilyAdapter, isBuiltinFamilyProvider } from "../lib/harness";
+import {
+  harnessLabel,
+  hasSeenGateTransfer,
+  isBuiltinFamilyAdapter,
+  isBuiltinFamilyProvider,
+} from "../lib/harness";
 import { settingsPath } from "../lib/settingsNav";
 import { useAppStore } from "../lib/store";
 import { PickButton } from "./PathPickField";
@@ -133,6 +138,9 @@ export function AgentGate() {
 
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsNote, setSettingsNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // Read once at mount: the gate comes back whenever a fresh session has no
+  // stored availability, and the transfer control belongs to the first run.
+  const [showTransfer] = useState(() => !hasSeenGateTransfer());
 
   /**
    * Another install's settings file — the same endpoint Settings → Import
@@ -236,34 +244,36 @@ export function AgentGate() {
           {t("common.agentGateSlowCheck")}
         </p>
       ) : null}
-      <div className={styles.transfer}>
-        <span className={styles.transferTitle}>{t("common.agentGateTransferTitle")}</span>
-        <p className={styles.transferHint}>{t("common.agentGateTransferHint")}</p>
-        <PickButton
-          kind="file"
-          accept="application/json,.json"
-          className={styles.secondary}
-          caption={
-            settingsBusy
-              ? t("common.agentGateTransferBusy")
-              : t("common.agentGateTransferAction")
-          }
-          disabled={settingsBusy}
-          onPickFile={(file) =>
-            void applySettingsFile(async () =>
-              api.importSettingsFile(JSON.parse(await file.text())),
-            )
-          }
-          onPick={(pathOnServer) =>
-            void applySettingsFile(() => api.importSettingsPath(pathOnServer))
-          }
-        />
-        {settingsNote ? (
-          <p className={settingsNote.ok ? styles.transferOk : styles.transferBad}>
-            {settingsNote.text}
-          </p>
-        ) : null}
-      </div>
+      {showTransfer ? (
+        <div className={styles.transfer}>
+          <span className={styles.transferTitle}>{t("common.agentGateTransferTitle")}</span>
+          <p className={styles.transferHint}>{t("common.agentGateTransferHint")}</p>
+          <PickButton
+            kind="file"
+            accept="application/json,.json"
+            className={styles.secondary}
+            caption={
+              settingsBusy
+                ? t("common.agentGateTransferBusy")
+                : t("common.agentGateTransferAction")
+            }
+            disabled={settingsBusy}
+            onPickFile={(file) =>
+              void applySettingsFile(async () =>
+                api.importSettingsFile(JSON.parse(await file.text())),
+              )
+            }
+            onPick={(pathOnServer) =>
+              void applySettingsFile(() => api.importSettingsPath(pathOnServer))
+            }
+          />
+          {settingsNote ? (
+            <p className={settingsNote.ok ? styles.transferOk : styles.transferBad}>
+              {settingsNote.text}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </GateShell>
   );
 }

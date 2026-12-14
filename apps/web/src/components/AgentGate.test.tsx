@@ -47,6 +47,7 @@ function renderWarning() {
 
 afterEach(() => {
   vi.useRealTimers();
+  localStorage.removeItem("acpio.agentGateTransferSeen.v1");
   useAppStore.setState({
     adapters: [],
     agentAvailability: {},
@@ -102,6 +103,15 @@ describe("AgentGate", () => {
 
     expect(screen.getByText("Move your settings over")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Choose a settings file/ })).toBeTruthy();
+  });
+
+  it("drops the settings-file control once the first run is behind", () => {
+    useAppStore.getState().dismissAgentGate();
+    useAppStore.setState({ adapters: [BUILTIN], agentAvailability: {}, agentProbing: {} });
+    renderGate();
+
+    expect(screen.getByText("Built-in")).toBeTruthy();
+    expect(screen.queryByText("Move your settings over")).toBeNull();
   });
 
   it("lets the reader go on when the check outlives its budget, and says why", () => {

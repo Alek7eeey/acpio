@@ -39,6 +39,32 @@ export function hasStoredAgentAvailability(map?: AgentAvailabilityMap): boolean 
   return Object.values(source).some((value) => value === true || value === false);
 }
 
+/**
+ * The settings-file control on the first-run gate belongs to the first run
+ * only. The gate itself comes back whenever a fresh session has no stored
+ * availability, so this marker outlives the tab: a reader who already passed
+ * that screen imports from Settings → Import instead.
+ */
+const GATE_TRANSFER_SEEN_KEY = "acpio.agentGateTransferSeen.v1";
+
+export function hasSeenGateTransfer(): boolean {
+  if (typeof localStorage === "undefined") return false;
+  try {
+    return localStorage.getItem(GATE_TRANSFER_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markGateTransferSeen() {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(GATE_TRANSFER_SEEN_KEY, "1");
+  } catch {
+    /* quota / private mode */
+  }
+}
+
 export function onlineProviders(
   availability: AgentAvailabilityMap,
   ids: AgentProvider[],
