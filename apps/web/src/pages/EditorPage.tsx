@@ -754,15 +754,17 @@ export function EditorPage({
   const [panelPlacement, setPanelPlacement] = useState<PanelPlacement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const panelButtonRef = useRef<HTMLButtonElement | null>(null);
-  // Открывается и кнопкой в статус-баре, и строкой меню: привязку берём у того,
-  // что нажали, иначе панели негде встать и она не появляется вовсе.
-  const openSettings = useCallback((anchor: { left: number; right: number; top: number }) => {
+  // Открывается и кнопкой, и строкой ПКМ-меню, но привязка у обеих одна —
+  // кнопка в статус-баре: панель встаёт там, где она, а не там, где щёлкнули.
+  const openSettings = useCallback(() => {
+    const anchor = panelButtonRef.current?.getBoundingClientRect();
+    if (!anchor) return;
     const maxLeft = window.innerWidth - PANEL_WIDTH - 8;
     // Правый край панели — у правого края кнопки, как у меню в VS Code.
     // Не влезает (панель редактора у левого края) — ведём от левого края кнопки.
     const rightAligned = anchor.right - PANEL_WIDTH;
     const left = Math.max(8, Math.min(rightAligned >= 8 ? rightAligned : anchor.left, maxLeft));
-    // У верха окна (меню ПКМ) над точкой нажатия места нет — панель идёт вниз.
+    // Окно ниже панели: над точкой нажатия места нет — панель идёт вниз.
     if (anchor.top - 14 >= PANEL_MIN_HEIGHT) {
       setPanelPlacement({
         left,
@@ -2522,12 +2524,12 @@ export function EditorPage({
           ref={panelButtonRef}
           aria-expanded={panelOpen}
           title="Настройки редактора"
-          onClick={(event) => {
+          onClick={() => {
             if (panelOpen) {
               setPanelOpen(false);
               return;
             }
-            openSettings(event.currentTarget.getBoundingClientRect());
+            openSettings();
           }}
         >
           <svg viewBox="0 0 16 16" aria-hidden className={styles.barGear}>
@@ -2756,13 +2758,7 @@ export function EditorPage({
                 () => setProblemsOpen((open) => !open),
                 problems.length > 0,
               )}
-              {menuItem("Настройки редактора", "", () =>
-                openSettings({
-                  left: menu.x,
-                  right: menu.x,
-                  top: menu.up ? window.innerHeight - menu.y : menu.y,
-                }),
-              )}
+              {menuItem("Настройки редактора", "", openSettings)}
             </div>,
             document.body,
           )
