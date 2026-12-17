@@ -1049,6 +1049,16 @@ async function bootAcp(
 ): Promise<AcpClient> {
   const settings = await getSettings();
   const detail = await getSessionDetail(sessionId);
+  // The handle outlives the runtime that minted it: `att://<name>` stays in the
+  // chat's history, while the set that resolves it lives in memory and dies
+  // with the runtime. After a restart or a message edit the same `read
+  // att://<name>` answered "No attachment … the files it was sent: none" (chats
+  // d061b0cc, f26f8501, 74dadea4) and `bash` handed the literal handle to the
+  // shell (950ce3d6). The history is the record of what this chat was sent.
+  for (const message of detail?.messages ?? [])
+    for (const part of message.parts)
+      if (part.type === "file" && typeof part.payload.path === "string")
+        rt.allowedAttachmentFiles.add(path.resolve(part.payload.path));
   const spend = carriedSpend(detail?.usage);
   const bootModel =
     boot?.model ??
