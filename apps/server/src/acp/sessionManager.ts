@@ -2717,13 +2717,13 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       const res = await boardWs.leaseEnv(t.id);
       if (!res.ok) throw new Error(res.error);
       const leases = res.leases.length ? res.leases : await boardWs.listTaskLeases(t.id);
-      const leaseText = leases.length ? ` Ресурсы: ${leases.map((l) => `${l.kind}=${l.value}`).join(", ")}.` : "";
+      const leaseText = leases.length ? ` Порты: ${leases.map((l) => l.value).join(", ")}.` : "";
       return {
         envId: res.env.id,
         path: res.env.path,
         text: res.reused
           ? `Взято окружение из пула: ${res.env.path} (envId ${res.env.id}, состояние ${res.env.state}). Чаты задачи будут запускаться в нём.${leaseText}`
-          : `Создано окружение ${res.env.path} (envId ${res.env.id}), ветка task/${t.id}, манифест .acpio/envs/manifest.md.${leaseText}`,
+          : `Создано окружение ${res.env.path} (envId ${res.env.id}) с манифестом .acpio/envs/${res.env.id}.md. Клоны и ветки — за init-чатом по описанию воркспейса (.acpio/workspace.md).${leaseText}`,
       };
     }
     case "release_env": {
@@ -2735,11 +2735,9 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
     }
     case "lease_resource": {
       const t = await pickTask(params.taskId);
-      const kind = typeof params.kind === "string" && params.kind.trim() ? params.kind.trim() : undefined;
       const count = params.count != null ? Number(params.count) : undefined;
-      const leases = await boardWs.allocateResources(t.cwd, t.id, null, { kind, count });
-      if (!leases.length) return { text: "В воркспейсе нет описанных ресурсов — арендовать нечего." };
-      return { text: `Выдано задаче ${t.id}: ${leases.map((l) => `${l.kind}=${l.value}`).join(", ")}.` };
+      const leases = await boardWs.allocatePorts(t.cwd, t.id, null, count);
+      return { text: `Выдано задаче ${t.id} портов: ${leases.map((l) => l.value).join(", ")}.` };
     }
     case "register_env": {
       const t = await pickTask(params.taskId);

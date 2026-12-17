@@ -243,6 +243,7 @@
     <a href="#visual">Макеты</a>
     <a href="#open">Открыто</a>
     <a href="#plan">План</a>
+    <a href="board-workspaces-review.html">Что сделано (ревью) →</a>
   </nav>
 </header>
 <main>
@@ -887,6 +888,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
 
 <section id="wsflow">
   <h2>8. Как папка становится воркспейсом и как он настраивается</h2>
+  <p class="cap"><span class="chip">пересмотрено на ревью</span> В коде настроек две вкладки: «Описание» (свободный текст <code>.acpio/workspace.md</code> — ссылки на репо, что откуда клонировать, как поднять; там же порты и лимиты оркестратора) и «Флоу». Вкладок «Репозитории»/«Ресурсы»/«Окружения» из макетов ниже нет: репозитории — список ссылок в тексте, ветки/раскладку/клоны делает оркестратор при init; сервер арбитрит только порты и окружения. См. <a href="board-workspaces-review.html#dev">отклонения</a>.</p>
   <div class="leads">
     <div class="box"><b>Вход — из папки или из рейла</b><br>Меню папки в рейле доски → «Сделать воркспейсом…» (папка уже на доске), либо «＋ Воркспейс» в рейле — выбрать папку и имя. Воркспейс на доске один: метка <code>◈</code> и <code>kind = workspace</code>.</div>
     <div class="box"><b>Один экран, три блока</b><br>Папка (и список репозиториев — по умолчанию один, сама папка) → Флоу → Окружения и ресурсы. Шаблон можно не выбирать: «Без флоу» — просто доска и чаты без стадий, повесишь позже.</div>
@@ -924,14 +926,16 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
 <section id="plan">
   <h2>10. План реализации</h2>
   <p class="cap">Подход: вертикальные срезы. Каждый срез — рабочая вещь на стенде (отдельная база, отдельные порты), тесты и критерий «готово». Живой сервер и живая база не трогаются до приёмки; всё, что добавляем в БД, — аддитивно (новые таблицы, nullable-колонки), поэтому выкат = бэкап и рестарт, откат = возврат файла бэкапа.</p>
+  <p class="cap"><span class="chip ok">сделано</span> Срезы 1–5 в ветке <code>feat/board-workspaces</code> (коммит <code>3dba7fd5</code>): <code>npm run typecheck</code> чистый, <code>vitest</code> — 196/197 файлов (<code>stopDuringBoot.test.ts</code> флакает только на полном прогоне, в одиночку 5/5). Отклонения от плана — в 10.5, как поднят отдельный сервер — в 10.1.</p>
 
   <h3>10.1 Стенд: отдельная база и отдельные порты</h3>
   <table>
     <tr><th>Что</th><th>Как</th></tr>
-    <tr><td>База</td><td><code>node scripts/dev-db.mjs copy</code> — <code>VACUUM INTO data/board-dev/acpio.db</code> из живой (безопасно при работающем сервере), туда же копия <code>attachments/</code>. У копии свой файл и свой <code>instanceLock</code>, живая <code>data/acpio.db</code> не меняется.</td></tr>
-    <tr><td>Сервер</td><td><code>DATABASE_PATH=data/board-dev/acpio.db ACPIO_PORT=18742 npm run dev:server</code>. <code>DATA_DIR</code> выводится из пути БД (<code>db/client.ts</code>), поэтому <code>agent-sessions/</code>, <code>wire-log/</code>, <code>attachments/</code> у стенда свои.</td></tr>
-    <tr><td>UI</td><td><code>ACPIO_PORT=18742 npm run dev:web -- --port 18752</code>: дев-порт 18751 занят живым, а Vite-прокси берёт порт API из <code>ACPIO_PORT</code> (<code>resolveServerPort()</code>).</td></tr>
-    <tr><td>Сброс</td><td><code>node scripts/dev-db.mjs reset</code> — удалить <code>data/board-dev/</code> и скопировать живую заново.</td></tr>
+    <tr><td>База</td><td><code>node scripts/dev-db.mjs copy</code> — копия живой через <code>await db.backup(dst)</code> (онлайновая, линейна по размеру; <code>VACUUM INTO</code> пересортировывал все страницы — минуты на 1,5 ГБ), туда же <code>attachments/</code>. Скрипт гасит в копии статусы <code>running</code>/<code>waiting</code> и выключает <code>resumeInterruptedTurns</code>: снимок, снятый посреди хода, иначе заставляет стенд досочинять живой чат (увидели на первом старте — <code>continuing 1 interrupted chat(s)</code>). У копии свой файл и свой <code>instanceLock</code>, живая <code>data/acpio.db</code> не меняется.</td></tr>
+    <tr><td>Сервер</td><td><code>DATABASE_PATH=&lt;абсолютный путь&gt; ACPIO_PORT=18742 npm run dev:server</code> (<code>tsx watch</code>). Путь только абсолютный: <code>npm run dev -w @acpio/server</code> стартует с cwd <code>apps/server</code>, и относительный создаёт пустую базу там. <code>DATA_DIR</code> выводится из пути БД (<code>db/client.ts</code>), поэтому <code>agent-sessions/</code>, <code>wire-log/</code>, <code>attachments/</code> у стенда свои.</td></tr>
+    <tr><td>UI</td><td><code>cd apps/web &amp;&amp; ACPIO_PORT=18742 npm run dev -- --port 18752</code>: дев-порт 18751 занят живым, Vite-прокси берёт порт API из <code>ACPIO_PORT</code> (<code>resolveServerPort()</code>). Через корневой <code>npm run dev:web -- --port …</code> флаг съедает вложенный npm и Vite встаёт на 5173.</td></tr>
+    <tr><td>Отдельный сервер из <code>dist</code></td><td>Собранный сервер, не трогая живой: <code>tsc -p apps/server/tsconfig.json --outDir dist-next --incremental false</code>, затем <code>node dist-next/index.js</code> с <code>DATABASE_PATH</code> копии и своим портом. UI — Vite-дев с <code>ACPIO_PORT</code> на этот порт (новый <code>apps/web/dist</code> не собираем: живой сервер отдаёт статику с диска и сразу показал бы новую UI к старому API).</td></tr>
+    <tr><td>Сброс</td><td><code>node scripts/dev-db.mjs reset</code> — удалить <code>data/board-dev/</code> и скопировать живую заново (при занятой базе — сначала погасить процесс стенда).</td></tr>
     <tr><td>Ветка</td><td><code>feat/board-workspaces</code> от <code>dev</code>; в <code>dev</code> — только после приёмки.</td></tr>
   </table>
   <p class="cap">Срез сделан, когда: <code>npm run typecheck</code> зелёный, <code>npm test</code> зелёный, пункты «Готово» пройдены руками на 18752. e2e (Playwright) добавляем с 3-го среза.</p>
@@ -1021,6 +1025,21 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
     <li>Откат: остановить сервер → вернуть файл бэкапа → старый код.</li>
     <li>Записать изменения в <code>VERSIONS.md</code>.</li>
   </ol>
+
+  <h3>10.5 Сделано и отклонения от плана</h3>
+  <table>
+    <tr><th>План</th><th>Факт</th></tr>
+    <tr><td>Воркспейс — <code>board_folders.kind</code></td><td>Отдельная таблица <code>workspaces</code> (ключ — <code>cwd</code> папки доски): <code>board_folders</code> не тронуты, папка становится воркспейсом из меню папки («Воркспейс»).</td></tr>
+    <tr><td>Шаблоны флоу, YAML</td><td>Тело JSON: <code>defaultFlowBody()</code> в коде (<code>ana→dev→rev→done</code>, у <code>rev→done</code> гейт <code>human</code>), версии — <code>flow_versions(cwd, version)</code>, черновики — <code>flow_drafts</code>.</td></tr>
+    <tr><td><code>ask_human</code> — сообщение с кнопками</td><td>Тул идёт через существующий <code>elicitation/create</code> (форма): без нового серверного кода и без кнопок в сообщении.</td></tr>
+    <tr><td>Peek — drawer 410 px</td><td>Расширен существующий <code>BoardTaskPeek</code> блоком <code>TaskDetailPanel</code> (стадия и переходы, окружение, чаты, <code>from</code>, журнал) — без второго оверлея.</td></tr>
+    <tr><td>Экран «Флоу»</td><td>Переключатель «Доска | Флоу» над колонками (<code>BoardFlowView</code>: узлы-колонки, рёбра с гейтами, черновики Accept/Reject).</td></tr>
+    <tr><td>id задачи</td><td>= id карточки-сессии у задач, заведённых человеком или <code>create_task</code>: <code>GET /api/tasks/&lt;cardId&gt;</code> — дверь карточки; задача с другим лидом ищется по <code>leadSessionId</code>.</td></tr>
+    <tr><td><code>stage_move</code> и гейты</td><td>При <code>nodeId = null</code> старт с любого узла; <code>human</code>-гейт: человек из UI проходит (пишется <code>approve</code>), агент — отказ «требует подтверждения человека»; <code>chat</code>-узел открывает чат (<code>openStageChat</code>, первый ход <code>runPrompt</code> с <code>origin: orchestrator</code>).</td></tr>
+    <tr><td>Клон окружения</td><td>Один репозиторий — корень env = репозиторий, несколько — подпапки по <code>name</code>; ветка <code>task/&lt;taskId&gt;</code>; <code>.git/info/exclude</code> += <code>.acpio/</code>; манифест <code>.acpio/envs/manifest.md</code>. Нет репо / упал git / не хватило ресурсов — <code>lease_env</code> отвечает <code>{ok:false,error}</code>, полу-созданное убирает, оркестратор работает в папке воркспейса.</td></tr>
+    <tr><td>Тесты</td><td>vitest на все срезы (сервер — <code>boardWorkspaces.test.ts</code>, 7 сценариев; builtin — <code>orchestrator.test.ts</code>, 5: набор и 17 тулзов при <code>orchestrator:true</code>, <code>builtin/board</code> RPC, readOnly-отказ, <code>ask_human</code> → elicitation, блок промпта только хвостом при неизменной голове). Playwright-e2e на новый UI не писали.</td></tr>
+    <tr><td>Выкат</td><td>Не сделан: живой процесс (порт 3002) — харнесс этого чата, его рестарт рвёт сессию. Проверено на отдельном сервере из <code>dist-next</code> (свежая копия живой базы): миграция и бэкфилл отработали — <code>user_version</code> 2, 837 задач, у всех карточек <code>task_id</code>, smoke <code>/api/workspaces</code>, <code>/api/flows</code>, <code>/api/tasks/:id</code>, <code>/api/tasks/:id/stage</code> — 200; живой 3002 отвечает и по-прежнему без новых эндпоинтов.</td></tr>
+  </table>
 </section>
 </main>
 </body>

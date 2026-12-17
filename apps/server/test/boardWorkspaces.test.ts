@@ -1,12 +1,12 @@
-// Board workspaces through the doors the UI uses: a workspace folder, a task
-// created from the board form, the task's flow (edges, gates, drafts), its
-// environment (clone + leases) and the card the board reads back.
+// Board workspaces through the doors the UI uses: a workspace folder (its own
+// text + port range), a task created from the board form, the task's flow
+// (edges, gates, drafts), its environment (pool folder + port leases) and the
+// card the board reads back.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import type { FastifyInstance } from "fastify";
 import type { FlowBody, SessionDto, TaskDetailDto, WorkspaceDto } from "@acpio/shared";
 import { buildApp, useResetDb } from "./test-utils.js";
@@ -17,22 +17,6 @@ import { listBoardSessions } from "../src/services/sessions.js";
 let app: FastifyInstance;
 let tmp: string;
 let prevContextRoot: string | undefined;
-
-function git(args: string[], cwd: string) {
-  execFileSync("git", args, { cwd, stdio: "ignore" });
-}
-
-/** A real git repository with one commit — what `lease_env` clones. */
-function makeRepo(dir: string): string {
-  fs.mkdirSync(dir, { recursive: true });
-  git(["init", "-q", "-b", "main"], dir);
-  git(["config", "user.email", "t@example.com"], dir);
-  git(["config", "user.name", "T"], dir);
-  fs.writeFileSync(path.join(dir, "README.md"), "hello\n");
-  git(["add", "."], dir);
-  git(["commit", "-q", "-m", "init"], dir);
-  return dir;
-}
 
 async function newBoard(cwd: string): Promise<string> {
   const res = await app.inject({ method: "POST", url: "/api/boards", payload: { name: "Доска" } });
@@ -171,18 +155,41 @@ describe("board workspaces", () => {
     expect(!refused.ok && refused.draft.status).toBe("stale");
   });
 
-  it("lease_env clones the workspace repos, leases ports, and the pool returns it", async () => {
+  it("the workspace text is a file; ports come from the range; the pool returns the env", async () => {
     const wsDir = path.join(tmp, "ws");
     fs.mkdirSync(wsDir, { recursive: true });
-    const repoA = makeRepo(path.join(tmp, "repo-a"));
     const boardId = await newBoard(wsDir);
-    await createWorkspace(wsDir);
-    await app.inject({ method: "POST", url: "/api/workspaces/repos", payload: { cwd: wsDir, path: repoA, name: "a" } });
-    await app.inject({
-      method: "POST",
-      url: "/api/workspaces/resources",
-      payload: { cwd: wsDir, kind: "port", rangeFrom: 8400, rangeTo: 8400 + 1, perTask: 2 },
+    const created = await createWorkspace(wsDir);
+    // A new workspace starts with its own text file and the default port range.
+    expect(created.portFrom).toBe(8400);
+    expect(created.portTo).toBe(8499);
+    expect(created.portsPerTask).toBe(2);
+    expect(fs.existsSync(path.join(wsDir, ".acpio", "workspace.md"))).toBe(true);
+    expect(created.description).toContain("## Репозитории");
+
+    // The person edits the text and narrows the port range — no repo/resource rows.
+    const patched = await app.inject({
+      method: "PATCH",
+      url: "/api/workspaces",
+      payload: {
+        cwd: wsDir,
+        description: "## Репозитории\n- этот каталог\n",
+        portFrom: 8400,
+        portTo: 8401,
+        portsPerTask: 2,
+      },
     });
+    expect(patched.statusCode).toBe(200);
+    expect((patched.json() as WorkspaceDto).description).toBe("## Репозитории\n- этот каталог\n");
+    expect(fs.readFileSync(path.join(wsDir, ".acpio", "workspace.md"), "utf8")).toContain("этот каталог");
+    // A range that runs backwards is refused.
+    const bad = await app.inject({
+      method: "PATCH",
+      url: "/api/workspaces",
+      payload: { cwd: wsDir, portFrom: 8500, portTo: 8499 },
+    });
+    expect(bad.statusCode).toBe(400);
+
     const card = await newCard(boardId, wsDir, "Задача с окружением");
     const task = (await boardWs.getTask(card.id))!;
 
@@ -190,23 +197,22 @@ describe("board workspaces", () => {
     expect(leased.ok).toBe(true);
     if (!leased.ok) return;
     expect(leased.reused).toBe(false);
+    // The server makes the folder and the manifest stub — it clones nothing.
     expect(leased.env.path).toBe(path.join(wsDir, "clones", `ws@${task.id}-1`));
-    // real clone on the task branch, with .acpio excluded from git status
-    expect(fs.existsSync(path.join(leased.env.path, "README.md"))).toBe(true);
-    const branch = execFileSync("git", ["-C", leased.env.path, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
-    expect(branch).toBe(`task/${task.id}`);
-    expect(fs.readFileSync(path.join(leased.env.path, ".git", "info", "exclude"), "utf8")).toContain(".acpio/");
-    // resources: two ports, unique
+    expect(fs.existsSync(leased.env.path)).toBe(true);
+    expect(fs.readdirSync(leased.env.path)).toEqual([".acpio"]);
+    expect(fs.existsSync(path.join(leased.env.path, ".acpio", "envs", `${leased.env.id}.md`))).toBe(true);
+    // ports: both of the range, unique
     const leases = await boardWs.listTaskLeases(task.id);
     expect(leases.map((l) => l.value).sort()).toEqual(["8400", "8401"]);
-    // manifest written under .acpio/envs inside the env
-    expect(fs.existsSync(path.join(leased.env.path, ".acpio", "envs", "manifest.md"))).toBe(true);
 
-    // A second task gets different ports from the same range → exhausted.
+    // A second task finds the range exhausted → nothing leased, no env row.
     const card2 = await newCard(boardId, wsDir, "Вторая");
     const task2 = (await boardWs.getTask(card2.id))!;
     const second = await boardWs.leaseEnv(task2.id);
     expect(second.ok).toBe(false);
+    expect(await boardWs.taskEnv(task2.id)).toBeNull();
+    expect(await boardWs.listTaskLeases(task2.id)).toEqual([]);
 
     // Release: env returns to the pool, its leases are freed.
     const released = await boardWs.releaseEnv(leased.env.id, "used");
@@ -214,25 +220,22 @@ describe("board workspaces", () => {
     expect(released?.state).toBe("used");
     expect(await boardWs.listTaskLeases(task.id)).toEqual([]);
 
-    // Now the second task takes the free env from the pool (not a new clone).
+    // Now the second task takes the free env from the pool and gets the ports again.
     const fromPool = await boardWs.leaseEnv(task2.id);
     expect(fromPool.ok).toBe(true);
     if (fromPool.ok) {
       expect(fromPool.reused).toBe(true);
       expect(fromPool.env.id).toBe(leased.env.id);
+      expect(fromPool.leases.map((l) => l.value).sort()).toEqual(["8400", "8401"]);
     }
   });
 
-  it("no repos → lease_env says why; a card deleted takes its task with it", async () => {
+  it("a card deleted takes its task with it", async () => {
     const cwd = path.join(tmp, "ws");
     fs.mkdirSync(cwd, { recursive: true });
     await createWorkspace(cwd);
     const boardId = await newBoard(cwd);
     const card = await newCard(boardId, cwd, "Без репо");
-    const task = (await boardWs.getTask(card.id))!;
-    const none = await boardWs.leaseEnv(task.id);
-    expect(none.ok).toBe(false);
-    expect(!none.ok && none.error).toMatch(/репозитория/);
 
     const del = await app.inject({ method: "DELETE", url: `/api/sessions/${card.id}` });
     expect(del.statusCode).toBe(200);

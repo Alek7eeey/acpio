@@ -38,8 +38,6 @@ import type {
   TaskDetailDto,
   WorkspaceDto,
   WorkspaceEnvDto,
-  WorkspaceRepoDto,
-  WorkspaceResourceDto,
 } from "@acpio/shared";
 
 export type MessageSearchHit = {
@@ -444,7 +442,15 @@ export const api = {
     request<WorkspaceDto>("/api/workspaces", { method: "POST", body: JSON.stringify({ cwd }) }),
   updateWorkspace: (
     cwd: string,
-    patch: { canCreateTasks?: boolean; maxActiveTasks?: number | null; maxChildChats?: number | null },
+    patch: {
+      description?: string;
+      canCreateTasks?: boolean;
+      maxActiveTasks?: number | null;
+      maxChildChats?: number | null;
+      portFrom?: number;
+      portTo?: number;
+      portsPerTask?: number;
+    },
   ) =>
     request<WorkspaceDto>("/api/workspaces", {
       method: "PATCH",
@@ -452,39 +458,6 @@ export const api = {
     }),
   deleteWorkspace: (cwd: string) =>
     request<{ ok: boolean }>(`/api/workspaces?cwd=${encodeURIComponent(cwd)}`, { method: "DELETE" }),
-  addWorkspaceRepo: (
-    cwd: string,
-    body: { name?: string; path: string; branch?: string; role?: string },
-  ) =>
-    request<WorkspaceRepoDto>("/api/workspaces/repos", {
-      method: "POST",
-      body: JSON.stringify({ cwd, ...body }),
-    }),
-  updateWorkspaceRepo: (id: string, patch: { name?: string; path?: string; branch?: string; role?: string }) =>
-    request<WorkspaceRepoDto>(`/api/workspaces/repos/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(patch),
-    }),
-  deleteWorkspaceRepo: (id: string) =>
-    request<{ ok: boolean }>(`/api/workspaces/repos/${id}`, { method: "DELETE" }),
-  addWorkspaceResource: (
-    cwd: string,
-    body: { kind: string; template?: string; rangeFrom?: number | null; rangeTo?: number | null; perTask?: number },
-  ) =>
-    request<WorkspaceResourceDto>("/api/workspaces/resources", {
-      method: "POST",
-      body: JSON.stringify({ cwd, ...body }),
-    }),
-  updateWorkspaceResource: (
-    id: string,
-    patch: { kind?: string; template?: string; rangeFrom?: number | null; rangeTo?: number | null; perTask?: number },
-  ) =>
-    request<WorkspaceResourceDto>(`/api/workspaces/resources/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(patch),
-    }),
-  deleteWorkspaceResource: (id: string) =>
-    request<{ ok: boolean }>(`/api/workspaces/resources/${id}`, { method: "DELETE" }),
   releaseWorkspaceEnv: (envId: string, state?: "used" | "ready" | "unknown") =>
     request<WorkspaceEnvDto>("/api/workspaces/envs/release", {
       method: "POST",

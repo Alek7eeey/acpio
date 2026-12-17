@@ -1231,8 +1231,20 @@
 
 .cardTop {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
+}
+
+/* The card's chips ride in their own wrapping row: a stage and a lead beside a
+   long folder name would otherwise squeeze one of them to a letter and cut the
+   other off at the card's edge. */
+.cardTags {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
 }
 
 .chip {
@@ -1264,36 +1276,22 @@
   white-space: nowrap;
 }
 
-/* Lead chip: one orchestrator leads several cards, the chip names it and
-   opens its chat; its caret is the card's own menu. */
+/* Lead chip: one orchestrator leads several cards — a click opens its chat. */
 .leadChip {
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
+  border: 0;
   border-radius: 6px;
   background: var(--bg-tertiary);
-  overflow: hidden;
-}
-
-.leadChipBtn,
-.leadChipCaret {
-  border: 0;
-  background: none;
   color: var(--text-secondary);
   font: inherit;
   font-size: 0.68rem;
   font-weight: 650;
+  padding: 1px 6px;
   cursor: pointer;
-  padding: 1px 4px;
   white-space: nowrap;
 }
 
-.leadChipCaret {
-  padding-left: 0;
-}
-
-.leadChipBtn:hover,
-.leadChipCaret:hover {
+.leadChip:hover {
   color: var(--text);
 }
 
@@ -1390,10 +1388,6 @@
   display: flex;
   align-items: center;
   min-width: 0;
-}
-
-.cardSpacer {
-  flex: 1;
 }
 
 .cardActions {
@@ -1556,7 +1550,9 @@
 
 .menu {
   position: fixed;
-  z-index: 60;
+  /* Above the folders dialog backdrop (70): a folder row in the dialog opens
+     this menu too, and at 60 it was drawn under the modal. */
+  z-index: 80;
   min-width: 208px;
   max-width: 288px;
   max-height: 320px;

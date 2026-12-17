@@ -64,6 +64,28 @@ if (fs.existsSync(liveAtt) && !fs.existsSync(dstAtt)) {
   fs.cpSync(liveAtt, dstAtt, { recursive: true });
 }
 
+// The copy is taken while the live server may be mid-turn: the chat that was
+// running is stored as "running"/"waiting", so the stand's boot sweep sees an
+// interrupted turn and re-drives it — a second copy of the live chat, spending
+// tokens and holding its tools against the real workspace. Seen on the stand's
+// first start: `continuing 1 interrupted chat(s)` for the live chat. Park the
+// turn state and switch the auto-continue off in the copy only.
+const copy = new Database(dst);
+try {
+  copy.prepare("UPDATE sessions SET status = 'idle' WHERE status IN ('running', 'waiting')").run();
+  const row = copy.prepare("SELECT value FROM settings WHERE key = 'app'").get();
+  const stored = row ? JSON.parse(String(row.value)) : {};
+  stored.resumeInterruptedTurns = false;
+  copy
+    .prepare(
+      "INSERT INTO settings (key, value, updated_at) VALUES ('app', ?, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    )
+    .run(JSON.stringify(stored), Date.now());
+} finally {
+  copy.close();
+}
+
 console.log(`[dev-db] copy ready: ${path.relative(root, dst)}`);
 console.log(`  DATABASE_PATH=${dst} ACPIO_PORT=18742 npm run dev:server`);
-console.log("  ACPIO_PORT=18742 npm run dev:web -- --port 18752");
+console.log("  cd apps/web && ACPIO_PORT=18742 npm run dev -- --port 18752");

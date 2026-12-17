@@ -168,9 +168,10 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
 
   const leaseEnv = tool({
     description:
-      "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh clone of the " +
-      "workspace's repos in `clones/<ws>@<task>-<n>` on branch `task/<task>`, with the workspace's resource leases " +
-      "and `.acpio/envs/manifest.md`. Fails only when the workspace names no repos or git clone fails.",
+      "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh folder " +
+      "`clones/<ws>@<task>-<n>` with ports from the workspace range and a manifest stub `.acpio/envs/<envId>.md`. " +
+      "The server clones nothing: an init chat checks out what `.acpio/workspace.md` says, on the branches it picks, " +
+      "and writes that into the manifest. Fails only when the port range has no free ports.",
     inputSchema: z.object({ taskId: z.string().optional() }),
     execute: async (input) => call({ op: "lease_env", ...input }),
   });
@@ -185,10 +186,9 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   });
 
   const leaseResource = tool({
-    description: "Lease a workspace resource (a port or a named value) for the task; the server hands out free values only.",
+    description: "Lease ports from the workspace's port range for the task; the server hands out free numbers only.",
     inputSchema: z.object({
-      kind: z.string().optional().describe("Resource kind from the workspace; omit for every kind."),
-      count: z.number().int().positive().optional(),
+      count: z.number().int().positive().optional().describe("How many ports; omit for the workspace default."),
       taskId: z.string().optional(),
     }),
     execute: async (input) => call({ op: "lease_resource", ...input }),

@@ -21,6 +21,7 @@ _temp/
 data/
 dist-app/
 dist-npm/
+/apps/server/dist-next/
 /.playwright-mcp/
 /.tmp-perf/
 /.acpio-attachments/

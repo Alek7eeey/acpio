@@ -3472,6 +3472,10 @@ export interface SessionDto {
   leadSessionId?: string | null;
   /** Flow stage of the task (id + rendered title) — the badge on the card. */
   stage?: { id: string; title: string } | null;
+  /** Board frame of a task chat, filled by the chat list (`enrichTaskChats`):
+   *  the task this chat works for, or the tasks an orchestrator leads. The
+   *  chat header and the tree build the way back to the board from it. */
+  tasks?: { id: string; title: string; boardId: string }[];
   /** Whether this chat is an orchestrator (leads a task in a workspace): the
    *  builtin agent freezes that into its head at the first turn. */
   orchestrator?: boolean;
@@ -3826,30 +3830,6 @@ export interface FlowDraftDto {
   updatedAt: string;
 }
 
-export interface WorkspaceRepoDto {
-  id: string;
-  cwd: string;
-  name: string;
-  path: string;
-  branch: string;
-  role: string;
-  sortOrder: number;
-}
-
-/** A named finite resource of a workspace (`port`: numbers from rangeFrom to
- *  rangeTo, `perTask` per task; named kinds: value from `template`, where
- *  `<task>` is the task id and `<n>` the allocation counter). */
-export interface WorkspaceResourceDto {
-  id: string;
-  cwd: string;
-  kind: string;
-  template: string;
-  rangeFrom: number | null;
-  rangeTo: number | null;
-  perTask: number;
-  sortOrder: number;
-}
-
 export type WorkspaceEnvState = "new" | "ready" | "used" | "unknown";
 
 export interface WorkspaceEnvDto {
@@ -3866,12 +3846,17 @@ export interface WorkspaceDto {
   cwd: string;
   /** Latest flow version of the workspace (0 = no flow saved yet). */
   flowVersion: number;
+  /** Free-form description — the text of `.acpio/workspace.md` (repo links,
+   *  how to bring the env up, agreements). Read by the orchestrator, written
+   *  by the person in the workspace settings. */
+  description: string;
   canCreateTasks: boolean;
   maxActiveTasks: number | null;
   maxChildChats: number | null;
-  repos: WorkspaceRepoDto[];
-  resources: WorkspaceResourceDto[];
-  envs: WorkspaceEnvDto[];
+  /** The only scarce thing the server itself hands out: ports for a task. */
+  portFrom: number;
+  portTo: number;
+  portsPerTask: number;
   drafts: FlowDraftDto[];
   createdAt: string;
   updatedAt: string;

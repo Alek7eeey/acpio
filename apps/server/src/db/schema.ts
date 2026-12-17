@@ -172,42 +172,21 @@ export const taskEvents = sqliteTable("task_events", {
     .$defaultFn(() => new Date()),
 });
 
-/** A folder that became a workspace: its orchestrator switches and env pool. */
+/** A folder that became a workspace: its orchestrator switches, flow and the
+ *  port range the server hands out (the description itself is the text file
+ *  `.acpio/workspace.md`, not a row). */
 export const workspaces = sqliteTable("workspaces", {
   cwd: text("cwd").primaryKey(),
   canCreateTasks: integer("can_create_tasks", { mode: "boolean" }).notNull().default(true),
   maxActiveTasks: integer("max_active_tasks"),
   maxChildChats: integer("max_child_chats"),
+  portFrom: integer("port_from").notNull().default(8400),
+  portTo: integer("port_to").notNull().default(8499),
+  portsPerTask: integer("ports_per_task").notNull().default(2),
   createdAt: createdAt(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
-});
-
-export const workspaceRepos = sqliteTable("workspace_repos", {
-  id: id(),
-  cwd: text("cwd").notNull(),
-  name: text("name").notNull().default(""),
-  /** Path of the source repository on disk (cloned from). */
-  path: text("path").notNull().default(""),
-  branch: text("branch").notNull().default(""),
-  role: text("role").notNull().default(""),
-  sortOrder: integer("sort_order").notNull().default(0),
-  createdAt: createdAt(),
-});
-
-export const workspaceResources = sqliteTable("workspace_resources", {
-  id: id(),
-  cwd: text("cwd").notNull(),
-  kind: text("kind").notNull(),
-  /** Value template for named kinds: `acpio_<task>_<n>`. Empty for `port`. */
-  template: text("template").notNull().default(""),
-  rangeFrom: integer("range_from"),
-  rangeTo: integer("range_to"),
-  /** How many units one task leases when it asks (`port`: 2). */
-  perTask: integer("per_task").notNull().default(1),
-  sortOrder: integer("sort_order").notNull().default(0),
-  createdAt: createdAt(),
 });
 
 export const workspaceEnvs = sqliteTable("workspace_envs", {

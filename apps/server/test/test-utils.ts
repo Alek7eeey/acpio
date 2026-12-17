@@ -41,8 +41,6 @@ export async function resetDb() {
     "board_tasks",
     "task_events",
     "workspaces",
-    "workspace_repos",
-    "workspace_resources",
     "workspace_envs",
     "resource_leases",
     "flow_versions",

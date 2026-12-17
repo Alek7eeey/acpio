@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
 import styles from "./WorkspaceModal.module.css";
 
-type Tab = "general" | "repos" | "resources" | "envs" | "flow";
+type Tab = "general" | "flow";
 
 const DRAFT_STATUS_KEY: Record<string, string> = {
   draft: "boardWs.flowDraft",
@@ -15,10 +15,11 @@ const DRAFT_STATUS_KEY: Record<string, string> = {
 };
 
 /**
- * The workspace of a board folder: its orchestrator switches and limits, the
- * repos tasks are cloned from, the resources the server hands out, the env
- * pool, and the flow (versions, an editor, the orchestrator's drafts). A folder
- * that is not a workspace yet is offered to become one.
+ * The workspace of a board folder: its own text (`.acpio/workspace.md` — repo
+ * links, how to bring the env up, agreements), the orchestrator switches, the
+ * limits and the port range the server hands out, and the flow (versions, an
+ * editor, the orchestrator's drafts). A folder that is not a workspace yet is
+ * offered to become one.
  */
 export function WorkspaceModal({
   cwd,
@@ -91,7 +92,7 @@ export function WorkspaceModal({
         ) : (
           <>
             <div className={styles.tabs} role="tablist">
-              {(["general", "repos", "resources", "envs", "flow"] as Tab[]).map((id) => (
+              {(["general", "flow"] as Tab[]).map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -106,9 +107,6 @@ export function WorkspaceModal({
             </div>
             <div className={styles.body}>
               {tab === "general" && <GeneralTab ws={ws} onSaved={reload} />}
-              {tab === "repos" && <ReposTab ws={ws} onChanged={reload} />}
-              {tab === "resources" && <ResourcesTab ws={ws} onChanged={reload} />}
-              {tab === "envs" && <EnvsTab ws={ws} onChanged={reload} />}
               {tab === "flow" && <FlowTab cwd={cwd} />}
             </div>
           </>
@@ -121,24 +119,59 @@ export function WorkspaceModal({
 
 function GeneralTab({ ws, onSaved }: { ws: WorkspaceDto; onSaved: () => Promise<void> | void }) {
   const t = useT();
+  const [description, setDescription] = useState(ws.description);
   const [canCreate, setCanCreate] = useState(ws.canCreateTasks);
   const [maxTasks, setMaxTasks] = useState(ws.maxActiveTasks == null ? "" : String(ws.maxActiveTasks));
   const [maxChats, setMaxChats] = useState(ws.maxChildChats == null ? "" : String(ws.maxChildChats));
+  const [portFrom, setPortFrom] = useState(String(ws.portFrom));
+  const [portTo, setPortTo] = useState(String(ws.portTo));
+  const [portsPerTask, setPortsPerTask] = useState(String(ws.portsPerTask));
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
+    setError(null);
     const num = (v: string) => (v.trim() ? Math.max(1, Number(v) || 1) : null);
-    await api.updateWorkspace(ws.cwd, {
-      canCreateTasks: canCreate,
-      maxActiveTasks: num(maxTasks),
-      maxChildChats: num(maxChats),
-    });
-    setSaved(true);
-    await onSaved();
+    try {
+      await api.updateWorkspace(ws.cwd, {
+        description,
+        canCreateTasks: canCreate,
+        maxActiveTasks: num(maxTasks),
+        maxChildChats: num(maxChats),
+        portFrom: Number(portFrom) || ws.portFrom,
+        portTo: Number(portTo) || ws.portTo,
+        portsPerTask: Math.max(1, Number(portsPerTask) || 1),
+      });
+      setSaved(true);
+      await onSaved();
+    } catch (err) {
+      setError(String((err as { message?: string })?.message ?? err));
+    }
   };
 
   return (
     <div className={styles.col}>
+      <label className={styles.field}>
+        <span>{t("boardWs.description")}</span>
+        <textarea
+          className={styles.desc}
+          rows={12}
+          placeholder={t("boardWs.descriptionHint")}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <p className={styles.note}>{t("boardWs.descriptionFile")}</p>
+      <label className={styles.field}>
+        <span>{t("boardWs.portsRange")}</span>
+        <span className={styles.portsRow}>
+          <input value={portFrom} inputMode="numeric" onChange={(e) => setPortFrom(e.target.value)} />
+          <span>–</span>
+          <input value={portTo} inputMode="numeric" onChange={(e) => setPortTo(e.target.value)} />
+          <span>{t("boardWs.portsPerTask")}</span>
+          <input value={portsPerTask} inputMode="numeric" onChange={(e) => setPortsPerTask(e.target.value)} />
+        </span>
+      </label>
       <label className={styles.check}>
         <input type="checkbox" checked={canCreate} onChange={(e) => setCanCreate(e.target.checked)} />
         {t("boardWs.canCreateTasks")}
@@ -156,156 +189,8 @@ function GeneralTab({ ws, onSaved }: { ws: WorkspaceDto; onSaved: () => Promise<
           {t("common.save")}
         </button>
         {saved && <span className={styles.note}>{t("boardWs.saved")}</span>}
+        {error && <span className={styles.note}>{error}</span>}
       </div>
-    </div>
-  );
-}
-
-function ReposTab({ ws, onChanged }: { ws: WorkspaceDto; onChanged: () => Promise<void> | void }) {
-  const t = useT();
-  const [path, setPath] = useState("");
-  const [name, setName] = useState("");
-  const [branch, setBranch] = useState("");
-  const [role, setRole] = useState("");
-
-  const add = async () => {
-    if (!path.trim()) return;
-    await api.addWorkspaceRepo(ws.cwd, { path: path.trim(), name: name.trim() || undefined, branch, role });
-    setPath("");
-    setName("");
-    setBranch("");
-    setRole("");
-    await onChanged();
-  };
-
-  return (
-    <div className={styles.col}>
-      {ws.repos.length === 0 && <p className={styles.note}>{t("boardWs.repoPath")}</p>}
-      {ws.repos.map((r) => (
-        <div key={r.id} className={styles.item}>
-          <span className={styles.itemMain}>
-            {r.name} · <code className={styles.code}>{r.path}</code>
-            {r.branch ? ` · ${r.branch}` : ""}
-            {r.role ? ` · ${r.role}` : ""}
-          </span>
-          <button
-            type="button"
-            className={styles.linkBtn}
-            onClick={() => void api.deleteWorkspaceRepo(r.id).then(onChanged)}
-          >
-            {t("common.delete")}
-          </button>
-        </div>
-      ))}
-      <div className={styles.formGrid}>
-        <input
-          placeholder={t("boardWs.repoPath")}
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-        />
-        <input placeholder={t("boardWs.repoName")} value={name} onChange={(e) => setName(e.target.value)} />
-        <input placeholder={t("boardWs.repoBranch")} value={branch} onChange={(e) => setBranch(e.target.value)} />
-        <input placeholder={t("boardWs.repoRole")} value={role} onChange={(e) => setRole(e.target.value)} />
-      </div>
-      <div className={styles.row}>
-        <button type="button" className={styles.primary} onClick={() => void add()}>
-          {t("common.add")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ResourcesTab({ ws, onChanged }: { ws: WorkspaceDto; onChanged: () => Promise<void> | void }) {
-  const t = useT();
-  const [kind, setKind] = useState("");
-  const [template, setTemplate] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [perTask, setPerTask] = useState("1");
-
-  const add = async () => {
-    if (!kind.trim()) return;
-    const isPort = from.trim() !== "" && to.trim() !== "";
-    await api.addWorkspaceResource(ws.cwd, {
-      kind: kind.trim(),
-      template: isPort ? undefined : template.trim() || undefined,
-      rangeFrom: isPort ? Number(from) : null,
-      rangeTo: isPort ? Number(to) : null,
-      perTask: Math.max(1, Number(perTask) || 1),
-    });
-    setKind("");
-    setTemplate("");
-    setFrom("");
-    setTo("");
-    setPerTask("1");
-    await onChanged();
-  };
-
-  return (
-    <div className={styles.col}>
-      {ws.resources.map((r) => (
-        <div key={r.id} className={styles.item}>
-          <span className={styles.itemMain}>
-            <b>{r.kind}</b> · {r.rangeFrom != null ? `${r.rangeFrom}–${r.rangeTo}` : r.template || "—"} · ×
-            {r.perTask}
-          </span>
-          <button
-            type="button"
-            className={styles.linkBtn}
-            onClick={() => void api.deleteWorkspaceResource(r.id).then(onChanged)}
-          >
-            {t("common.delete")}
-          </button>
-        </div>
-      ))}
-      <div className={styles.formGrid}>
-        <input placeholder={t("boardWs.resourceKind")} value={kind} onChange={(e) => setKind(e.target.value)} />
-        <input placeholder={t("boardWs.resourceRange")} value={from} onChange={(e) => setFrom(e.target.value)} />
-        <input placeholder="—" value={to} onChange={(e) => setTo(e.target.value)} />
-        <input
-          placeholder={t("boardWs.resourceTemplate")}
-          value={template}
-          onChange={(e) => setTemplate(e.target.value)}
-        />
-        <input
-          placeholder={t("boardWs.perTask")}
-          value={perTask}
-          inputMode="numeric"
-          onChange={(e) => setPerTask(e.target.value)}
-        />
-      </div>
-      <div className={styles.row}>
-        <button type="button" className={styles.primary} onClick={() => void add()}>
-          {t("common.add")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function EnvsTab({ ws, onChanged }: { ws: WorkspaceDto; onChanged: () => Promise<void> | void }) {
-  const t = useT();
-  if (ws.envs.length === 0) return <p className={styles.note}>{t("boardWs.noEnv")}</p>;
-  return (
-    <div className={styles.col}>
-      {ws.envs.map((env) => (
-        <div key={env.id} className={styles.item}>
-          <span className={styles.itemMain}>
-            <code className={styles.code}>{env.path}</code> · {env.state} ·{" "}
-            {env.taskId ? t("boardWs.envHeldBy", { task: env.taskId.slice(0, 8) }) : t("boardWs.envFree")}
-          </span>
-          {env.taskId && (
-            <button
-              type="button"
-              className={styles.linkBtn}
-              onClick={() => void api.releaseWorkspaceEnv(env.id, "used").then(onChanged)}
-            >
-              {t("boardWs.envRelease")}
-            </button>
-          )}
-        </div>
-      ))}
     </div>
   );
 }

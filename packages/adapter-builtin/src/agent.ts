@@ -512,8 +512,8 @@ export function systemPrompt(
             "- Сам не правь код: ты двигаешь стадии, заводишь чаты и спрашиваешь человека. Результат стадии — файл в `reports/`; в следующий чат передавай путь к файлу, а не пересказ.",
           ),
           t(
-            "- Environment: `lease_env` takes one from the pool or clones the repos (`task/<id>` branch); `release_env` returns it; `lease_resource` leases a port or named resource; `register_env` binds a hand-made env.",
-            "- Окружение: `lease_env` берёт из пула или клонирует репо (ветка `task/<id>`); `release_env` возвращает в пул; `lease_resource` арендует порт или именованный ресурс; `register_env` привязывает окружение, сделанное руками.",
+            "- Workspace: `.acpio/workspace.md` is its own text — repo links, how to bring the env up. Environment: `lease_env` takes a free one from the pool or makes `clones/<ws>@<task>-<n>` with ports and `.acpio/envs/<envId>.md`; cloning is the init chat's job, not the server's; `release_env` returns it; `lease_resource` leases ports; `register_env` binds a hand-made env.",
+            "- Воркспейс: `.acpio/workspace.md` — его текст (ссылки на репо, как поднять окружение). Окружение: `lease_env` берёт свободное из пула или заводит `clones/<ws>@<task>-<n>` с портами и `.acpio/envs/<envId>.md`; клонирует init-чат, а не сервер; `release_env` возвращает в пул; `lease_resource` арендует порты; `register_env` привязывает окружение, сделанное руками.",
           ),
           t(
             "- Stages: `stage_move(taskId, to)` — the server checks the edge; an edge with `gate: human` refuses an agent: ask with `ask_human` and let the person take it. A `decision` node opens no chat.",

@@ -352,6 +352,44 @@
   opacity: 0.78;
 }
 
+/* The task a task chat works for: the board frame in the header pill — a
+   click goes back to the board the card stands on. */
+.headerChatTask {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.headerChatTask:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* Stage of the task the chat works for, beside the chat's title. */
+.headerChatStage {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: 0.6em;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 .headerChatSep {
   flex-shrink: 0;
   margin: 0 0.45em;
@@ -1229,6 +1267,16 @@
   border-left-color: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
+/* A task chat under its orchestrator in the virtualized tree: one more step
+   in than a plain folder chat. */
+.treeVirtNestedDeep {
+  box-sizing: border-box;
+  padding-left: 60px;
+  margin-left: 8px;
+  width: calc(100% - 8px) !important;
+  border-left: 1px solid color-mix(in srgb, var(--border) 16%, transparent);
+}
+
 .ungroupedSessions {
   display: flex;
   flex-direction: column;
@@ -1241,6 +1289,54 @@
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+}
+
+/* A task's chats live under the chat that leads the task: one block, with
+   the children on a rail of their own beneath the orchestrator's row. */
+.taskNest {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.taskNestBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  margin-left: 8px;
+  padding-left: 22px;
+  border-left: 1px solid color-mix(in srgb, var(--border) 20%, transparent);
+}
+
+/* Caret of a chat that leads a task: folds the task's chats under it. */
+.sessionCaret {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 55%, var(--text-secondary));
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.sessionCaret svg {
+  display: block;
+  transition: transform 0.2s ease;
+}
+
+.sessionCaret:not(.folderChevronOpen) svg {
+  transform: rotate(-90deg);
+}
+
+.sessionCaret:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
 }
 
 .folderHead {

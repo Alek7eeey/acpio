@@ -671,7 +671,7 @@ function MessageArticle({
               <span
                 className={styles.originBadge}
                 data-origin={origin}
-                title={origin === "orchestrator" ? t("boardWs.leadChip") : origin}
+                title={origin === "orchestrator" ? t("boardWs.originOrch") : origin}
               >
                 {origin === "orchestrator" ? "◆ Оркестратор" : origin.replace(/^chat:/, "chat ").slice(0, 12)}
               </span>

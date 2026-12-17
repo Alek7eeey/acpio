@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Доски: воркспейсы, оркестратор, флоу — что сделано (на ревью)</title>
+<link rel="icon" href="data:," />
+<style>
+  :root{
+    --bg:#0f1216; --panel:#161b22; --panel2:#1c232c; --panel3:#12161c;
+    --line:#2a3340; --text:#d7dee8; --dim:#8b97a7; --faint:#67727f;
+    --accent:#3d8bfd; --ws:#7c5cff; --warn:#f0a44a; --ok:#4ec27f;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Segoe UI",system-ui,sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
+  .layout{display:grid;grid-template-columns:236px minmax(0,1fr)}
+  aside{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;background:var(--panel3);border-right:1px solid var(--line);padding:16px 12px}
+  aside .toc-t{color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:0 8px 8px}
+  aside a{display:block;padding:4px 8px;border-radius:6px;color:var(--dim);font-size:13px}
+  aside a:hover{background:var(--panel2);color:var(--text);text-decoration:none}
+  aside a.sub{padding-left:18px;font-size:12.5px;color:var(--faint)}
+  aside hr{border:none;border-top:1px solid var(--line);margin:10px 4px}
+  main{max-width:1160px;padding:24px 32px 90px}
+  h1{font-size:21px;margin:0 0 8px}
+  h2{font-size:17px;margin:38px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+  h3{font-size:15px;margin:26px 0 6px;display:flex;gap:8px;align-items:baseline}
+  h3 .n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);font-size:12px;font-weight:600}
+  h4{font-size:12px;margin:18px 0 6px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+  p{margin:0 0 10px;max-width:1000px}
+  ul,ol{margin:4px 0 12px;padding-left:22px}
+  li{margin-bottom:4px}
+  table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 16px}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+  .chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;color:var(--dim);background:var(--panel2);white-space:nowrap}
+  .chip.ok{color:#9ae0b5;border-color:#2b5a3d;background:#12241a}
+  .chip.warn{color:#f5c486;border-color:#6a4a1d;background:#241a0e}
+  .chip.acc{color:#a9c9ff;border-color:#28456f;background:#10203a}
+  .note{border-left:3px solid var(--accent);background:var(--panel2);border-radius:0 6px 6px 0;padding:8px 12px;font-size:13px;margin:10px 0 14px;max-width:1000px}
+  .note.warn{border-left-color:var(--warn)}
+  .meta{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+  .docs{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin:10px 0 4px}
+  .docs a{border:1px solid var(--line);border-radius:8px;padding:5px 10px;background:var(--panel)}
+  .leads{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px;margin:10px 0}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:13px;color:var(--dim)}
+  .box b{display:block;color:#fff;margin-bottom:3px}
+  .box code{color:var(--text)}
+  /* шаги и скриншоты */
+  .step{margin:10px 0 26px}
+  figure{margin:0}
+  .shot{display:block;width:100%;border:1px solid var(--line);border-radius:10px}
+  figcaption{font-size:12.5px;color:var(--dim);margin-top:8px;max-width:1000px}
+  figcaption .look{margin:4px 0 0;padding-left:20px}
+  figcaption .look li{margin-bottom:2px}
+  figcaption b{color:var(--text);font-weight:600}
+  .src{display:block;margin-top:6px;color:var(--faint);font-size:11.5px}
+  .step .what{max-width:1000px}
+  /* флоу оркестратора: цикл */
+  .cycle{counter-reset:cy;list-style:none;padding:0;margin:8px 0 16px;max-width:1000px}
+  .cycle li{counter-increment:cy;position:relative;padding:4px 0 4px 30px;margin-bottom:2px}
+  .cycle li:before{content:counter(cy);position:absolute;left:0;top:5px;width:20px;height:20px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);color:var(--dim);font-size:11px;display:flex;align-items:center;justify-content:center}
+  pre{background:var(--panel3);border:1px solid var(--line);border-radius:8px;padding:11px 13px;overflow:auto;font-size:12.5px;line-height:1.5;margin:6px 0 14px}
+  .q{counter-reset:qq;list-style:none;padding:0}
+  .q li{counter-increment:qq;border:1px solid var(--line);border-radius:9px;background:var(--panel);padding:10px 13px 10px 40px;margin-bottom:8px;position:relative;max-width:1000px}
+  .q li:before{content:"?";position:absolute;left:12px;top:10px;width:19px;height:19px;border-radius:50%;background:#2a1e0f;border:1px solid #6a4a1d;color:#f5c486;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .q .d{display:block;color:var(--dim);font-size:12.5px;margin-top:3px}
+  .chk{list-style:none;padding:0;max-width:1000px}
+  .chk li{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px solid #1e252f}
+  .chk input{margin-top:4px;accent-color:var(--accent)}
+  .small{color:var(--faint);font-size:12px}
+  @media (max-width:900px){.layout{grid-template-columns:1fr}aside{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside>
+  <div class="toc-t">Ревью</div>
+  <a href="#brief">Коротко: что появилось</a>
+  <a href="#human">Флоу человека</a>
+  <a href="#h-board" class="sub">1. Доска</a>
+  <a href="#h-folder" class="sub">2. Папка → воркспейс</a>
+  <a href="#h-new" class="sub">3. Новая задача</a>
+  <a href="#h-peek" class="sub">4. Карточка → peek</a>
+  <a href="#h-flow" class="sub">5. Вид «Флоу»</a>
+  <a href="#orch">Флоу оркестратора</a>
+  <a href="#dev">Отклонения от плана</a>
+  <a href="#open">Открытые вопросы</a>
+  <a href="#run">Как проверить самому</a>
+  <a href="#api">API и данные</a>
+  <a href="#checklist">Чек-лист ревью</a>
+  <hr>
+  <a href="board-workspaces.html">Документ решений →</a>
+  <a href="board-workspaces-flow.html">Кликабельный прототип →</a>
+</aside>
+
+<main>
+<h1>Доски: воркспейсы, оркестратор, флоу — что сделано</h1>
+<p>Срезы 1–5 реализованы в ветке <code>feat/board-workspaces</code> (коммит <code>3dba7fd5</code>) и проверены на отдельном стенде — живой сервер на :3002 не трогали. Здесь то, что нужно посмотреть и одобрить: экраны с реального UI, отклонения от плана и вопросы, на которые нужен твой ответ.</p>
+<div class="meta">
+  <span class="chip ok">typecheck чистый</span>
+  <span class="chip ok">vitest: 196/197 файлов, 3416 passed</span>
+  <span class="chip acc">стенд: сервер :3003, UI :18752</span>
+  <span class="chip warn">выкат на живой не сделан</span>
+  <span class="chip">коммит 3dba7fd5</span>
+</div>
+<div class="docs">
+  <a href="board-workspaces.html">§1–10 — решения и план (написано до кода)</a>
+  <a href="board-workspaces-flow.html">Прототип: экраны связаны кликами</a>
+</div>
+<p class="small">Скриншоты — с живого UI стенда (Vite-дев :18752, данные — демо-сид в копию живой базы: <code>tmp/seed-shots.mjs</code>). Картинки лежат в <code>docs/screens/impl-*.png</code> (папка в <code>.gitignore</code>), поэтому этот файл открывать на своей машине.</p>
+
+<h2 id="brief">Коротко: что появилось</h2>
+<div class="leads">
+  <div class="box"><b>Задача ≠ чат</b>Новая таблица <code>board_tasks</code>, у сессий <code>taskId / nodeId / parentSessionId</code>. У задачи свой контекст <code>data/task-context/&lt;id&gt;/</code> (junction <code>.acpio/context</code> в cwd чата) и журнал <code>task_events</code>.</div>
+  <div class="box"><b>Воркспейс — это папка доски</b>Таблица <code>workspaces</code> (ключ — cwd папки): текст описания (файл <code>.acpio/workspace.md</code>), диапазон портов, флоу, лимиты оркестратора. Вход — меню папки → «Воркспейс», окно <code>WorkspaceModal</code> с двумя вкладками: «Описание» и «Флоу».</div>
+  <div class="box"><b>Оркестратор</b>Чат-корень задачи (<code>leadSessionId</code>) с 17 тулзами: <code>spawn_chat / chat_*</code>, <code>task_*</code>, <code>lease_env</code>, <code>stage_move</code>, <code>ask_human</code>… Набор тулзов и блок промпта замораживаются в head первого хода (<code>frozenHead.orchestrator</code>).</div>
+  <div class="box"><b>Флоу стадий</b>Версионируемый граф в JSON: узлы <code>chat | decision</code>, рёбра с гейтом <code>human</code>. Стадия — бейдж на карточке, переход — <code>stage_move</code> (чат узла сервер открывает сам). Правки агента — только черновиком, принимает человек.</div>
+  <div class="box"><b>Окружения и порты</b>Пул <code>workspace_envs</code>: свободное из пула или новая папка <code>clones/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code> с портами из диапазона воркспейса и манифестом <code>.acpio/envs/&lt;envId&gt;.md</code>. Клоны, ветки и раскладку делает init-чат по описанию воркспейса; сервер арбитрит только дефицит — <code>resource_leases</code> с <code>UNIQUE(cwd,kind,value)</code>.</div>
+  <div class="box"><b>Что видно в UI</b>Бейдж стадии и чип «◆ Оркестратор» на карточке, меню папки (+ новая задача), окно воркспейса, peek с деталями задачи, переключатель «Доска | Флоу», бейджи origin в чате (сообщения оркестратора и дочерних чатов).</div>
+</div>
+
+<h2 id="human">Флоу человека — что смотреть</h2>
+<p>Пять шагов: доска → папка-воркспейс → новая задача → карточка и peek → вид «Флоу». Под каждым скриншотом — на что смотреть.</p>
+
+<div class="step" id="h-board">
+  <h3><span class="n">1</span> Доска: стадия и оркестратор на карточках</h3>
+  <figure>
+    <img class="shot" src="screens/impl-01-board.png" alt="Доска: карточки задач с бейджами стадий и чипом «◆ Оркестратор»" />
+    <figcaption>
+      <ul class="look">
+        <li><b>Бейдж стадии</b> «→ Аналитика», «→ Разработка», «→ Ревью», «→ Готово» — у задач с флоу;</li>
+        <li><b>чип «◆ Оркестратор»</b> — у задач, где лид не сама карточка; клик открывает чат оркестратора; чипы переносятся на вторую строку, ничего не режется по краю карточки;</li>
+        <li>карточка <b>«Сортировка карточек по умолчанию»</b> в TODO — без бейджа и без чипа: задача без оркестратора/стадии, как раньше;</li>
+        <li>справа сверху — <b>переключатель «Доска | Флоу»</b>;</li>
+        <li>колонки WAIT/DONE — это старые карточки живой базы (копия), с ними ничего не изменилось.</li>
+      </ul>
+      <span class="src">BoardPage.tsx: <code>.stageBadge</code>, <code>.leadChip</code>, <code>.viewSwitch</code>; данные — <code>GET /api/sessions?boardId=</code> через <code>enrichBoardCards()</code>.</span>
+    </figcaption>
+  </figure>
+</div>
+
+<div class="step" id="h-folder">
+  <h3><span class="n">2</span> Папка → воркспейс: меню и окно настроек</h3>
+  <figure>
+    <img class="shot" src="screens/impl-05-folder-menu.png" alt="Контекстное меню папки" />
+    <figcaption>
+      <b>Меню папки</b> (правый клик по заголовку папки; то же — из рейла): «Новая задача» (та же <code>NewTaskForm</code>, что и <code>+</code>), «Воркспейс» (открывает окно настроек; у не-воркспейса внутри — кнопка «Сделать воркспейсом»), «Тег папки…», «Запускать задачи по очереди».
+    </figcaption>
+  </figure>
+  <figure style="margin-top:12px">
+    <img class="shot" src="screens/impl-06-ws-desc.png" alt="Воркспейс: вкладка Описание" />
+    <figcaption>
+      <b>Описание.</b> Одно большое поле — свободный текст, он же <code>.acpio/workspace.md</code>: ссылки на репозитории (путь или git URL), что откуда клонировать, как поднять окружение, договорённости. Ниже — три числа: диапазон портов и сколько на задачу, и лимиты оркестратора (пусто = без ограничений). Вкладок «Репозитории» и «Ресурсы» нет: репозитории — список ссылок в тексте, а ветки/раскладку решает оркестратор при init.
+      <span class="src">WorkspaceModal.tsx → <code>GeneralTab</code>; <code>PATCH /api/workspaces</code> с <code>description</code> пишет файл.</span>
+    </figcaption>
+  </figure>
+  <figure style="margin-top:12px">
+    <img class="shot" src="screens/impl-10-ws-flow.png" alt="Воркспейс: вкладка Флоу" />
+    <figcaption>
+      <b>Флоу:</b> узлы (id/title/kind/instructions) и рёбра (from→to/gate), «Сохранить версию» с полем «Зачем меняем»; ниже — черновики оркестратора <code>v2</code> с «Принять» / «Отклонить».
+      <span class="src">WorkspaceModal.tsx → <code>FlowTab</code>; мутации: <code>POST /api/flows</code>, <code>/api/flows/drafts/:id/accept|reject</code>.</span>
+    </figcaption>
+  </figure>
+</div>
+
+<div class="step" id="h-new">
+  <h3><span class="n">3</span> Новая задача — прежняя форма</h3>
+  <figure>
+    <img class="shot" src="screens/impl-11-new-task.png" alt="Форма новой задачи в колонке TODO" />
+    <figcaption>
+      Тот же <code>NewTaskForm</code> в колонке TODO, вход — <code>+</code> в строке папки или «Новая задача» из меню: textarea «Опишите задачу…», выбор агента, «Отмена / Создать». Нового UI создания не добавляли.
+      <span class="src"><code>POST /api/sessions</code> с <code>boardId</code> создаёт задачу: id задачи = id карточки-сессии, <code>flowVersion</code> = последняя версия воркспейса, junction и <code>flow.md</code> пишутся сразу.</span>
+    </figcaption>
+  </figure>
+</div>
+
+<div class="step" id="h-peek">
+  <h3><span class="n">4</span> Карточка → peek задачи</h3>
+  <figure>
+    <img class="shot" src="screens/impl-02-card-menu.png" alt="Контекстное меню карточки" />
+    <figcaption>Меню карточки (⋯): «Просмотр диалога» (peek) — только у карточки, у которой чат уже стартовал (<code>task.startedAt</code>).</figcaption>
+  </figure>
+  <figure style="margin-top:12px">
+    <img class="shot" src="screens/impl-03-peek.png" alt="Peek задачи A: стадия, переходы, окружение, чаты, журнал" />
+    <figcaption>
+      <b>Peek задачи A</b> — существующая всплывающая карточка поверх доски, в неё добавлен блок «Задача»:
+      <ul class="look">
+        <li><b>Стадия задачи: Аналитика</b> и кнопки «Перевести → Разработка»;</li>
+        <li><b>Окружение:</b> <code>clones/acpio@retry-fix-1 · used</code>;</li>
+        <li><b>Чаты задачи</b> — 3 шт. (оркестратор, стадия, дочерний);</li>
+        <li><b>Журнал:</b> <code>move → Аналитика</code>, <code>node_chat → Аналитика</code>, <code>created</code>.</li>
+      </ul>
+      <span class="src">BoardTaskPeek.tsx + TaskDetailPanel.tsx → <code>GET /api/tasks/:id</code>; переходы — <code>POST /api/tasks/:id/stage</code>.</span>
+    </figcaption>
+  </figure>
+  <figure style="margin-top:12px">
+    <img class="shot" src="screens/impl-15-peek-gate.png" alt="Peek задачи C: переход через гейт human" />
+    <figcaption>
+      <b>Peek задачи C на стадии «Ревью»:</b> кнопка «Перевести → Готово · 👤» — гейт <code>human</code> (человек его проходит, агент получил бы отказ), «окружение не выделено», два чата, в журнале записи от <code>human</code>.
+    </figcaption>
+  </figure>
+</div>
+
+<div class="step" id="h-flow">
+  <h3><span class="n">5</span> Вид «Флоу» — проекция доски на граф</h3>
+  <figure>
+    <img class="shot" src="screens/impl-04-flow.png" alt="Вид Флоу: колонки-узлы, рёбра, гейт, черновик" />
+    <figcaption>
+      <ul class="look">
+        <li>шапка папки: <b>acprocess · Версия 2</b>;</li>
+        <li><b>баннер черновика оркестратора</b>: «Добавить узел «Тесты» между разработкой и ревью… (v2)» + «Принять» / «Отклонить»;</li>
+        <li>колонки-узлы: Аналитика → Разработка → Ревью → Готово, рёбра подписаны, у «Ревью → Готово» — <b>👤 гейт human</b>;</li>
+        <li>«Готово» — узел <code>decision</code> (без чата, «РЕШЕНИЕ»);</li>
+        <li>справа — колонка <b>«Стадия задачи —»</b>: карточки без стадии (и карточки вне текущего графа).</li>
+      </ul>
+      <span class="src">BoardFlowView.tsx; включается переключателем «Доска | Флоу», данные — те же карточки + <code>GET /api/flows</code>.</span>
+    </figcaption>
+  </figure>
+</div>
+
+<h2 id="orch">Флоу оркестратора</h2>
+<p>Оркестратор — это чат-корень задачи, и открывается он с доски (клик по телу карточки или по чипу ◆). Чат задачи живёт в рамке доски: в шапке — возврат к доске, задача и стадия, в рейле чаты задачи вложены под оркестратором. Сообщения оркестратора и дочерних чатов видны в ленте с бейджем происхождения.</p>
+
+<div class="step">
+  <h3><span class="n">1</span> Чат оркестратора и его дерево</h3>
+  <figure>
+    <img class="shot" src="screens/impl-12-orch-chat.png" alt="Чат оркестратора с деревом чатов" />
+    <figcaption>
+      <ul class="look">
+        <li><b>Шапка:</b> «‹ Основная» — возврат на доску; в пилюле — <b>«ведёт 2 задачи»</b> (у оркестратора их две) и название чата; рядом бейдж агента;</li>
+        <li><b>Рейл:</b> оркестратор — корень с кареткой, его чаты вложены под ним с отступом: чаты стадий («Сборка и тесты экспорта», «Разработка: экспорт настроек», «Аналитика: ретраи тестов») и дочерние; «Ревью: очередь фоновых задач» — отдельная ветка (её ведёт сама карточка, другая задача);</li>
+        <li>каретка складывает/раскрывает чаты задачи; у чата, который ведёт одну задачу, в шапке вместо счёта — название задачи.</li>
+      </ul>
+      <span class="src">enrichTaskChats (GET /api/sessions) + AppShell.headerTaskFrame, ChatSidebar.nestTaskChats.</span>
+    </figcaption>
+  </figure>
+</div>
+
+<div class="step">
+  <h3><span class="n">2</span> Чат стадии: первый ход написал оркестратор</h3>
+  <figure>
+    <img class="shot" src="screens/impl-13-stage-chat.png" alt="Чат стадии Аналитика с бейджем Оркестратор" />
+    <figcaption>
+      Чат стадии «Аналитика: ретраи тестов» (задача A, узел <code>ana</code>).
+      <ul class="look">
+        <li><b>Шапка — рамка задачи:</b> «‹ Основная» → доска; в пилюле «Починить ретраи в прогоне тестов / Аналитика: ретраи тестов» и чип стадии <b>Аналитика</b>;</li>
+        <li>над первым сообщением — бейдж <b>◆ Оркестратор</b>: текст пришёл через <code>runPrompt</code> с <code>origin: orchestrator</code> (бриф узла: контекст, отчёты, путь <code>reports/analysis.md</code>, задача <code>39431ba2-…</code>).</li>
+      </ul>
+    </figcaption>
+  </figure>
+</div>
+
+<div class="step">
+  <h3><span class="n">3</span> Дочерний чат: кто прислал текст</h3>
+  <figure>
+    <img class="shot" src="screens/impl-14-child-chat.png" alt="Дочерний чат с бейджем chat 53b6200" />
+    <figcaption>
+      Дочерний чат «Разведка: где падают ретраи» (parent — оркестратор, задача A): те же крошки задачи + чип стадии, что у чата стадии. Оба сообщения с бейджем <code>chat 53b6200</code> — это id чата-отправителя; по ленте видно, что писал не человек.
+    </figcaption>
+  </figure>
+</div>
+
+<h3>Как идёт цикл</h3>
+<ol class="cycle">
+  <li>Карточка создана: строка <code>board_tasks</code> (id = id сессии-карточки), <code>leadSessionId</code>, junction <code>.acpio/context</code> в cwd, <code>flow.md</code>.</li>
+  <li>Оркестратор спрашивает человека — <code>ask_human</code> идёт через существующий <code>elicitation/create</code>; ответ возвращается в тот же ход.</li>
+  <li><code>stage_move(taskId, to)</code>: сервер проверяет ребро и гейт; для узла <code>chat</code> сам открывает чат стадии (<code>openStageChat</code>: <code>runPrompt</code> с <code>delivery: queue</code> и <code>origin: orchestrator</code>) и пишет событие <code>node_chat</code>; для <code>decision</code> чата нет.</li>
+  <li><code>spawn_chat</code> → дочерний чат (<code>parentSessionId</code>, cwd = окружение задачи или папка воркспейса); <code>chat_wait</code> → дождаться конца хода, <code>chat_result</code> / <code>chat_read</code> → забрать отчёт. Между чатами ходят файлы (<code>reports/*.md</code>), не транскрипты.</li>
+  <li><code>lease_env</code> → свободное из пула или новый клон; <code>release_env</code> → вернуть; <code>lease_resource(kind)</code> → уникальное значение из шаблона воркспейса.</li>
+  <li><code>flow_edit(patch, reason)</code> → только черновик <code>flow_drafts</code>; человек в UI нажимает «Принять» → версия +1, задача остаётся на своей версии; устаревшая база → <code>stale</code>.</li>
+  <li><code>task_close</code> / кнопка в UI → задача закрыта, окружение возвращается в пул.</li>
+</ol>
+
+<h3>17 тулзов оркестратора</h3>
+<p class="small">Объявляются только чатам-оркестраторам (<code>orchestrator: true</code> в <code>_meta</code> <code>session/new</code>) и замораживаются в head первого хода. Дочерние чаты новых тулзов не получают. Все, кроме <code>ask_human</code>, — RPC <code>builtin/board</code> на сервер; <code>ask_human</code> — локально через <code>elicitation/create</code>.</p>
+<table>
+  <tr><th>Группа</th><th>Тул</th><th>Что делает</th></tr>
+  <tr><td rowspan="5">Чаты</td><td><code>spawn_chat</code></td><td>дочерний чат с <code>parentSessionId</code>; cwd — окружение задачи или папка воркспейса; текст первым ходом (<code>origin: chat:&lt;id&gt;</code>)</td></tr>
+  <tr><td><code>chat_send</code></td><td>сообщение в дочерний чат (<code>delivery: queue</code>)</td></tr>
+  <tr><td><code>chat_wait</code></td><td>дождаться конца хода ребёнка</td></tr>
+  <tr><td><code>chat_result</code></td><td>итог/отчёт ребёнка</td></tr>
+  <tr><td><code>chat_read</code></td><td>прочитать ленту ребёнка</td></tr>
+  <tr><td>Человек</td><td><code>ask_human</code></td><td>вопрос человеку формой elicitation; ответ приходит в ход</td></tr>
+  <tr><td rowspan="5">Задачи</td><td><code>create_task</code></td><td>новая карточка-задача с лидом = этот чат; <code>from/&lt;id&gt;</code> — живой junction на контекст источника, циклы запрещены</td></tr>
+  <tr><td><code>task_list</code></td><td>задачи под этим оркестратором</td></tr>
+  <tr><td><code>task_wait</code></td><td>дождаться изменения задачи</td></tr>
+  <tr><td><code>task_send</code></td><td>написать в чат задачи</td></tr>
+  <tr><td><code>task_close</code></td><td>закрыть задачу (окружение — в пул)</td></tr>
+  <tr><td rowspan="4">Окружение</td><td><code>lease_env</code></td><td>свободное из пула или папка <code>clones/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code> с портами и манифестом-заготовкой <code>.acpio/envs/&lt;envId&gt;.md</code>; клонирует init-чат по описанию воркспейса</td></tr>
+  <tr><td><code>release_env</code></td><td>вернуть окружение в пул</td></tr>
+  <tr><td><code>register_env</code></td><td>добавить готовое окружение в пул</td></tr>
+  <tr><td><code>lease_resource</code></td><td>порты из диапазона воркспейса (<code>resource_leases</code>, UNIQUE)</td></tr>
+  <tr><td rowspan="2">Флоу</td><td><code>stage_move</code></td><td>переход по ребру; гейт <code>human</code> для агента — отказ; <code>chat</code>-узел открывает чат стадии</td></tr>
+  <tr><td><code>flow_edit</code></td><td>черновик флоу (<code>flow_drafts</code>); применяет только человек</td></tr>
+</table>
+
+<h2 id="dev">Отклонения от плана — на ревью</h2>
+<p>Подробности — в <a href="board-workspaces.html#plan">§10.5</a> документа решений. Здесь то же коротко: где реализация разошлась с договорённостями и почему.</p>
+<table>
+  <tr><th>План</th><th>Факт</th><th>Почему</th></tr>
+  <tr><td>Воркспейс — <code>board_folders.kind</code></td><td>Отдельная таблица <code>workspaces</code>, ключ — cwd папки доски</td><td><code>board_folders</code> не трогали: папка становится воркспейсом из меню, таблиц стало на одну больше без миграции старой</td></tr>
+  <tr><td>Шаблоны флоу, YAML</td><td>JSON-тело в коде: <code>defaultFlowBody()</code> (<code>ana→dev→rev→done</code>, у <code>rev→done</code> гейт <code>human</code>); версии <code>flow_versions(cwd, version)</code>, черновики <code>flow_drafts</code></td><td>Парсера YAML в зависимостях нет; отдельные шаблоны-сущности пока не заводили</td></tr>
+  <tr><td><code>ask_human</code> — сообщение с кнопками</td><td>Тул идёт через <code>elicitation/create</code></td><td>Переиспользовали существующую форму — без нового серверного кода и без кнопок в сообщении</td></tr>
+  <tr><td>Peek — новый drawer 410 px</td><td>Расширен существующий <code>BoardTaskPeek</code> блоком <code>TaskDetailPanel</code></td><td>Без второго оверлея поверх того же места</td></tr>
+  <tr><td>Экран «Флоу»</td><td>Переключатель «Доска | Флоу» над колонками (<code>BoardFlowView</code>)</td><td>Флоу — проекция той же доски, а не отдельная страница</td></tr>
+  <tr><td>id задачи</td><td>= id карточки-сессии у задач, заведённых человеком или <code>create_task</code></td><td>Одна дверь: <code>GET /api/tasks/&lt;cardId&gt;</code>; задача с другим лидом ищется по <code>leadSessionId</code></td></tr>
+  <tr><td><code>stage_move</code> и гейты</td><td>При <code>nodeId = null</code> старт с любого узла; человек из UI проходит <code>human</code>-гейт (пишется <code>approve</code>), агент — отказ «требует подтверждения человека»</td><td>Иначе первый переход не сделать: у новой задачи стадии нет</td></tr>
+  <tr><td>Настройки воркспейса — 5 вкладок (Общее / Репозитории / Ресурсы / Окружения / Флоу)</td><td>2 вкладки: «Описание» (textarea → <code>.acpio/workspace.md</code>, там же порты и лимиты) и «Флоу». Вкладок «Репозитории», «Ресурсы», «Окружения» нет</td><td>Пересмотрено при ревью: репозитории — список ссылок в тексте; ветки, раскладку и клоны решает оркестратор при init; сервер арбитрит только порты и окружения</td></tr>
+  <tr><td>Окружение создаёт сервер (клон + ветка <code>task/&lt;id&gt;</code> + <code>.git/info/exclude</code>)</td><td>Сервер делает папку <code>clones/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code>, выдаёт порты и пишет шапку манифеста <code>.acpio/envs/&lt;envId&gt;.md</code>; клоны и ветки — init-чат. Нет свободных портов в диапазоне — <code>{ok:false,error}</code>, всё откатывается</td><td>Та же договорённость: описание — естественным языком, дефицит арбитрит сервер</td></tr>
+  <tr><td>Тесты</td><td>vitest: <code>apps/server/test/boardWorkspaces.test.ts</code> (7), <code>packages/adapter-builtin/src/orchestrator.test.ts</code> (5), <code>BoardPage.test.tsx</code>; Playwright-e2e на новый UI не писали</td><td>Спека говорит «e2e с 3-го среза» — отложили до приёмки</td></tr>
+  <tr><td>Выкат</td><td>Не сделан: живой :3002 — харнесс этого чата, рестарт рвёт сессию. Проверено на отдельном сервере из <code>dist-next</code> на свежей копии живой базы: миграция + бэкфилл (837 задач, у всех карточек <code>task_id</code>), smoke 200</td><td>Нужно окно без чата</td></tr>
+</table>
+
+<h2 id="open">Открытые вопросы — нужен твой ответ</h2>
+<ol class="q">
+  <li><b>Выкат на живой.</b> Порядок: <code>db.backup</code> живой базы → стоп :3002 → <code>npm run build</code> → старт → smoke (<code>/api/health</code>, <code>/api/workspaces</code>, <code>/api/flows</code>, <code>/api/tasks/:id</code>) → <code>VERSIONS.md</code>. Откат — файл бэкапа + старый код.<span class="d">Мой дефолт: делаю по твоему сигналу, когда сессия этого чата не нужна.</span></li>
+  <li><b><code>ask_human</code> через elicitation</b> — оставляем так или нужны кнопки прямо в сообщении?<span class="d">Мой дефолт: оставить elicitation (меньше кода, ответ уже приходит в ход).</span></li>
+  <li><b>id задачи = id карточки-сессии</b> — ок?<span class="d">Мой дефолт: оставить; карточка и задача — одна дверь.</span></li>
+  <li><b>Незакоммиченные правки:</b> <code>scripts/dev-db.mjs</code> (sanitize копии + подсказка), <code>.gitignore</code> (<code>/apps/server/dist-next/</code>), <code>docs/board-workspaces.html</code> (§10.1, §10.5), этот файл. И — класть ли скриншоты <code>docs/screens/impl-*.png</code> в git (сейчас папка в <code>.gitignore</code>)?<span class="d">Мой дефолт: закоммитить правки; скриншоты оставить в гитигноре, в доке — ссылки на файлы.</span></li>
+  <li><b>Playwright-e2e на новый UI</b> — писать сейчас или после приёмки?<span class="d">Мой дефолт: после твоего «ок» по экранам, чтобы не переписывать селекторы.</span></li>
+  <li><b>Отдельные шаблоны флоу</b> (несколько на воркспейс, выбор при создании задачи) — сейчас один дефолтный в коде.<span class="d">Мой дефолт: отложить, пока не появится вторая реальная схема.</span></li>
+</ol>
+
+<h2 id="run">Как проверить самому</h2>
+<p>Стенд поднят фоновыми джобами этого чата: сервер <code>apps/server/dist-next</code> (pid 11172) на <code>:3003</code> с <code>DATABASE_PATH=data/board-dev/acpio.db</code>, UI — Vite-дев на <code>:18752</code> с прокси <code>/api</code> → 3003.</p>
+<pre>http://127.0.0.1:18752/board/4f956b8e-cc80-4719-8379-e21352e0de55</pre>
+<p>Поднять заново (и погасить — тот же порядок, сначала процесс стенда):</p>
+<pre>node scripts/dev-db.mjs reset
+cd apps/server &amp;&amp; DATABASE_PATH=C:/MyFolder/Proj/acp/acprocess/data/board-dev/acpio.db ACPIO_PORT=3003 node dist-next/index.js
+cd apps/web &amp;&amp; ACPIO_PORT=3003 npm run dev -- --port 18752
+node tmp/seed-shots.mjs          # демо-данные для скриншотов (идемпотентно: чистит прошлый прогон)</pre>
+<p>Пересобрать сервер стенда после правок кода:</p>
+<pre>cd apps/server &amp;&amp; node ../../node_modules/typescript/lib/tsc.js -p tsconfig.json --outDir dist-next --incremental false</pre>
+<div class="note warn">Первый ответ стенда — до ~40–60 с после листена: <code>recoverRuntimeState()</code> на базе 1,5 ГБ блокирует цикл. В env харнесса унаследован <code>ACPIO_TAKEOVER=1</code> — с живым <code>DATABASE_PATH</code> сервер не запускать (убьёт :3002).</div>
+
+<h2 id="api">API и данные — что добавилось</h2>
+<table>
+  <tr><th>Метод</th><th>Что</th></tr>
+  <tr><td><code>GET/POST/PATCH/DELETE /api/workspaces</code></td><td>воркспейс по cwd; PATCH принимает <code>description</code> (пишет <code>.acpio/workspace.md</code>), лимиты и <code>portFrom/portTo/portsPerTask</code>; возврат окружения <code>POST /api/workspaces/envs/release</code></td></tr>
+  <tr><td><code>GET /api/flows?cwd=</code>, <code>POST /api/flows</code></td><td>последняя версия + список версий + черновики; сохранить новую версию (человек)</td></tr>
+  <tr><td><code>POST /api/flows/drafts/:id/accept|reject</code></td><td>черновик оркестратора: принять (→ версия +1) или отклонить; устаревшая база → 409 <code>{error, draft}</code></td></tr>
+  <tr><td><code>GET /api/tasks/:id</code></td><td><code>TaskDetailDto</code>: задача, чаты, журнал, окружение, флоу, стадия, <code>from</code>-источники, воркспейс</td></tr>
+  <tr><td><code>POST /api/tasks/:id/stage</code></td><td>переход стадии человеком; для <code>chat</code>-узла ответ несёт <code>chatId</code></td></tr>
+  <tr><td><code>POST /api/tasks/:id/close</code>, <code>DELETE /api/tasks/:id</code></td><td>закрыть (окружение в пул) / удалить (чаты в архив, входящие <code>from</code> снимаются)</td></tr>
+  <tr><td><code>GET /api/sessions?boardId=</code></td><td>карточки, обогащённые <code>taskId</code>, <code>stage</code>, <code>leadSessionId</code>, агрегатом статуса и <code>startedAt</code> (<code>enrichBoardCards</code>)</td></tr>
+</table>
+<h4>Таблицы</h4>
+<p class="small">Новые: <code>board_tasks</code>, <code>task_events</code>, <code>workspaces</code>, <code>workspace_envs</code>, <code>resource_leases</code>, <code>flow_versions</code>, <code>flow_drafts</code>. Колонки: <code>sessions.task_id / node_id / parent_session_id</code>, <code>messages.origin</code> (default <code>human</code>), <code>workspaces.port_from / port_to / ports_per_task</code>. Миграция — <code>ensureSchema</code>, идемпотентно, <code>user_version</code> 1 → 2 (бэкфилл: каждая сессия-карточка → строка <code>board_tasks</code> + <code>task_id</code>, проверено на копии живой базы: 837/837) → 3 (диапазон портов; таблицы <code>workspace_repos</code> и <code>workspace_resources</code> удалены — воркспейс стал текстом).</p>
+
+<h2 id="checklist">Чек-лист ревью</h2>
+<ul class="chk">
+  <li><input type="checkbox"><span>Модель: задача ≠ чат, колонка — ось внимания, стадия — бейдж; ничего не смешалось</span></li>
+  <li><input type="checkbox"><span>Вход в воркспейс — из меню папки, окно с 2 вкладками: Описание (свободный текст в <code>.acpio/workspace.md</code> + порты и лимиты) и Флоу</span></li>
+  <li><input type="checkbox"><span>Новая задача — прежняя форма (<code>+</code> у папки / «Новая задача»), без нового UI</span></li>
+  <li><input type="checkbox"><span>Peek задачи: стадия + переходы, окружение, чаты, <code>from</code>, журнал; human-гейт подписан 👤</span></li>
+  <li><input type="checkbox"><span>Вид «Флоу»: колонки-узлы, рёбра, гейты, баннер черновика с Принять/Отклонить, «Стадия задачи —»</span></li>
+  <li><input type="checkbox"><span>Чат задачи в рамке доски: возврат к доске, задача + стадия в шапке, чаты задачи вложены под оркестратором в рейле</span></li>
+  <li><input type="checkbox"><span>Чат: бейдж <code>◆ Оркестратор</code> на сообщениях стадии и <code>chat &lt;id&gt;</code> на дочерних</span></li>
+  <li><input type="checkbox"><span>Отклонения (<a href="#dev">«Отклонения от плана»</a>) — согласны</span></li>
+  <li><input type="checkbox"><span>Ответы на <a href="#open">открытые вопросы</a> — в ответе чата</span></li>
+</ul>
+
+<p class="small" style="margin-top:22px">Светлая тема не делалась; документ самодостаточный, кроме картинок (лежат рядом: <code>docs/screens/impl-*.png</code>). Подробности решений — <a href="board-workspaces.html">board-workspaces.html</a>, кликабельный прототип экранов — <a href="board-workspaces-flow.html">board-workspaces-flow.html</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

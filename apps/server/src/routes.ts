@@ -88,7 +88,7 @@ import {
   openStageChat,
 } from "./acp/sessionManager.js";
 import * as boardWs from "./services/boardWorkspaces.js";
-import { enrichBoardCards } from "./services/boardCards.js";
+import { enrichBoardCards, enrichTaskChats } from "./services/boardCards.js";
 import { pickDirectory } from "./services/pickDirectory.js";
 import { createAppUpdater, restartServer } from "./services/appUpdate.js";
 import { fetchBuiltinModelCatalog } from "./services/builtinModelCatalog.js";
@@ -1314,7 +1314,9 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get("/api/sessions", async (req) => {
     const query = z.object({ boardId: z.string().max(64).optional() }).parse(req.query ?? {});
     if (query.boardId) return withLiveStatus(await enrichBoardCards(await listBoardSessions(query.boardId)));
-    return listSessions();
+    // Task chats (a stage chat, a child, an orchestrator) carry the board frame
+    // they work in, so the chat header and the tree can lead back to the task.
+    return withLiveStatus(await enrichTaskChats(await listSessions()));
   });
 
   // Folders that have ever held chats (empty ones included) — survives
@@ -1528,88 +1530,29 @@ export async function registerRoutes(app: FastifyInstance) {
     const body = z
       .object({
         cwd: z.string().min(1).max(4096),
+        // Free-form workspace text: `.acpio/workspace.md`.
+        description: z.string().max(20000).optional(),
         canCreateTasks: z.boolean().optional(),
         maxActiveTasks: z.number().int().positive().nullable().optional(),
         maxChildChats: z.number().int().positive().nullable().optional(),
+        portFrom: z.number().int().min(1).max(65535).optional(),
+        portTo: z.number().int().min(1).max(65535).optional(),
+        portsPerTask: z.number().int().min(1).max(50).optional(),
       })
       .parse(req.body ?? {});
     const { cwd, ...patch } = body;
-    const ws = await boardWs.updateWorkspace(cwd, patch);
-    if (!ws) return reply.code(404).send({ error: "Not a workspace" });
-    return ws;
+    try {
+      const ws = await boardWs.updateWorkspace(cwd, patch);
+      if (!ws) return reply.code(404).send({ error: "Not a workspace" });
+      return ws;
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.delete("/api/workspaces", async (req) => {
     const query = z.object({ cwd: z.string().min(1).max(4096) }).parse(req.query ?? {});
     await boardWs.deleteWorkspace(query.cwd);
-    return { ok: true };
-  });
-
-  app.post("/api/workspaces/repos", async (req) => {
-    const body = z
-      .object({
-        cwd: z.string().min(1).max(4096),
-        name: z.string().max(120).optional(),
-        path: z.string().min(1).max(4096),
-        branch: z.string().max(200).optional(),
-        role: z.string().max(200).optional(),
-      })
-      .parse(req.body ?? {});
-    const { cwd, ...input } = body;
-    return boardWs.addRepo(cwd, input);
-  });
-
-  app.patch("/api/workspaces/repos/:id", async (req, reply) => {
-    const body = z
-      .object({
-        name: z.string().max(120).optional(),
-        path: z.string().max(4096).optional(),
-        branch: z.string().max(200).optional(),
-        role: z.string().max(200).optional(),
-      })
-      .parse(req.body ?? {});
-    const repo = await boardWs.updateRepo((req.params as { id: string }).id, body);
-    if (!repo) return reply.code(404).send({ error: "Not found" });
-    return repo;
-  });
-
-  app.delete("/api/workspaces/repos/:id", async (req) => {
-    await boardWs.deleteRepo((req.params as { id: string }).id);
-    return { ok: true };
-  });
-
-  app.post("/api/workspaces/resources", async (req) => {
-    const body = z
-      .object({
-        cwd: z.string().min(1).max(4096),
-        kind: z.string().min(1).max(60),
-        template: z.string().max(200).optional(),
-        rangeFrom: z.number().int().nullable().optional(),
-        rangeTo: z.number().int().nullable().optional(),
-        perTask: z.number().int().positive().optional(),
-      })
-      .parse(req.body ?? {});
-    const { cwd, ...input } = body;
-    return boardWs.addResource(cwd, input);
-  });
-
-  app.patch("/api/workspaces/resources/:id", async (req, reply) => {
-    const body = z
-      .object({
-        kind: z.string().min(1).max(60).optional(),
-        template: z.string().max(200).optional(),
-        rangeFrom: z.number().int().nullable().optional(),
-        rangeTo: z.number().int().nullable().optional(),
-        perTask: z.number().int().positive().optional(),
-      })
-      .parse(req.body ?? {});
-    const resRow = await boardWs.updateResource((req.params as { id: string }).id, body);
-    if (!resRow) return reply.code(404).send({ error: "Not found" });
-    return resRow;
-  });
-
-  app.delete("/api/workspaces/resources/:id", async (req) => {
-    await boardWs.deleteResource((req.params as { id: string }).id);
     return { ok: true };
   });
 

@@ -121,6 +121,31 @@
   color: var(--text-secondary);
 }
 
+.desc {
+  width: 100%;
+  min-height: 200px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.portsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.portsRow input {
+  width: 76px;
+}
+
 .item {
   display: flex;
   align-items: center;

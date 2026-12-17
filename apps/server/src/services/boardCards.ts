@@ -12,6 +12,22 @@ import { db } from "../db/client.js";
 import { boardTasks, sessions } from "../db/schema.js";
 import { getFlowVersion, latestFlow } from "./boardWorkspaces.js";
 
+type TaskRow = typeof boardTasks.$inferSelect;
+type FlowCache = Map<string, FlowVersionDto | null>;
+
+/** The stage a task stands on, with the flow node's rendered title. */
+async function taskStage(task: TaskRow, cache: FlowCache): Promise<SessionDto["stage"]> {
+  if (!task.nodeId) return null;
+  const key = `${task.cwd}#${task.flowVersion ?? 0}`;
+  let flow = cache.get(key);
+  if (flow === undefined) {
+    flow = task.flowVersion != null ? await getFlowVersion(task.cwd, task.flowVersion) : await latestFlow(task.cwd);
+    cache.set(key, flow);
+  }
+  const node = flow?.body.nodes.find((n) => n.id === task.nodeId);
+  return { id: task.nodeId, title: node?.title ?? task.nodeId };
+}
+
 export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[]> {
   if (!cards.length) return cards;
   const boardIds = [...new Set(cards.map((c) => c.boardId).filter((b): b is string => Boolean(b)))];
@@ -44,7 +60,7 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
     if (list) list.push(row);
     else chatsByTask.set(row.taskId, [row]);
   }
-  const flowCache = new Map<string, FlowVersionDto | null>();
+  const flowCache: FlowCache = new Map();
   const out: SessionDto[] = [];
   for (const card of cards) {
     const task = taskOf(card);
@@ -66,24 +82,62 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
         .filter((d): d is Date => d instanceof Date)
         .sort((a, b) => a.getTime() - b.getTime())[0]?.toISOString() ??
         null);
-    let stage: SessionDto["stage"] = null;
-    if (task.nodeId) {
-      const key = `${task.cwd}#${task.flowVersion ?? 0}`;
-      let flow = flowCache.get(key);
-      if (flow === undefined) {
-        flow = task.flowVersion != null ? await getFlowVersion(task.cwd, task.flowVersion) : await latestFlow(task.cwd);
-        flowCache.set(key, flow);
-      }
-      const node = flow?.body.nodes.find((n) => n.id === task.nodeId);
-      stage = { id: task.nodeId, title: node?.title ?? task.nodeId };
-    }
     out.push({
       ...card,
       status,
       startedAt: started,
       leadSessionId: task.leadSessionId ?? null,
-      stage,
+      stage: await taskStage(task, flowCache),
       taskId: task.id,
+    });
+  }
+  return out;
+}
+
+/**
+ * Chats that work for a board task — a stage chat, a child, or an orchestrator
+ * that leads tasks — are not cards, so the board list never carries them; yet
+ * the chat header and the tree need the frame they work in: which task, which
+ * board, which stage, and who leads. Cards get all of that from the board
+ * list; plain `/api/sessions` has to hand it out itself.
+ */
+export async function enrichTaskChats(list: SessionDto[]): Promise<SessionDto[]> {
+  if (!list.length) return list;
+  const ids = list.map((s) => s.id);
+  const taskIds = [...new Set(list.map((s) => s.taskId).filter((t): t is string => Boolean(t)))];
+  const ownRows = taskIds.length ? await db.select().from(boardTasks).where(inArray(boardTasks.id, taskIds)) : [];
+  const ledRows = await db.select().from(boardTasks).where(inArray(boardTasks.leadSessionId, ids));
+  // A task is in both lists when a chat of the same task is in the tree too:
+  // one row per task, or an orchestrator would count it twice.
+  const rows = [...new Map([...ownRows, ...ledRows].map((t) => [t.id, t])).values()];
+  if (!rows.length) return list;
+  const byTask = new Map(rows.map((t) => [t.id, t]));
+  const ledBy = new Map<string, TaskRow[]>();
+  for (const t of rows) {
+    if (!t.leadSessionId) continue;
+    const tasks = ledBy.get(t.leadSessionId);
+    if (tasks) tasks.push(t);
+    else ledBy.set(t.leadSessionId, [t]);
+  }
+  const flowCache: FlowCache = new Map();
+  const out: SessionDto[] = [];
+  for (const s of list) {
+    const own = s.taskId ? byTask.get(s.taskId) : undefined;
+    const led = (ledBy.get(s.id) ?? []).filter((t) => t.id !== own?.id);
+    if (!own && !led.length) {
+      out.push(s);
+      continue;
+    }
+    out.push({
+      ...s,
+      taskId: own?.id ?? s.taskId ?? null,
+      leadSessionId: own?.leadSessionId ?? s.leadSessionId ?? null,
+      stage: own ? await taskStage(own, flowCache) : (s.stage ?? null),
+      tasks: [...(own ? [own] : []), ...led].map((t) => ({
+        id: t.id,
+        title: t.title,
+        boardId: t.boardId,
+      })),
     });
   }
   return out;

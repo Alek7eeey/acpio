@@ -32,6 +32,43 @@ import styles from "./AppShell.module.css";
 const NO_FOLDER_KEY = "__no_folder__";
 
 /**
+ * A task's chats hang under the chat that leads the task: a stage chat and a
+ * child the orchestrator spawned are not chats of the folder — they are what
+ * the orchestrator opened (design 7.6). Rows keep the order of `list`: roots
+ * in place, each root's children in their own list.
+ */
+function nestTaskChats(list: SessionDto[]): { roots: SessionDto[]; children: Map<string, SessionDto[]> } {
+  const ids = new Set(list.map((s) => s.id));
+  const parentOf = new Map<string, string>();
+  for (const s of list) {
+    const parent = s.leadSessionId && s.leadSessionId !== s.id ? s.leadSessionId : (s.parentSessionId ?? null);
+    if (parent && parent !== s.id && ids.has(parent)) parentOf.set(s.id, parent);
+  }
+  const children = new Map<string, SessionDto[]>();
+  const roots: SessionDto[] = [];
+  for (const s of list) {
+    const parent = parentOf.get(s.id);
+    // Two chats claiming each other lead nowhere: both stay roots rather than
+    // disappearing into a cycle no caret can open.
+    let cyclic = false;
+    for (let p = parent, hops = 0; p && hops < list.length; p = parentOf.get(p), hops++) {
+      if (p === s.id) {
+        cyclic = true;
+        break;
+      }
+    }
+    if (!parent || cyclic) {
+      roots.push(s);
+      continue;
+    }
+    const kids = children.get(parent);
+    if (kids) kids.push(s);
+    else children.set(parent, [s]);
+  }
+  return { roots, children };
+}
+
+/**
  * Where a tree menu was invoked: the pointer spot for a right-click, or the
  * control's own corner for a button. `anchorTop`/`anchorBottom` are the row's
  * edges, so a menu that would run off the bottom flips above the row it belongs
@@ -405,6 +442,18 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
    * entirely, and `collapseExpandedFolder` undoes a single expansion.
    */
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+
+  /** Task chats a caret folded away under their orchestrator. */
+  const [collapsedTasks, setCollapsedTasks] = useState<Set<string>>(new Set());
+
+  const toggleTaskNest = (id: string) => {
+    setCollapsedTasks((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const expandFolder = (key: string) => {
     setExpandedFolders((prev) => {
@@ -842,7 +891,17 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
     | { kind: "folder-fewer"; key: string; fkey: string }
     | { kind: "folder-confirm"; key: string; cwd: string }
     | { kind: "board"; key: string; board: BoardDto }
-    | { kind: "session"; key: string; session: SessionDto; showActivity: boolean; indent: boolean }
+    | {
+        kind: "session";
+        key: string;
+        session: SessionDto;
+        showActivity: boolean;
+        indent: boolean;
+        /** A task chat drawn under the chat that leads its task. */
+        nested?: boolean;
+        /** A lead chat whose task chats fold under its caret. */
+        nest?: { count: number; open: boolean };
+      }
     | { kind: "archive-head"; key: string; count: number }
     | { kind: "liked-head"; key: string; count: number }
     | { kind: "liked"; key: string; item: LikedMessage };
@@ -910,8 +969,35 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
       }
       const shown = visibleFolderSessions(folder);
       const hidden = folder.sessions.length - shown.length;
-      const useTimeGroups = shown.length > 1;
-      if (useTimeGroups) {
+      const nested = nestTaskChats(shown);
+      if (nested.children.size > 0) {
+        // A folder holding a task keeps the task's order: sorting chats by
+        // activity would tear a child away from the orchestrator that leads it.
+        for (const root of nested.roots) {
+          const kids = nested.children.get(root.id);
+          const open = !collapsedTasks.has(root.id);
+          rows.push({
+            kind: "session",
+            key: `s:${root.id}`,
+            session: root,
+            showActivity: !kids,
+            indent: showFolderHeaders,
+            nest: kids ? { count: kids.length, open } : undefined,
+          });
+          if (kids && open) {
+            for (const kid of kids) {
+              rows.push({
+                kind: "session",
+                key: `s:${kid.id}`,
+                session: kid,
+                showActivity: false,
+                indent: showFolderHeaders,
+                nested: true,
+              });
+            }
+          }
+        }
+      } else if (shown.length > 1) {
         const timeGroups = groupSessionsByActivity(shown, dateLocale, t, nowMs);
         for (const group of timeGroups) {
           for (const s of group.sessions) {
@@ -951,6 +1037,7 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
   }, [
     treeSections,
     collapsedFolders,
+    collapsedTasks,
     expandedFolders,
     recentLimit,
     // The cap always keeps the active chat, so switching chats re-cuts the list.
@@ -996,7 +1083,11 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
     overscan: 8,
   });
 
-  const renderSessionRow = (s: SessionDto, showActivity: boolean) => {
+  const renderSessionRow = (
+    s: SessionDto,
+    showActivity: boolean,
+    layout?: { nest?: { count: number; open: boolean; toggle: () => void } },
+  ) => {
     // On a board page the board row is the selection; the chat the reader came
     // from must not stay lit up.
     const isActive = !boardRouteOpen && s.id === activeSessionId;
@@ -1099,6 +1190,36 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
           />
         ) : (
           <>
+            {/* A chat that leads a task opens and folds the chats of that task,
+                the way the design's rail has them: под оркестратором, не отдельной
+                строкой папки. */}
+            {layout?.nest ? (
+              <button
+                type="button"
+                className={`${styles.sessionCaret}${
+                  layout.nest.open ? ` ${styles.folderChevronOpen}` : ""
+                }`}
+                title={layout.nest.open ? t("chat.collapseFolder") : t("chat.expandFolder")}
+                aria-label={layout.nest.open ? t("chat.collapseFolder") : t("chat.expandFolder")}
+                aria-expanded={layout.nest.open}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  layout.nest!.toggle();
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="M6 9l6 6 6-6"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
             <button type="button" className={styles.sessionBtn}>
               <span className={styles.sessionTitle}>
                 <span
@@ -1744,10 +1865,13 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
       expandedFolders.has(fkey) &&
       recentLimit > 0 &&
       folder.sessions.length > recentLimit;
-    const useTimeGroups = shown.length > 1;
-    const timeGroups = useTimeGroups
-      ? groupSessionsByActivity(shown, dateLocale, t, nowMs)
-      : null;
+    const nested = nestTaskChats(shown);
+    // A folder holding a task keeps the task's order: activity groups would
+    // tear a child away from the orchestrator that leads it.
+    const timeGroups =
+      nested.children.size === 0 && shown.length > 1
+        ? groupSessionsByActivity(shown, dateLocale, t, nowMs)
+        : null;
 
     return (
       <div key={fkey} className={styles.folderGroup}>
@@ -1760,6 +1884,33 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
           >
             {folder.sessions.length === 0 ? (
               <div className={styles.folderEmpty}>{t("chat.emptyFolder")}</div>
+            ) : nested.children.size > 0 ? (
+              nested.roots.map((root) => {
+                const kids = nested.children.get(root.id);
+                const open = !collapsedTasks.has(root.id);
+                return (
+                  <div key={root.id} className={styles.taskNest}>
+                    {renderSessionRow(
+                      root,
+                      !kids,
+                      kids
+                        ? {
+                            nest: {
+                              count: kids.length,
+                              open,
+                              toggle: () => toggleTaskNest(root.id),
+                            },
+                          }
+                        : undefined,
+                    )}
+                    {kids && open ? (
+                      <div className={styles.taskNestBody}>
+                        {kids.map((kid) => renderSessionRow(kid, false))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
             ) : timeGroups ? (
               timeGroups.map((group) => (
                 <div key={group.key} className={styles.timeGroup}>
@@ -2022,7 +2173,19 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
       case "board":
         return renderBoardRow(row.board);
       case "session":
-        return renderSessionRow(row.session, row.showActivity);
+        return renderSessionRow(
+          row.session,
+          row.showActivity,
+          row.nest
+            ? {
+                nest: {
+                  count: row.nest.count,
+                  open: row.nest.open,
+                  toggle: () => toggleTaskNest(row.session.id),
+                },
+              }
+            : undefined,
+        );
       case "archive-head":
         return renderSectionHead("__archive__", row.count, t("chat.archiveSection"));
       case "liked-head":
@@ -2142,14 +2305,16 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
                     data-index={vi.index}
                     ref={treeVirtualizer.measureElement}
                     className={
-                      row.kind === "session" && row.indent
-                        ? `${styles.treeVirtNested}${
-                            activeFolderKey != null &&
-                            (canonicalCwd(row.session.cwd) || NO_FOLDER_KEY) === activeFolderKey
-                              ? ` ${styles.treeVirtNestedActive}`
-                              : ""
-                          }`
-                        : undefined
+                      row.kind === "session" && row.nested
+                        ? styles.treeVirtNestedDeep
+                        : row.kind === "session" && row.indent
+                          ? `${styles.treeVirtNested}${
+                              activeFolderKey != null &&
+                              (canonicalCwd(row.session.cwd) || NO_FOLDER_KEY) === activeFolderKey
+                                ? ` ${styles.treeVirtNestedActive}`
+                                : ""
+                            }`
+                          : undefined
                     }
                     style={{
                       position: "absolute",

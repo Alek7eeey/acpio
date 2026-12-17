@@ -1,6 +1,6 @@
 /**
- * Board workspaces: tasks, their context folders, workspace folders with repos
- * and resource templates, the env pool and leases, and the flow (versions +
+ * Board workspaces: tasks, their context folders, workspace folders (the text
+ * description + port range), the env pool and leases, and the flow (versions +
  * agent drafts). The server owns the rules (edges, gates, leases); the chats
  * only ask. Nothing here opens chats or runs prompts — that lives in
  * `acp/sessionManager.ts`, which composes these functions with `createSession`
@@ -9,13 +9,10 @@
  * Experiments live on an isolated DB (`scripts/dev-db.mjs`), so paths under
  * DATA_DIR follow the DB the way attachments already do.
  */
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import fsp from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type {
   BoardTaskDto,
   FlowBody,
@@ -27,8 +24,6 @@ import type {
   TaskEventDto,
   WorkspaceDto,
   WorkspaceEnvDto,
-  WorkspaceRepoDto,
-  WorkspaceResourceDto,
 } from "@acpio/shared";
 import { canonicalCwd } from "@acpio/shared";
 import { db, DATA_DIR } from "../db/client.js";
@@ -40,12 +35,8 @@ import {
   sessions,
   taskEvents,
   workspaceEnvs,
-  workspaceRepos,
-  workspaceResources,
   workspaces,
 } from "../db/schema.js";
-
-const execFileAsync = promisify(execFile);
 
 // ── paths & junctions ───────────────────────────────────────────────────────
 
@@ -428,31 +419,6 @@ export async function isWorkspace(cwd: string): Promise<boolean> {
   return Boolean(await workspaceRow(cwd));
 }
 
-function mapRepo(row: typeof workspaceRepos.$inferSelect): WorkspaceRepoDto {
-  return {
-    id: row.id,
-    cwd: row.cwd,
-    name: row.name,
-    path: row.path,
-    branch: row.branch,
-    role: row.role,
-    sortOrder: row.sortOrder,
-  };
-}
-
-function mapResource(row: typeof workspaceResources.$inferSelect): WorkspaceResourceDto {
-  return {
-    id: row.id,
-    cwd: row.cwd,
-    kind: row.kind,
-    template: row.template,
-    rangeFrom: row.rangeFrom ?? null,
-    rangeTo: row.rangeTo ?? null,
-    perTask: row.perTask,
-    sortOrder: row.sortOrder,
-  };
-}
-
 function mapEnv(row: typeof workspaceEnvs.$inferSelect): WorkspaceEnvDto {
   return {
     id: row.id,
@@ -532,26 +498,63 @@ export async function workspaceDto(cwd: string): Promise<WorkspaceDto | null> {
   const key = canonicalCwd(cwd);
   const ws = await workspaceRow(key);
   if (!ws) return null;
-  const [repos, resources, envs, drafts, flow] = await Promise.all([
-    db.select().from(workspaceRepos).where(eq(workspaceRepos.cwd, key)).orderBy(asc(workspaceRepos.sortOrder)),
-    db.select().from(workspaceResources).where(eq(workspaceResources.cwd, key)).orderBy(asc(workspaceResources.sortOrder)),
-    db.select().from(workspaceEnvs).where(eq(workspaceEnvs.cwd, key)).orderBy(asc(workspaceEnvs.createdAt)),
+  const [drafts, flow] = await Promise.all([
     db.select().from(flowDrafts).where(eq(flowDrafts.cwd, key)).orderBy(desc(flowDrafts.createdAt)),
     latestFlow(key),
   ]);
   return {
     cwd: ws.cwd,
     flowVersion: flow?.version ?? 0,
+    description: readWorkspaceDescription(key),
     canCreateTasks: ws.canCreateTasks,
     maxActiveTasks: ws.maxActiveTasks ?? null,
     maxChildChats: ws.maxChildChats ?? null,
-    repos: repos.map(mapRepo),
-    resources: resources.map(mapResource),
-    envs: envs.map(mapEnv),
+    portFrom: ws.portFrom,
+    portTo: ws.portTo,
+    portsPerTask: ws.portsPerTask,
     drafts: drafts.map(mapDraft),
     createdAt: ws.createdAt.toISOString(),
     updatedAt: ws.updatedAt.toISOString(),
   };
+}
+
+/** The workspace's own text: `.acpio/workspace.md` — repo links, how to bring
+ *  the env up, agreements. Free-form; the server only stores and reads it. */
+export function workspaceMdPath(cwd: string): string {
+  return path.join(cwd, ".acpio", "workspace.md");
+}
+
+function readWorkspaceDescription(cwd: string): string {
+  try {
+    return fs.readFileSync(workspaceMdPath(cwd), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function writeWorkspaceDescription(cwd: string, text: string): void {
+  const file = workspaceMdPath(cwd);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, "utf8");
+}
+
+/** The starter text of a new workspace: the questions a person answers once. */
+function workspaceStarter(name: string): string {
+  return [
+    `# Воркспейс · ${name}`,
+    "",
+    "Свободный текст: ссылки на репозитории, что и откуда клонировать, как поднять окружение, договорённости.",
+    "",
+    "## Репозитории",
+    "- (этот каталог; другие — путём или git URL)",
+    "",
+    "## Как поднять",
+    "- (что запустить, какие сервисы и порты)",
+    "",
+    "## Договорённости",
+    "- (что важно знать чатам воркспейса)",
+    "",
+  ].join("\n");
 }
 
 /** Make a folder a workspace (idempotent). */
@@ -562,104 +565,59 @@ export async function createWorkspace(cwd: string, withFlow = true): Promise<Wor
   if (withFlow && !(await latestFlow(key))) {
     await saveFlowVersion(key, defaultFlowBody(), { author: "human", reason: "стартовый флоу" });
   }
+  if (!fs.existsSync(workspaceMdPath(key))) {
+    writeWorkspaceDescription(key, workspaceStarter(path.basename(key) || key));
+  }
   const dto = await workspaceDto(key);
   return dto!;
 }
 
 export async function updateWorkspace(
   cwd: string,
-  patch: Partial<{ canCreateTasks: boolean; maxActiveTasks: number | null; maxChildChats: number | null }>,
+  patch: Partial<{
+    description: string;
+    canCreateTasks: boolean;
+    maxActiveTasks: number | null;
+    maxChildChats: number | null;
+    portFrom: number;
+    portTo: number;
+    portsPerTask: number;
+  }>,
 ): Promise<WorkspaceDto | null> {
   const key = canonicalCwd(cwd);
   await db.insert(workspaces).values({ cwd: key }).onConflictDoNothing();
+  const cur = await workspaceRow(key);
+  if (!cur) return null;
+  const { description, ...rest } = patch;
+  const portFrom = rest.portFrom ?? cur.portFrom;
+  const portTo = rest.portTo ?? cur.portTo;
+  if (portFrom < 1 || portTo > 65535 || portFrom > portTo) {
+    throw new Error(`диапазон портов ${portFrom}–${portTo} неверный: нужно 1–65535 и начало ≤ конца`);
+  }
+  if (rest.portsPerTask != null && rest.portsPerTask < 1) {
+    throw new Error("портов на задачу должно быть не меньше одного");
+  }
   await db
     .update(workspaces)
-    .set({ ...patch, updatedAt: new Date() })
+    .set({ ...rest, portFrom, portTo, updatedAt: new Date() })
     .where(eq(workspaces.cwd, key));
+  if (description !== undefined) writeWorkspaceDescription(key, description);
   return workspaceDto(key);
 }
 
 export async function deleteWorkspace(cwd: string): Promise<void> {
   const key = canonicalCwd(cwd);
-  await db.delete(workspaceRepos).where(eq(workspaceRepos.cwd, key));
-  await db.delete(workspaceResources).where(eq(workspaceResources.cwd, key));
   await db.delete(resourceLeases).where(eq(resourceLeases.cwd, key));
   await db.delete(flowDrafts).where(eq(flowDrafts.cwd, key));
   await db.delete(flowVersions).where(eq(flowVersions.cwd, key));
   await db.delete(workspaces).where(eq(workspaces.cwd, key));
+  fs.rmSync(workspaceMdPath(key), { force: true });
 }
 
 /** Workspace folders of a board (for badges and the workspace menu). */
 export async function listWorkspaceCwds(): Promise<string[]> {
   const rows = await db.select({ cwd: workspaces.cwd }).from(workspaces);
   return rows.map((r) => r.cwd);
-}
-
-export async function addRepo(
-  cwd: string,
-  input: { name?: string; path: string; branch?: string; role?: string },
-): Promise<WorkspaceRepoDto> {
-  const key = canonicalCwd(cwd);
-  await db.insert(workspaces).values({ cwd: key }).onConflictDoNothing();
-  const siblings = await db.select().from(workspaceRepos).where(eq(workspaceRepos.cwd, key));
-  const [row] = await db
-    .insert(workspaceRepos)
-    .values({
-      cwd: key,
-      name: input.name?.trim() || path.basename(input.path),
-      path: canonicalCwd(input.path),
-      branch: input.branch?.trim() ?? "",
-      role: input.role?.trim() ?? "",
-      sortOrder: siblings.length,
-    })
-    .returning();
-  return mapRepo(row);
-}
-
-export async function updateRepo(
-  id: string,
-  patch: Partial<{ name: string; path: string; branch: string; role: string }>,
-): Promise<WorkspaceRepoDto | null> {
-  const [row] = await db.update(workspaceRepos).set(patch).where(eq(workspaceRepos.id, id)).returning();
-  return row ? mapRepo(row) : null;
-}
-
-export async function deleteRepo(id: string): Promise<void> {
-  await db.delete(workspaceRepos).where(eq(workspaceRepos.id, id));
-}
-
-export async function addResource(
-  cwd: string,
-  input: { kind: string; template?: string; rangeFrom?: number | null; rangeTo?: number | null; perTask?: number },
-): Promise<WorkspaceResourceDto> {
-  const key = canonicalCwd(cwd);
-  await db.insert(workspaces).values({ cwd: key }).onConflictDoNothing();
-  const siblings = await db.select().from(workspaceResources).where(eq(workspaceResources.cwd, key));
-  const [row] = await db
-    .insert(workspaceResources)
-    .values({
-      cwd: key,
-      kind: input.kind.trim(),
-      template: input.template?.trim() ?? "",
-      rangeFrom: input.rangeFrom ?? null,
-      rangeTo: input.rangeTo ?? null,
-      perTask: Math.max(1, input.perTask ?? 1),
-      sortOrder: siblings.length,
-    })
-    .returning();
-  return mapResource(row);
-}
-
-export async function updateResource(
-  id: string,
-  patch: Partial<{ kind: string; template: string; rangeFrom: number | null; rangeTo: number | null; perTask: number }>,
-): Promise<WorkspaceResourceDto | null> {
-  const [row] = await db.update(workspaceResources).set(patch).where(eq(workspaceResources.id, id)).returning();
-  return row ? mapResource(row) : null;
-}
-
-export async function deleteResource(id: string): Promise<void> {
-  await db.delete(workspaceResources).where(eq(workspaceResources.id, id));
 }
 
 // ── flow ────────────────────────────────────────────────────────────────────
@@ -906,39 +864,11 @@ export function nodeBrief(node: FlowNode, taskId: string, note?: string): string
   return lines.join("\n");
 }
 
-// ── env pool, leases, resources ─────────────────────────────────────────────
+// ── env pool, leases, ports ─────────────────────────────────────────────────
 
 export async function taskEnv(taskId: string): Promise<WorkspaceEnvDto | null> {
   const [row] = await db.select().from(workspaceEnvs).where(eq(workspaceEnvs.taskId, taskId)).limit(1);
   return row ? mapEnv(row) : null;
-}
-
-async function git(args: string[], cwd?: string): Promise<{ ok: boolean; out: string; err: string }> {
-  try {
-    const { stdout, stderr } = await execFileAsync("git", args, {
-      cwd,
-      windowsHide: true,
-      maxBuffer: 8 * 1024 * 1024,
-    });
-    return { ok: true, out: stdout, err: stderr };
-  } catch (err) {
-    const e = err as { stdout?: string; stderr?: string; message?: string };
-    return { ok: false, out: String(e.stdout ?? ""), err: String(e.stderr ?? e.message ?? err) };
-  }
-}
-
-/** Keep `.acpio/` out of `git status` inside a task clone. */
-function excludeAcpio(repoDir: string): void {
-  try {
-    const infoDir = path.join(repoDir, ".git", "info");
-    if (!fs.existsSync(path.join(repoDir, ".git"))) return;
-    fs.mkdirSync(infoDir, { recursive: true });
-    const file = path.join(infoDir, "exclude");
-    const prev = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-    if (!prev.split(/\r?\n/).includes(".acpio/")) fs.appendFileSync(file, `${prev.endsWith("\n") || !prev ? "" : "\n"}.acpio/\n`);
-  } catch {
-    /* an env that is not a git checkout still works — the exclude is cosmetic */
-  }
 }
 
 function nextEnvIndex(cwd: string, base: string, taskId: string): number {
@@ -955,45 +885,33 @@ function nextEnvIndex(cwd: string, base: string, taskId: string): number {
   return n;
 }
 
-function renderEnvManifest(input: {
-  envId: string;
-  workspace: string;
-  taskId: string;
-  branch: string;
-  state: string;
-  repos: WorkspaceRepoDto[];
-  leases: Array<{ kind: string; value: string }>;
-}): string {
-  const lines = [
+/** The manifest of an env — `.acpio/envs/<envId>.md` inside the env folder.
+ *  The server writes only who/where: what was cloned and how to bring it up is
+ *  written by whoever holds the env, not by the server. */
+function renderEnvManifest(input: { envId: string; workspace: string; taskId: string }): string {
+  return [
     `# Окружение ${input.envId}`,
     "",
     `- воркспейс: ${input.workspace}`,
     `- задача: ${input.taskId}`,
-    `- ветка: ${input.branch}`,
-    `- состояние: ${input.state}`,
     "",
-    "## Репозитории",
-    ...input.repos.map((r) => `- ${r.name || path.basename(r.path)} · ${r.path}${r.branch ? ` · база ${r.branch}` : ""}${r.role ? ` · ${r.role}` : ""}`),
+    "Что здесь склонировано и как это поднять — ниже. Пишет тот, кто держит окружение.",
     "",
-    "## Ресурсы",
-    ...(input.leases.length ? input.leases.map((l) => `- ${l.kind}: ${l.value}`) : ["- (нет)"]),
-    "",
-  ];
-  return lines.join("\n");
+  ].join("\n");
 }
 
-function writeEnvManifest(envPath: string, manifest: string): void {
+function writeEnvManifest(envPath: string, fileName: string, manifest: string): void {
   const dir = path.join(envPath, ".acpio", "envs");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "manifest.md"), manifest, "utf8");
+  fs.writeFileSync(path.join(dir, fileName), manifest, "utf8");
 }
 
 /**
  * Hand the task its environment: a free one from the pool (`ready`/`used`), or
- * a fresh clone of the workspace's repos (`clones/<ws>@<task>-<n>`, branch
- * `task/<task>`) with its resource leases and manifest. `ok:false` only when
- * there is nothing to clone or git failed — the caller falls back to the
- * workspace folder.
+ * a fresh folder `clones/<ws>@<task>-<n>` with ports from the workspace range
+ * and a manifest stub `.acpio/envs/<envId>.md`. The server clones nothing:
+ * the init chat reads `.acpio/workspace.md` and checks out what the workspace
+ * needs on the branches it picks. `ok:false` only when there are no free ports.
  */
 export async function leaseEnv(
   taskId: string,
@@ -1007,63 +925,42 @@ export async function leaseEnv(
     .where(and(eq(workspaceEnvs.cwd, cwd), isNull(workspaceEnvs.taskId), inArray(workspaceEnvs.state, ["ready", "used"])))
     .limit(1);
   if (free[0]) {
+    let leases: Array<{ kind: string; value: string }>;
+    try {
+      leases = await allocatePorts(cwd, taskId, free[0].id);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
     const [row] = await db
       .update(workspaceEnvs)
       .set({ taskId, updatedAt: new Date() })
       .where(eq(workspaceEnvs.id, free[0].id))
       .returning();
-    return { ok: true, env: mapEnv(row), reused: true, leases: [] };
+    return { ok: true, env: mapEnv(row), reused: true, leases };
   }
-  const repos = await db.select().from(workspaceRepos).where(eq(workspaceRepos.cwd, cwd)).orderBy(asc(workspaceRepos.sortOrder));
-  if (!repos.length) return { ok: false, error: "в воркспейсе не заведено ни одного репозитория — клонировать нечего" };
-
   const base = path.basename(cwd) || "workspace";
   const n = nextEnvIndex(cwd, base, taskId);
   const envPath = path.join(cwd, "clones", `${base}@${taskId}-${n}`);
-  fs.mkdirSync(envPath, { recursive: true });
   const envId = randomUUID();
-  const branch = `task/${taskId}`;
-  const dirs: string[] = [];
-  for (const repo of repos) {
-    if (!repo.path || !fs.existsSync(repo.path)) {
-      fs.rmSync(envPath, { recursive: true, force: true });
-      return { ok: false, error: `репозиторий ${repo.name || repo.path} не найден: ${repo.path}` };
-    }
-    const dest = repos.length === 1 ? envPath : path.join(envPath, repo.name || path.basename(repo.path));
-    const cloneArgs = ["clone", "--quiet", ...(repo.branch ? ["-b", repo.branch] : []), repo.path, dest];
-    const cloned = await git(cloneArgs);
-    if (!cloned.ok) {
-      fs.rmSync(envPath, { recursive: true, force: true });
-      return { ok: false, error: `git clone ${repo.path} не удался: ${cloned.err.trim() || cloned.out.trim()}` };
-    }
-    const switched = await git(["-C", dest, "checkout", "--quiet", "-b", branch]);
-    if (!switched.ok) await git(["-C", dest, "checkout", "--quiet", branch]);
-    excludeAcpio(dest);
-    dirs.push(dest);
+  fs.mkdirSync(envPath, { recursive: true });
+  let leases: Array<{ kind: string; value: string }>;
+  try {
+    leases = await allocatePorts(cwd, taskId, envId);
+  } catch (err) {
+    // Nothing is handed out half-made: the fresh folder is dropped with nothing in it.
+    fs.rmSync(envPath, { recursive: true, force: true });
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
   const [envRow] = await db
     .insert(workspaceEnvs)
     .values({ id: envId, cwd, path: envPath, state: "new", taskId })
     .returning();
-  let leases: Array<{ kind: string; value: string }>;
-  try {
-    leases = await allocateResources(cwd, taskId, envId);
-  } catch (err) {
-    // Nothing is handed out half-made: the fresh clone is dropped with its row.
-    await db.delete(workspaceEnvs).where(eq(workspaceEnvs.id, envId));
-    await db.delete(resourceLeases).where(eq(resourceLeases.envId, envId));
-    fs.rmSync(envPath, { recursive: true, force: true });
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-  writeEnvManifest(
-    envPath,
-    renderEnvManifest({ envId, workspace: cwd, taskId, branch, state: "new", repos: repos.map(mapRepo), leases: leases.map((l) => ({ kind: l.kind, value: l.value })) }),
-  );
-  return { ok: true, env: mapEnv(envRow), reused: false, leases: leases.map((l) => ({ kind: l.kind, value: l.value })) };
+  writeEnvManifest(envPath, `${envId}.md`, renderEnvManifest({ envId, workspace: cwd, taskId }));
+  return { ok: true, env: mapEnv(envRow), reused: false, leases };
 }
 
 /** Return an env to the pool: task link dropped, its `.acpio/context` gone,
- *  its leases freed. The env folder itself (with its clones) stays. */
+ *  its leases freed. The env folder itself stays. */
 export async function releaseEnv(envId: string, state?: WorkspaceEnvDto["state"]): Promise<WorkspaceEnvDto | null> {
   const [row] = await db.select().from(workspaceEnvs).where(eq(workspaceEnvs.id, envId)).limit(1);
   if (!row) return null;
@@ -1098,55 +995,47 @@ export async function registerEnv(taskId: string, envPath: string): Promise<Work
   return mapEnv(row);
 }
 
-/** Allocate the workspace's resources for a task (optionally tied to an env).
- *  `UNIQUE(cwd, kind, value)` is the arbiter: a taken value is skipped. */
-export async function allocateResources(
+/** Ports from the workspace range for a task (tied to its env, if any).
+ *  `UNIQUE(cwd, kind, value)` is the arbiter: a taken port is skipped; when the
+ *  range cannot cover the ask, nothing is leased at all. */
+export async function allocatePorts(
   cwd: string,
   taskId: string,
   envId?: string | null,
-  opts: { kind?: string; count?: number } = {},
+  count?: number,
 ): Promise<Array<{ kind: string; value: string }>> {
-  const rows = await db
-    .select()
-    .from(workspaceResources)
-    .where(opts.kind ? and(eq(workspaceResources.cwd, cwd), eq(workspaceResources.kind, opts.kind)) : eq(workspaceResources.cwd, cwd))
-    .orderBy(asc(workspaceResources.sortOrder));
-  if (opts.kind && !rows.length) throw new Error(`в воркспейсе нет ресурса вида «${opts.kind}»`);
+  const key = canonicalCwd(cwd);
+  const ws = await workspaceRow(key);
+  if (!ws) throw new Error(`папка ${key} не воркспейс — портов нет`);
+  const want = Math.max(1, count ?? ws.portsPerTask);
+  const taken = new Set(
+    (
+      await db
+        .select({ value: resourceLeases.value })
+        .from(resourceLeases)
+        .where(and(eq(resourceLeases.cwd, key), eq(resourceLeases.kind, "port")))
+    ).map((r) => r.value),
+  );
   const out: Array<{ kind: string; value: string }> = [];
-  for (const res of rows) {
-    const want = Math.max(1, opts.count ?? res.perTask);
-    const taken = new Set(
-      (
-        await db
-          .select({ value: resourceLeases.value })
-          .from(resourceLeases)
-          .where(and(eq(resourceLeases.cwd, cwd), eq(resourceLeases.kind, res.kind)))
-      ).map((r) => r.value),
+  const inserted: string[] = [];
+  for (let port = ws.portFrom; port <= ws.portTo && out.length < want; port++) {
+    const value = String(port);
+    if (taken.has(value)) continue;
+    const [lease] = await db
+      .insert(resourceLeases)
+      .values({ cwd: key, kind: "port", value, taskId, envId: envId ?? null })
+      .onConflictDoNothing()
+      .returning();
+    if (lease) {
+      inserted.push(lease.id);
+      out.push({ kind: "port", value });
+    }
+  }
+  if (out.length < want) {
+    if (inserted.length) await db.delete(resourceLeases).where(inArray(resourceLeases.id, inserted));
+    throw new Error(
+      `в диапазоне портов ${ws.portFrom}–${ws.portTo} не хватает свободных: нужно ${want}, свободно ${out.length}`,
     );
-    const candidates: string[] = [];
-    if (res.rangeFrom != null && res.rangeTo != null) {
-      for (let port = res.rangeFrom; port <= res.rangeTo && candidates.length < want; port++) {
-        const v = String(port);
-        if (!taken.has(v)) candidates.push(v);
-      }
-    } else {
-      const tpl = res.template || `${res.kind}_<task>_<n>`;
-      for (let n = 1; candidates.length < want && n < 1000; n++) {
-        const v = tpl.replace(/<task>/g, taskId).replace(/<n>/g, String(n));
-        if (!taken.has(v)) candidates.push(v);
-      }
-    }
-    if (candidates.length < want) {
-      throw new Error(`ресурс ${res.kind}: свободных значений не осталось (нужно ${want}, есть ${candidates.length})`);
-    }
-    for (const value of candidates) {
-      const [lease] = await db
-        .insert(resourceLeases)
-        .values({ cwd, kind: res.kind, value, taskId, envId: envId ?? null })
-        .onConflictDoNothing()
-        .returning();
-      if (lease) out.push({ kind: res.kind, value });
-    }
   }
   return out;
 }
@@ -1184,5 +1073,3 @@ export async function runningChildChats(sessionId: string): Promise<number> {
     .where(and(eq(sessions.parentSessionId, sessionId), eq(sessions.status, "running"), isNull(sessions.boardId)));
   return rows.length;
 }
-
-export { sql };

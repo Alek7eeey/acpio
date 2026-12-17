@@ -338,39 +338,13 @@ export async function ensureSchema() {
       can_create_tasks INTEGER NOT NULL DEFAULT 1,
       max_active_tasks INTEGER,
       max_child_chats INTEGER,
+      port_from INTEGER NOT NULL DEFAULT 8400,
+      port_to INTEGER NOT NULL DEFAULT 8499,
+      ports_per_task INTEGER NOT NULL DEFAULT 2,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
       updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     )
   `);
-
-  db.run(sql`
-    CREATE TABLE IF NOT EXISTS workspace_repos (
-      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-      cwd TEXT NOT NULL,
-      name TEXT NOT NULL DEFAULT '',
-      path TEXT NOT NULL DEFAULT '',
-      branch TEXT NOT NULL DEFAULT '',
-      role TEXT NOT NULL DEFAULT '',
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
-    )
-  `);
-  db.run(sql`CREATE INDEX IF NOT EXISTS workspace_repos_cwd ON workspace_repos(cwd, sort_order)`);
-
-  db.run(sql`
-    CREATE TABLE IF NOT EXISTS workspace_resources (
-      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-      cwd TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      template TEXT NOT NULL DEFAULT '',
-      range_from INTEGER,
-      range_to INTEGER,
-      per_task INTEGER NOT NULL DEFAULT 1,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
-    )
-  `);
-  db.run(sql`CREATE INDEX IF NOT EXISTS workspace_resources_cwd ON workspace_resources(cwd, sort_order)`);
 
   db.run(sql`
     CREATE TABLE IF NOT EXISTS workspace_envs (
@@ -470,6 +444,32 @@ export async function ensureSchema() {
         AND EXISTS (SELECT 1 FROM board_tasks bt WHERE bt.lead_session_id = sessions.id)
     `);
     db.run(sql`PRAGMA user_version = 2`);
+  }
+
+  // The workspace stopped being a form: repos and named resources lived in
+  // tables that only the settings dialog could fill, while the agreement is
+  // «links and how to run — free text in `.acpio/workspace.md`, server hands
+  // out ports only». Drop the two tables and add the port range.
+  const v3 = db.get(sql`PRAGMA user_version`) as { user_version?: number } | undefined;
+  if ((v3?.user_version ?? 0) < 3) {
+    try {
+      db.run(sql`ALTER TABLE workspaces ADD COLUMN port_from INTEGER NOT NULL DEFAULT 8400`);
+    } catch (err) {
+      if (!isDuplicateColumn(err)) throw err;
+    }
+    try {
+      db.run(sql`ALTER TABLE workspaces ADD COLUMN port_to INTEGER NOT NULL DEFAULT 8499`);
+    } catch (err) {
+      if (!isDuplicateColumn(err)) throw err;
+    }
+    try {
+      db.run(sql`ALTER TABLE workspaces ADD COLUMN ports_per_task INTEGER NOT NULL DEFAULT 2`);
+    } catch (err) {
+      if (!isDuplicateColumn(err)) throw err;
+    }
+    db.run(sql`DROP TABLE IF EXISTS workspace_repos`);
+    db.run(sql`DROP TABLE IF EXISTS workspace_resources`);
+    db.run(sql`PRAGMA user_version = 3`);
   }
 
   // Accounts were never wired — this is a single-user local install — so the

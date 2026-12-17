@@ -3572,31 +3572,34 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         }}
       >
         <div className={styles.cardTop}>
-          <span className={styles.chip} title={task.cwd}>
-            {folderLabel(task.cwd, task.cwd)}
-          </span>
-          {/* The flow stage the task stands on (the card is the task, not its chat). */}
-          {task.stage ? (
-            <span className={styles.stageBadge} title={t("boardWs.taskStage")}>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden>
-                <path
-                  d="M5 12h14M13 6l6 6-6 6"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              {task.stage.title}
+          {/* Chips wrap onto a second line: a stage and a lead beside a long
+              folder name would otherwise squeeze one to a letter and cut the
+              other off at the card's edge. */}
+          <span className={styles.cardTags}>
+            <span className={styles.chip} title={task.cwd}>
+              {folderLabel(task.cwd, task.cwd)}
             </span>
-          ) : null}
-          {/* One orchestrator leads several cards: the chip names the lead
-              chat and opens it; its caret is the card's own menu. */}
-          {task.leadSessionId && task.leadSessionId !== task.id ? (
-            <span className={styles.leadChip} title={t("boardWs.leadChipHint")}>
+            {/* The flow stage the task stands on (the card is the task, not its chat). */}
+            {task.stage ? (
+              <span className={styles.stageBadge} title={t("boardWs.taskStage")}>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="M5 12h14M13 6l6 6-6 6"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {task.stage.title}
+              </span>
+            ) : null}
+            {/* One orchestrator leads several cards: the chip opens its chat. */}
+            {task.leadSessionId && task.leadSessionId !== task.id ? (
               <button
                 type="button"
-                className={styles.leadChipBtn}
+                className={styles.leadChip}
+                title={t("boardWs.leadChipHint")}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (boardId) boardOriginByBoard[boardId] = task.id;
@@ -3606,28 +3609,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               >
                 {t("boardWs.leadChip")}
               </button>
-              <button
-                type="button"
-                className={styles.leadChipCaret}
-                aria-label={t("common.more")}
-                onClick={(e) => openTaskMenu(e, task)}
-              >
-                ▾
-              </button>
-            </span>
-          ) : null}
-          {/* A starred card says so with a small heart and nothing else —
-              the mark is read at a glance, not pressed: the card's menu is
-              where the star is set and dropped. */}
-          {task.favorite ? (
-            <span className={styles.favoriteMark} title={t("chat.boardFavorites")}>
-              <HeartIcon size={11} filled />
-            </span>
-          ) : null}
-          {/* The folder's tag rides on the card, so it is read in every
-              column — Todo already wears it on the lane head. */}
-          {!inTodo ? renderFolderTag(task.cwd) : null}
-          <span className={styles.cardSpacer} />
+            ) : null}
+            {/* A starred card says so with a small heart and nothing else —
+                the mark is read at a glance, not pressed: the card's menu is
+                where the star is set and dropped. */}
+            {task.favorite ? (
+              <span className={styles.favoriteMark} title={t("chat.boardFavorites")}>
+                <HeartIcon size={11} filled />
+              </span>
+            ) : null}
+            {/* The folder's tag rides on the card, so it is read in every
+                column — Todo already wears it on the lane head. */}
+            {!inTodo ? renderFolderTag(task.cwd) : null}
+          </span>
           <span className={styles.cardActions}>
             {/* A card that never ran can be started from wherever it stands: a
                 card dragged out of Todo into a lane of the reader's own (the

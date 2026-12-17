@@ -250,13 +250,24 @@ export function AppShell() {
     return sessions.find((s) => s.id === focusedId) ?? activeSession;
   }, [activeSession, activeSessionId, chatPaneIds, focusedPaneIndex, sessions]);
   /**
+   * The list row of the chat in the header. `headerSession` may be the detail
+   * (GET /api/sessions/:id), and the task frame — which task, which board, which
+   * stage — comes from the list, the only place that enriches task chats.
+   */
+  const headerListRow = useMemo(
+    () => (headerSession ? (sessions.find((s) => s.id === headerSession.id) ?? headerSession) : null),
+    [headerSession, sessions],
+  );
+  /**
    * The board a board-task chat belongs to — the header's one-click way back.
    * Null for regular chats (and for a board deleted in the meantime).
    */
   const headerBoard = useMemo(() => {
-    const id = headerSession?.boardId ?? null;
+    // A task chat (a stage chat, a child, an orchestrator) has no board id of
+    // its own: the task it works for names the board it stands on.
+    const id = headerListRow?.boardId ?? headerListRow?.tasks?.[0]?.boardId ?? null;
     return id ? (boards.find((b) => b.id === id) ?? null) : null;
-  }, [headerSession, boards]);
+  }, [headerListRow, boards]);
   const headerTitle = useMemo(() => {
     if (!headerSession) return "";
     const detail =
@@ -268,6 +279,24 @@ export function AppShell() {
       t("common.newChat"),
     );
   }, [activeSession, headerSession, sessionDetails, t]);
+  /**
+   * The task a task chat works for — the board frame of the header: the task's
+   * title (a click returns to the board) and its stage. A card's own chat is
+   * the task already (its title is the pill) and a regular chat has none.
+   */
+  const headerTaskFrame = useMemo(() => {
+    const tasks = headerListRow?.tasks ?? [];
+    if (!headerListRow || headerListRow.boardId || !tasks.length) return null;
+    if (tasks.length === 1) {
+      return { label: tasks[0]!.title, title: tasks[0]!.title, boardId: tasks[0]!.boardId };
+    }
+    return {
+      label: t("boardWs.leadsTasks", { count: tasks.length }),
+      title: tasks.map((task) => task.title).join(", "),
+      boardId: tasks[0]!.boardId,
+    };
+  }, [headerListRow, t]);
+
   const settingsTree = useMemo(() => getSettingsTree(t), [t]);
   /** Terms of a whole section, so its branch is findable by what it is about. */
   const settingsSectionWords = useMemo(() => settingsSectionTerms(t), [t]);
@@ -2084,7 +2113,21 @@ export function AppShell() {
           ) : !isSettings && headerSession ? (
             <>
               <HoverTip as="div" wrap className={styles.headerChatCtx} text={headerTitle}>
-                {headerFolderLabel(headerSession.cwd) ? (
+                {headerTaskFrame ? (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.headerChatTask}
+                      title={headerTaskFrame.title}
+                      onClick={() => navigate(`/board/${headerTaskFrame.boardId}`)}
+                    >
+                      {headerTaskFrame.label}
+                    </button>
+                    <span className={styles.headerChatSep} aria-hidden>
+                      /
+                    </span>
+                  </>
+                ) : headerFolderLabel(headerSession.cwd) ? (
                   <>
                     <span className={styles.headerChatFolder}>
                       {headerFolderLabel(headerSession.cwd)}
@@ -2095,6 +2138,11 @@ export function AppShell() {
                   </>
                 ) : null}
                 <span className={styles.headerChatTitle}>{headerTitle}</span>
+                {headerTaskFrame && headerListRow?.stage ? (
+                  <span className={styles.headerChatStage} title={t("boardWs.taskStage")}>
+                    {headerListRow.stage.title}
+                  </span>
+                ) : null}
                 {headerChatAgent ? (
                   <span
                     className={`${styles.headerChatAgent}${
