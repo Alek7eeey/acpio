@@ -667,15 +667,15 @@ describe("Chat tree menu commands", () => {
     );
 
     // "share" names two commands on this page — the message action and the
-    // tree's — so the chip is read out of the "⋯" row itself.
+    // tree's — so the box is read out of the "⋯" row itself.
     const row = screen
       .getAllByText("“⋯” menu commands")[0]!
       .closest("[class*=row]") as HTMLElement;
-    const chip = within(row).getByRole("button", { name: "Share" });
-    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    const share = within(row).getByRole("checkbox", { name: "Share" }) as HTMLInputElement;
+    expect(share.checked).toBe(true);
 
-    await user.click(chip);
-    expect(chip.getAttribute("aria-pressed")).toBe("false");
+    await user.click(share);
+    expect(share.checked).toBe(false);
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
