@@ -10,7 +10,6 @@ import { sessionTreeDisplayTitle, sessionActivityAt, sessionRowMark, sortSession
 import { canonicalCwd } from "@acpio/shared";
 import { folderLabel } from "../lib/pathSegments";
 import { FALLBACK_CHAT_PANES } from "../lib/chatPanes";
-import { isChatSearchEnabled } from "../lib/chatTreeSearch";
 import { useAppStore } from "../lib/store";
 import {
   listLikedMessages,
@@ -2092,7 +2091,7 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
             </span>
           </button>
 
-          {isChatSearchEnabled(settings.chatTreeElements) && onOpenSearch ? (
+          {settings.chatSearchPlacement !== "header" && onOpenSearch ? (
             <button
               type="button"
               className={toolbarMinimal ? styles.chatToolbarAction : styles.chatSearchOpen}

@@ -868,6 +868,10 @@ export const en = {
     fileOpenEditor: "The built-in editor",
     chatTreeElements: "Tree buttons",
     chatTreeElementsHint: "New chat and folder actions are always visible.",
+    chatSearchPlacement: "Search button",
+    chatSearchPlacementHint: "Where the chat and message search opener is shown.",
+    chatSearchPlacementTree: "In the tree",
+    chatSearchPlacementHeader: "In the header",
     mcpTitle: "MCP servers",
     pluginsTitle: "Plugins",
     pluginsHint:

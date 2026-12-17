@@ -276,7 +276,7 @@ async function main() {
       theme,
       showBootSplash: false,
       chatSplit: action === "split",
-      chatTreeElements: ["search", "searchMsgs", "pin", "archive", "more"],
+      chatTreeElements: ["pin", "archive", "more"],
       chatToolbarStyle: "classic",
     }),
   });

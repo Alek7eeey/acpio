@@ -28,6 +28,7 @@ import {
   type ChatChangesMetrics,
   type ChatChipOptions,
   type ChatMetaChipId,
+  type ChatSearchPlacement,
   type ChatTreeMenuId,
   type ChatToolbarStyle,
 } from "./index.js";
@@ -163,6 +164,10 @@ export function normalizeChatTreeMenu(raw: unknown, schemaVersion: number): Chat
 
 export function normalizeChatToolbarStyle(value: unknown): ChatToolbarStyle {
   return value === "minimal" ? "minimal" : DEFAULT_SETTINGS.chatToolbarStyle;
+}
+
+export function normalizeChatSearchPlacement(value: unknown): ChatSearchPlacement {
+  return value === "header" ? "header" : DEFAULT_SETTINGS.chatSearchPlacement;
 }
 
 export function normalizeBoardAddCardStyle(value: unknown): AppSettings["boardAddCardStyle"] {
@@ -559,6 +564,7 @@ export function mergeClientAppSettings(raw: unknown): AppSettings {
   merged.builtinReplyLanguage = normalizeBuiltinReplyLanguage(merged.builtinReplyLanguage);
   merged.chatMetaChips = normalizeChatMetaChips(partial.chatMetaChips, schemaVersion);
   merged.chatToolbarStyle = normalizeChatToolbarStyle(partial.chatToolbarStyle);
+  merged.chatSearchPlacement = normalizeChatSearchPlacement(partial.chatSearchPlacement);
   merged.boardAddCardStyle = normalizeBoardAddCardStyle(partial.boardAddCardStyle);
   merged.boardTaskAgentPicker = normalizeBoardTaskAgentPicker(partial.boardTaskAgentPicker);
   merged.boardTaskModelPicker = normalizeBoardTaskModelPicker(partial.boardTaskModelPicker);

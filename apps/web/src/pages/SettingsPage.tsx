@@ -237,7 +237,7 @@ const CHAT_CHIP_ORDER: ChatMetaChipId[] = [
   "console",
   "bgJobs",
 ];
-import { isChatSearchEnabled, toggleChatTreeElement } from "../lib/chatTreeSearch";
+import { toggleChatTreeElement } from "../lib/chatTreeSearch";
 const CHAT_TREE_MENU_ORDER: ChatTreeMenuId[] = ["rename", "move", "export", "share", "delete"];
 const CHAT_COMPOSER_ORDER: ChatComposerButtonId[] = ["attach", "mic", "model", "mode"];
 const CHAT_HEADER_ICON_ORDER: ChatHeaderIconId[] = ["lang", "install", "theme"];
@@ -705,16 +705,12 @@ function ChatInteractiveConfigRows({
         <div className={styles.actionChips}>
           {(
             [
-              ["search", t("settings.chatTreeElSearch")],
               ["pin", t("settings.chatTreeElPin")],
               ["archive", t("settings.chatTreeElArchive")],
               ["more", t("settings.chatTreeElMore")],
             ] as Array<[ChatTreeElementId, string]>
           ).map(([id, label]) => {
-            const on =
-              id === "search"
-                ? isChatSearchEnabled(form.chatTreeElements)
-                : (form.chatTreeElements ?? []).includes(id);
+            const on = (form.chatTreeElements ?? []).includes(id);
             return (
               <button
                 key={id}
@@ -727,6 +723,36 @@ function ChatInteractiveConfigRows({
                     toggleChatTreeElement(form.chatTreeElements ?? [], id),
                   )
                 }
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        label={t("settings.chatSearchPlacement")}
+        hint={t("settings.chatSearchPlacementHint")}
+      >
+        <div className={styles.actionChips}>
+          {(
+            [
+              ["tree", t("settings.chatSearchPlacementTree")],
+              ["header", t("settings.chatSearchPlacementHeader")],
+            ] as const
+          ).map(([id, label]) => {
+            const on = (form.chatSearchPlacement ?? "tree") === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
+                aria-pressed={on}
+                onClick={() => {
+                  patch("chatSearchPlacement", id);
+                  void saveSettings({ chatSearchPlacement: id });
+                }}
               >
                 {label}
               </button>
@@ -3818,6 +3844,7 @@ export function SettingsPage() {
               headerIcons={form.chatHeaderIcons ?? []}
               chatSplit={form.chatSplit !== false}
               chatToolbarStyle={form.chatToolbarStyle ?? "classic"}
+              chatSearchPlacement={form.chatSearchPlacement ?? "tree"}
               chatGitBranchPosition={form.chatGitBranchPosition ?? "below"}
               onToggleAction={(id) => {
                 const cur = form.chatActions ?? [];
@@ -3871,6 +3898,10 @@ export function SettingsPage() {
               onGitBranchPositionChange={(pos) => {
                 patch("chatGitBranchPosition", pos);
                 void saveSettings({ chatGitBranchPosition: pos });
+              }}
+              onSearchPlacementChange={(pos) => {
+                patch("chatSearchPlacement", pos);
+                void saveSettings({ chatSearchPlacement: pos });
               }}
             />
               </div>

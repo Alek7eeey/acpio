@@ -170,6 +170,7 @@ export {
   normalizeChatTitleMaxLen,
   normalizeChatTreeRecentLimit,
   normalizeChatTreeMenu,
+  normalizeChatSearchPlacement,
   readSettingsSchema,
 } from "./appSettingsMerge.js";
 export {
@@ -1152,6 +1153,9 @@ export type ChatMetaChipId =
  *  are always visible and cannot be hidden. */
 export type ChatToolbarStyle = "classic" | "minimal";
 
+/** Where the chat & message search opener lives: the chat tree (default) or the app header. */
+export type ChatSearchPlacement = "tree" | "header";
+
 /** How an empty board group invites a new task: a card-shaped placeholder,
  *  a quiet slim row, or nothing (the group's "+" still adds). */
 export type BoardAddCardStyle = "card" | "compact" | "hidden";
@@ -1194,7 +1198,7 @@ export const DEFAULT_CHAT_CHIP_OPTIONS: ChatChipOptions = {
   context: { format: "usage" },
 };
 
-export type ChatTreeElementId = "search" | "searchMsgs" | "pin" | "archive" | "more";
+export type ChatTreeElementId = "pin" | "archive" | "more";
 
 /** Commands shown inside the session "⋯" context menu in the tree.
  *  Pin/archive live on the row buttons and are configured separately. */
@@ -2540,7 +2544,7 @@ export interface AppSettings {
    * the machine running the server.
    */
   attachDefaultSource: AttachSource;
-  /** Tree sidebar controls shown (search, per-row actions). */
+  /** Tree sidebar controls shown (per-row actions). */
   chatTreeElements: ChatTreeElementId[];
   /** Commands in the session "⋯" context menu. */
   chatTreeMenu: ChatTreeMenuId[];
@@ -2589,6 +2593,8 @@ export interface AppSettings {
   chatTitleMaxLen: number;
   /** New chat + search controls in the tree sidebar. */
   chatToolbarStyle: ChatToolbarStyle;
+  /** Search opener in the tree toolbar or in the app header. */
+  chatSearchPlacement: ChatSearchPlacement;
   /** Look of the "Add task" placeholder in empty board groups. */
   boardAddCardStyle: BoardAddCardStyle;
   /**
@@ -2870,7 +2876,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   terminalShell: "cmd",
   chatComposerButtons: ["attach", "mic", "model", "mode"],
   attachDefaultSource: "device",
-  chatTreeElements: ["search", "searchMsgs", "pin", "archive", "more"],
+  chatTreeElements: ["pin", "archive", "more"],
   chatTreeMenu: ["rename", "move", "export", "share", "delete"],
   chatTreeShowArchive: true,
   chatTreeRecentLimit: 0,
@@ -2887,6 +2893,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   chatTitleModel: "auto",
   chatTitleMaxLen: 80,
   chatToolbarStyle: "classic",
+  chatSearchPlacement: "tree",
   boardAddCardStyle: "card",
   boardTaskAgentPicker: true,
   boardTaskModelPicker: true,

@@ -6,13 +6,13 @@ import {
   type ChatComposerButtonId,
   type ChatHeaderIconId,
   type ChatMetaChipId,
+  type ChatSearchPlacement,
   type ChatToolbarStyle,
   type ChatTreeElementId,
   type ChatTreeMenuId,
 } from "@acpio/shared";
 import { useLocale, useT } from "../lib/i18n";
 import { formatDuration } from "../lib/partTiming";
-import { isChatSearchEnabled } from "../lib/chatTreeSearch";
 import styles from "./ChatSettingsPreview.module.css";
 
 const CHIP_ORDER: ChatMetaChipId[] = [
@@ -39,7 +39,7 @@ const CHIP_LABEL_KEY: Record<ChatMetaChipId, string> = {
   console: "settings.chatMetaChipConsole",
   bgJobs: "settings.chatMetaChipBgJobs",
 };
-const TREE_ORDER: ChatTreeElementId[] = ["search", "pin", "archive", "more"];
+const TREE_ORDER: ChatTreeElementId[] = ["pin", "archive", "more"];
 const COMPOSER_ORDER: ChatComposerButtonId[] = ["attach", "model", "mode", "mic"];
 const TREE_MENU_ORDER: ChatTreeMenuId[] = ["rename", "move", "export", "share", "delete"];
 
@@ -55,8 +55,7 @@ const ACTION_LABEL_KEY: Record<ChatActionId, string> = {
 };
 
 /** i18n key for each optional tree control. */
-const TREE_LABEL_KEY: Record<Exclude<ChatTreeElementId, "searchMsgs">, string> = {
-  search: "settings.chatTreeElSearch",
+const TREE_LABEL_KEY: Record<ChatTreeElementId, string> = {
   pin: "settings.chatTreeElPin",
   archive: "settings.chatTreeElArchive",
   more: "settings.chatTreeElMore",
@@ -893,6 +892,7 @@ export function ChatSettingsPreview({
   chips,
   composerButtons,
   treeElements,
+  chatSearchPlacement,
   treeMenu,
   showArchive,
   showTime,
@@ -906,6 +906,7 @@ export function ChatSettingsPreview({
   onReorderChip,
   onToggleComposerButton,
   onToggleTreeElement,
+  onSearchPlacementChange,
   onToggleTreeMenu,
   onToggleShowArchive,
   onReorderAction,
@@ -918,6 +919,7 @@ export function ChatSettingsPreview({
   chips: ChatMetaChipId[];
   composerButtons: ChatComposerButtonId[];
   treeElements: ChatTreeElementId[];
+  chatSearchPlacement: ChatSearchPlacement;
   treeMenu: ChatTreeMenuId[];
   showArchive: boolean;
   showTime: boolean;
@@ -931,6 +933,7 @@ export function ChatSettingsPreview({
   onReorderChip: (nextOrder: ChatMetaChipId[]) => void;
   onToggleComposerButton: (id: ChatComposerButtonId) => void;
   onToggleTreeElement: (id: ChatTreeElementId) => void;
+  onSearchPlacementChange: (placement: ChatSearchPlacement) => void;
   onToggleTreeMenu: (id: ChatTreeMenuId) => void;
   onToggleShowArchive: () => void;
   onReorderAction: (nextOrder: ChatActionId[]) => void;
@@ -1013,10 +1016,7 @@ export function ChatSettingsPreview({
     return () => document.removeEventListener("mousedown", onDown);
   }, [treeMenuPos]);
   const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const treeOn = (id: ChatTreeElementId) =>
-    id === "search" || id === "searchMsgs"
-      ? isChatSearchEnabled(treeElements)
-      : treeElements.includes(id);
+  const treeOn = (id: ChatTreeElementId) => treeElements.includes(id);
   const btnOn = (id: ChatComposerButtonId) => composerButtons.includes(id);
   const iconOn = (id: ChatHeaderIconId) => headerIcons.includes(id);
   const menuOn = (id: ChatTreeMenuId) => treeMenu.includes(id);
@@ -1050,6 +1050,18 @@ export function ChatSettingsPreview({
               </span>
             </span>
             <span className={styles.toolCluster}>
+              <El
+                className={styles.headerToolEl}
+                on={chatSearchPlacement === "header"}
+                onToggle={() =>
+                  onSearchPlacementChange(chatSearchPlacement === "header" ? "tree" : "header")
+                }
+                label={t("settings.chatTreeElSearch")}
+              >
+                <span className={styles.toolClusterBtn} aria-hidden>
+                  {searchIcon(15)}
+                </span>
+              </El>
               <El
                 className={styles.headerToolEl}
                 on={iconOn("lang")}
@@ -1163,10 +1175,12 @@ export function ChatSettingsPreview({
               </span>
 
               <El
-                on={treeOn("search")}
+                on={chatSearchPlacement === "tree"}
                 variant="dim"
                 className={styles.treeToolbarSearchEl}
-                onToggle={() => onToggleTreeElement("search")}
+                onToggle={() =>
+                  onSearchPlacementChange(chatSearchPlacement === "tree" ? "header" : "tree")
+                }
                 label={t("settings.chatTreeElSearch")}
               >
                 <span

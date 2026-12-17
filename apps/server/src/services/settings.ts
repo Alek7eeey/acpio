@@ -36,6 +36,7 @@ import {
   normalizeChatTitleMaxLen,
   normalizeChatTreeRecentLimit,
   normalizeChatTreeMenu,
+  normalizeChatSearchPlacement,
   normalizeAdapterEnv,
   normalizeCustomAgents,
   canonicalCwd,
@@ -329,13 +330,7 @@ function mergeSettings(raw: unknown): AppSettings {
   if (!Array.isArray(merged.chatTreeElements)) {
     merged.chatTreeElements = [...DEFAULT_SETTINGS.chatTreeElements];
   } else {
-    merged.chatTreeElements = filterValid(merged.chatTreeElements, [
-      "search",
-      "searchMsgs",
-      "pin",
-      "archive",
-      "more",
-    ]);
+    merged.chatTreeElements = filterValid(merged.chatTreeElements, ["pin", "archive", "more"]);
   }
   if (!Array.isArray(merged.chatTreeMenu)) {
     merged.chatTreeMenu = [...DEFAULT_SETTINGS.chatTreeMenu];
@@ -387,6 +382,7 @@ function mergeSettings(raw: unknown): AppSettings {
   merged.chatTitleMaxLen = normalizeChatTitleMaxLen(merged.chatTitleMaxLen);
   merged.chatToolbarStyle =
     merged.chatToolbarStyle === "minimal" ? "minimal" : DEFAULT_SETTINGS.chatToolbarStyle;
+  merged.chatSearchPlacement = normalizeChatSearchPlacement(merged.chatSearchPlacement);
   if (merged.attachDefaultSource !== "server") {
     merged.attachDefaultSource = "device";
   }

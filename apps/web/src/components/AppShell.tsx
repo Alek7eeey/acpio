@@ -27,7 +27,6 @@ import {
   type SettingsLeaf,
 } from "../lib/settingsNav";
 import { highlightText, matchAny, settingsSearchIndex } from "../lib/settingsSearch";
-import { isChatSearchEnabled } from "../lib/chatTreeSearch";
 import { ChatSidebar } from "./ChatSidebar";
 import { collectRecentCwds, CreateSessionFolderPicker } from "./CreateSessionFolderPicker";
 import { harnessLabel, isAgentUsable } from "../lib/harness";
@@ -547,10 +546,9 @@ export function AppShell() {
     setSearchTab(tab);
     setSearchOpen(true);
   }, []);
-  const searchEnabled = isChatSearchEnabled(settings.chatTreeElements);
 
   useEffect(() => {
-    if (!searchEnabled || searchOpen) return;
+    if (searchOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = document.activeElement;
@@ -567,7 +565,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchEnabled, searchOpen, openSearch]);
+  }, [searchOpen, openSearch]);
   const railRecentsRef = useRef<HTMLDivElement>(null);
   const railBoardsRef = useRef<HTMLDivElement>(null);
   const railSettingsRef = useRef<HTMLDivElement>(null);
@@ -1657,7 +1655,7 @@ export function AppShell() {
                   />
                 </svg>
               </button>
-              {searchEnabled ? (
+              {settings.chatSearchPlacement !== "header" ? (
                 <button
                   type="button"
                   className={styles.railBtn}
@@ -2261,6 +2259,25 @@ export function AppShell() {
               ) : null}
             </div>
             <div className={styles.toolCluster} role="group" aria-label={t("common.toolbar")}>
+              {settings.chatSearchPlacement === "header" && (
+                <button
+                  type="button"
+                  className={styles.toolClusterBtn}
+                  aria-label={t("chat.searchDialogTitle")}
+                  title={t("chat.searchDialogTitle")}
+                  onClick={() => openSearch("chats")}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+                    <path
+                      d="M16 16l4.5 4.5"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              )}
               {(settings.chatHeaderIcons ?? []).includes("lang") && (
                 <LocaleToggle triggerClassName={styles.toolClusterLocale} compact />
               )}
@@ -2417,8 +2434,6 @@ export function AppShell() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         initialTab={searchTab}
-        chatsEnabled={isChatSearchEnabled(settings.chatTreeElements)}
-        messagesEnabled={isChatSearchEnabled(settings.chatTreeElements)}
       />
     </div>
   );

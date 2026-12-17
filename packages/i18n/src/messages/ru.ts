@@ -885,6 +885,10 @@ export const ru = {
     fileOpenEditor: "Встроенный редактор",
     chatTreeElements: "Кнопки дерева",
     chatTreeElementsHint: "Создание чата и папки всегда видны.",
+    chatSearchPlacement: "Кнопка поиска",
+    chatSearchPlacementHint: "Где показывать поиск по чатам и сообщениям.",
+    chatSearchPlacementTree: "В дереве",
+    chatSearchPlacementHeader: "В шапке",
     mcpTitle: "MCP-серверы",
     pluginsTitle: "Плагины",
     pluginsHint:

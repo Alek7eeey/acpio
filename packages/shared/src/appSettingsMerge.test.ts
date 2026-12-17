@@ -235,6 +235,13 @@ describe("mergeClientAppSettings", () => {
     expect(mergeClientAppSettings({}).chatToolbarStyle).toBe("classic");
     expect(mergeClientAppSettings({ chatToolbarStyle: "minimal" }).chatToolbarStyle).toBe("minimal");
     expect(mergeClientAppSettings({ chatToolbarStyle: "weird" }).chatToolbarStyle).toBe("classic");
+    expect(mergeClientAppSettings({}).chatSearchPlacement).toBe("tree");
+    expect(mergeClientAppSettings({ chatSearchPlacement: "header" }).chatSearchPlacement).toBe(
+      "header",
+    );
+    expect(mergeClientAppSettings({ chatSearchPlacement: "weird" }).chatSearchPlacement).toBe(
+      "tree",
+    );
   });
 
   it("keeps the editor's back/forward arrows in the tab strip unless moved", () => {

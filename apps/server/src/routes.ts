@@ -456,6 +456,7 @@ const settingsSchema = z.object({
     .max(CHAT_TITLE_MAX_LEN_MAX)
     .optional(),
   chatToolbarStyle: z.enum(["classic", "minimal"]).optional(),
+  chatSearchPlacement: z.enum(["tree", "header"]).optional(),
   remoteAccessKey: z.string().max(80).optional(),
   composerDrafts: z
     .record(
