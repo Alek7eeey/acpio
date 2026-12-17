@@ -1,0 +1,533 @@
+.scroll {
+  max-height: min(60vh, 540px);
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.planBody {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.planHead {
+  display: grid;
+  gap: 3px;
+  padding: 2px 0 0;
+}
+
+.planEyebrow {
+  font-size: 0.66rem;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--accent) 70%, var(--text-secondary));
+}
+
+.planTitle {
+  margin: 0;
+  font-size: 1.22rem;
+  font-weight: 780;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* The plan reads as one document: the sections flow into each other instead of
+   sitting in cards. Hovering a line shows it is the line a click comments on. */
+.surface {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.surface[data-commenting="true"] p,
+.surface[data-commenting="true"] li,
+.surface[data-commenting="true"] h1,
+.surface[data-commenting="true"] h2,
+.surface[data-commenting="true"] h3,
+.surface[data-commenting="true"] blockquote {
+  border-radius: 6px;
+  transition: background 0.12s ease;
+}
+
+.surface[data-commenting="true"] p:hover,
+.surface[data-commenting="true"] li:hover,
+.surface[data-commenting="true"] h1:hover,
+.surface[data-commenting="true"] h2:hover,
+.surface[data-commenting="true"] h3:hover,
+.surface[data-commenting="true"] blockquote:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.section {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sectionLabel {
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.problemLabel {
+  color: color-mix(in srgb, var(--danger, #c44) 65%, var(--text-secondary));
+}
+
+.solutionLabel {
+  color: color-mix(in srgb, var(--accent) 72%, var(--text-secondary));
+}
+
+.stepsHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stepsCount {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepsBar {
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+
+.stepsBar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 72%, #fff 28%),
+    var(--accent)
+  );
+  transition: width 0.25s ease;
+}
+
+.todoList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.todoItem {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 5px 2px;
+  border-radius: 8px;
+  transition: background 0.12s ease;
+}
+
+.surface[data-commenting="true"] .todoItem {
+  cursor: pointer;
+}
+
+.todoMark {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  font-size: 0.7rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, var(--border));
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.todoMark svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.todoItem[data-status="completed"] .todoMark,
+.todoItem[data-status="complete"] .todoMark {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.todoItem[data-status="in_progress"] .todoMark,
+.todoItem[data-status="in-progress"] .todoMark {
+  color: color-mix(in srgb, var(--accent) 78%, var(--text));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.todoText {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.todoLabel {
+  min-width: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* The comment text itself, hanging in the text right where the reader left it. */
+.inlineNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 5px 0 6px;
+  padding: 5px 6px 5px 7px;
+  border-radius: 9px;
+  border-left: 3px solid #f59e0b;
+  background: color-mix(in srgb, #f59e0b 9%, var(--surface));
+  font-weight: 400;
+  text-align: left;
+  max-width: 100%;
+}
+
+.inlineNoteNum {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.inlineNoteInput {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, #f59e0b 26%, var(--border));
+  background: color-mix(in srgb, var(--surface) 88%, #fff7e6 12%);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+:global([data-theme="dark"]) .inlineNoteInput {
+  background: color-mix(in srgb, #f59e0b 6%, var(--surface));
+}
+
+.inlineNoteInput:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 24%, transparent);
+}
+
+.inlineNoteRemove {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.inlineNoteRemove:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: color-mix(in srgb, var(--text) 12%, var(--border));
+}
+
+.todoItem[data-status="completed"] .todoLabel,
+.todoItem[data-status="complete"] .todoLabel {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-secondary) 55%, transparent);
+}
+
+/* A comment tied to its line or selected fragment: the quote is highlighted and
+   carries the same number the comment has in the panel's list. */
+.surface mark[data-plan-note] {
+  background: color-mix(in srgb, #f59e0b 26%, transparent);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+}
+
+.surface sup[data-plan-note-badge],
+.noteBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  margin-left: 3px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 750;
+  line-height: 1;
+  vertical-align: super;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.todoItem.todoMarked {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+}
+
+/* Typography of the plan as one flowing document: readable paragraphs, accent
+   list markers, tinted inline code, compact tables and callout quotes. */
+.planBody p {
+  margin: 0 0 0.6em;
+  line-height: 1.6;
+}
+
+.planBody p:last-child {
+  margin-bottom: 0;
+}
+
+.planBody ul,
+.planBody ol {
+  margin: 0 0 0.65em;
+  padding-left: 1.25em;
+  display: grid;
+  gap: 5px;
+  line-height: 1.5;
+}
+
+.planBody ul:last-child,
+.planBody ol:last-child {
+  margin-bottom: 0;
+}
+
+.planBody ul > li::marker {
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+}
+
+.planBody ol > li::marker {
+  color: color-mix(in srgb, var(--accent) 68%, var(--text));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.planBody li > p {
+  margin: 0 0 0.35em;
+}
+
+.planBody li > p:last-child {
+  margin-bottom: 0;
+}
+
+.planBody strong {
+  font-weight: 720;
+  color: var(--text);
+}
+
+.planDoc h2 {
+  margin: 0 0 8px;
+  padding-bottom: 4px;
+  font-size: 1rem;
+  font-weight: 760;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: color-mix(in srgb, var(--accent) 58%, var(--text));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border-soft));
+}
+
+.planDoc h2:not(:first-child) {
+  margin-top: 1.1em;
+}
+
+.planDoc h3 {
+  margin: 0 0 5px;
+  font-size: 0.88rem;
+  font-weight: 740;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--accent) 52%, var(--text));
+}
+
+.planBody :not(pre) > code {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.84em;
+  padding: 0.12em 0.36em;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-secondary));
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border-soft));
+  color: color-mix(in srgb, var(--accent) 42%, var(--text));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.planBody .tableWrap {
+  margin: 0.6em 0 0.8em;
+}
+
+.planBody table {
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.planBody th {
+  padding: 6px 8px;
+  white-space: normal;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--accent) 55%, var(--text-secondary));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.planBody td {
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+.planBody th:first-child,
+.planBody td:first-child {
+  min-width: 0;
+}
+
+.planBody blockquote {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  border-radius: 0 10px 10px 0;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  color: var(--text);
+}
+
+.planBody hr {
+  margin: 12px 0;
+  border: none;
+  border-top: 1px solid var(--border-soft);
+}
+
+.planBody a {
+  color: var(--accent);
+}
+
+/* The little composer a click on a line (or a selection) opens right there. */
+.composer {
+  position: fixed;
+  z-index: 260;
+  width: 300px;
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, #f59e0b 34%, var(--border));
+  background: var(--surface);
+  box-shadow:
+    0 12px 32px rgb(15 23 42 / 18%),
+    0 2px 8px rgb(15 23 42 / 8%);
+}
+
+.composerQuote {
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 7px;
+  border-left: 3px solid #f59e0b;
+}
+
+.composerInput {
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #f59e0b 40%, var(--border));
+  background: color-mix(in srgb, #fff7e6 12%, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+:global([data-theme="dark"]) .composerInput {
+  background: color-mix(in srgb, #f59e0b 8%, var(--surface));
+}
+
+.composerInput:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 26%, transparent);
+}
+
+.composerActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.composerActions button {
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.composerCancel {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+
+.composerCancel:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.composerSave {
+  background: var(--accent);
+  color: #fff;
+}
+
+.composerSave:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -11,7 +11,11 @@ type Reply = { tool?: { name: string; args: unknown }; text?: string };
 
 /** What the reader answers one plan card with: a yes, a no and their words, or
  *  a dismissal — the card closed with the X, nothing said either way. */
-type ApprovalAnswer = { outcome: "accepted" | "rejected" | "cancelled"; reason?: string };
+type ApprovalAnswer = {
+  outcome: "accepted" | "rejected" | "cancelled";
+  reason?: string;
+  comments?: Array<{ anchor?: string; text: string }>;
+};
 
 type Chunk = (payload: unknown) => string;
 
@@ -137,6 +141,7 @@ async function boot(
             outcome: {
               outcome: answer.outcome,
               ...(answer.reason ? { reason: answer.reason } : {}),
+              ...(answer.comments ? { comments: answer.comments } : {}),
             },
           },
         }),
@@ -400,21 +405,80 @@ it("sends the model back to raise the card it announced but never asked for", as
         name: "plan",
         args: {
           ...DOCUMENT,
-          entries: [{ content: "Fix it", status: "completed" }],
+          entries: [{ content: "Fix it" }],
         },
       },
     },
     { text: "План готов — карточка над вводом открывает его и просит одобрения." },
     { tool: { name: "apply_plan", args: {} } },
+    { tool: { name: "plan", args: { entries: [{ content: "Fix it", status: "completed" }] } } },
     { text: "Начинаю." },
   ]);
   try {
     await prompt("сделай");
-    // plan, the nudge, the call it forgot, and the answer after the approval.
-    expect(bodies).toHaveLength(4);
+    // plan, the nudge, the call it forgot, the step it closes, and the answer.
+    expect(bodies).toHaveLength(5);
     expect(lastMessageText(bodies[2] ?? {})).toContain("`apply_plan`");
     // The card is really raised: the approval flipped the stage the panel draws.
     expect(planUpdates(frames).some((update) => update.stage === "applying")).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
+it("hands the reader's line comments back with the approval", async () => {
+  const { bodies, prompt, close } = await boot(
+    [
+      { tool: { name: "plan", args: { ...DOCUMENT, entries: STEPS } } },
+      { tool: { name: "apply_plan", args: {} } },
+      { tool: { name: "plan", args: { entries: CLOSED } } },
+      { text: "Готово." },
+    ],
+    {},
+    [
+      {
+        outcome: "accepted",
+        comments: [
+          { anchor: "Шаги 2: «Fix it»", text: "Добавь тест на крайний случай" },
+          { text: "Не трогай соседний модуль" },
+        ],
+      },
+    ],
+  );
+  try {
+    await prompt("сделай");
+    const approved = lastMessageText(bodies[2] ?? {});
+    expect(approved).toContain("Добавь тест на крайний случай");
+    expect(approved).toContain("Шаги 2: «Fix it»");
+    expect(approved).toContain("Не трогай соседний модуль");
+  } finally {
+    await close();
+  }
+});
+
+it("does not raise the approval card again for a draft already worked through", async () => {
+  // How a real chat got a second card after the work was done: the reader said
+  // «план одобряю, но закончи ход; план не меняй» through the refusal's words,
+  // so the stage stayed `draft`; then came «делай», the agent did the whole
+  // plan and closed every step — and the old nudge asked to approve it anyway.
+  const { frames, bodies, prompt, close } = await boot(
+    [
+      { tool: { name: "plan", args: { ...DOCUMENT, entries: STEPS } } },
+      { tool: { name: "apply_plan", args: {} } },
+      { text: "План не менял." },
+      { tool: { name: "plan", args: { entries: CLOSED } } },
+      { text: "Готово." },
+    ],
+    {},
+    [{ outcome: "rejected", reason: "план одобряю, но закончи ход; план не меняй" }],
+  );
+  try {
+    await prompt("составь план");
+    await prompt("делай");
+    expect(bodies).toHaveLength(5);
+    expect(nudges(bodies)).toHaveLength(0);
+    expect(frames.filter((f) => f.method === "builtin/plan_approval")).toHaveLength(1);
+    expect(planUpdates(frames).some((update) => update.stage === "applying")).toBe(false);
   } finally {
     await close();
   }

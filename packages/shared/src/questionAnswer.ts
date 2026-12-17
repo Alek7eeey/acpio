@@ -25,6 +25,15 @@ export function summarizeQuestionAnswer(payload: QuestionAnswerPayload): string 
     const reason = typeof outcome.reason === "string" ? outcome.reason.trim() : "";
     return reason || "✗";
   }
+  // Approving the plan can carry the reader's comments: they are what they
+  // answered with, so the transcript shows them, not a bare title.
+  if (kind === "accepted") {
+    const comments = Array.isArray(outcome.comments)
+      ? (outcome.comments as Array<Record<string, unknown>>)
+      : [];
+    const notes = comments.map((row) => String(row?.text ?? "").trim()).filter(Boolean);
+    if (notes.length) return notes.join(" · ");
+  }
   const answers = Array.isArray(outcome.answers)
     ? (outcome.answers as Array<Record<string, unknown>>)
     : [];

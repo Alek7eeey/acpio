@@ -57,7 +57,8 @@
 .panelExpanded .meta,
 .panelExpanded .footer,
 .panelExpanded .footerSingle,
-.panelExpanded .footerPace {
+.panelExpanded .footerPace,
+.panelExpanded .generalComment {
   padding-left: clamp(16px, 5vw, 72px);
   padding-right: clamp(16px, 5vw, 72px);
 }
@@ -339,6 +340,69 @@
   border-top: 1px solid var(--border-soft);
   background: color-mix(in srgb, var(--surface) 60%, var(--bg-secondary));
   flex-shrink: 0;
+}
+
+/* The plan's general comment: typed here, kept as a draft, sent only with the
+   approval as one batch with the line comments. */
+.generalComment {
+  display: grid;
+  gap: 5px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border-soft);
+  background: color-mix(in srgb, #f59e0b 5%, var(--surface));
+  flex-shrink: 0;
+}
+
+.generalCommentLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: color-mix(in srgb, #b45309 55%, var(--text-secondary));
+}
+
+.generalCommentInput {
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #f59e0b 34%, var(--border));
+  background: color-mix(in srgb, var(--surface) 88%, #fff7e6 12%);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+:global([data-theme="dark"]) .generalCommentInput {
+  background: color-mix(in srgb, #f59e0b 7%, var(--surface));
+}
+
+.generalCommentInput:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 26%, transparent);
+}
+
+.generalCommentHint {
+  font-size: 0.68rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.commentBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent) inset;
 }
 
 .paceLabel {

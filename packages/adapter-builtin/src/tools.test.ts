@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { BUILTIN_BASH_TIMEOUT_SEC_MAX, TERMINAL_WAIT_MAX_MS } from "@acpio/shared";
 import { readPlan, writePlan, type PlanState } from "./planFile.js";
-import { createBuiltinTools, shellCommand, windowRead, type PlanBridge } from "./tools.js";
+import {
+  createBuiltinTools,
+  shellCommand,
+  windowRead,
+  type PlanBridge,
+  type PlanComment,
+} from "./tools.js";
 
 /** Tool execution options the SDK passes; only abortSignal is used here. */
 const CTX = { abortSignal: new AbortController().signal, toolCallId: "C1" };
@@ -736,12 +742,16 @@ describe("the plan tools", () => {
   });
 
   /** A tool set over a real plan file in a temp folder, with the panel's side stubbed. */
-  const setupPlan = (accepted = true, feedback?: string) => {
+  const setupPlan = (accepted = true, feedback?: string, comments?: PlanComment[]) => {
     const dir = mkdtempSync(join(tmpdir(), "acpio-plan-tools-"));
     dirs.push(dir);
     const file = join(dir, "plan.md");
     const published: PlanState[] = [];
-    const approve = vi.fn(async () => ({ accepted, ...(feedback ? { feedback } : {}) }));
+    const approve = vi.fn(async () => ({
+      accepted,
+      ...(feedback ? { feedback } : {}),
+      ...(comments ? { comments } : {}),
+    }));
     const bridge: PlanBridge = {
       file,
       path: ".acpio/plan.md",
@@ -897,6 +907,34 @@ describe("the plan tools", () => {
     });
     await exec(tools, "apply_plan", { pacing: "step" });
     expect(readPlan(file)?.pacing).toBe("step");
+  });
+
+  it("hands the reader's comments to the model with the approval", async () => {
+    const { tools, file } = setupPlan(true, undefined, [
+      { anchor: "Шаги 2: «Тесты»", text: "Покрой крайний случай" },
+      { text: "Не трогай соседний модуль" },
+    ]);
+    await exec(tools, "plan", {
+      problem: "The export drops the plan.",
+      entries: [{ content: "Read the code" }, { content: "Тесты" }],
+    });
+    const answer = await exec(tools, "apply_plan", {});
+    expect(answer).toContain("Покрой крайний случай");
+    expect(answer).toContain("Шаги 2: «Тесты»");
+    expect(answer).toContain("Не трогай соседний модуль");
+    expect(readPlan(file)?.stage).toBe("applying");
+  });
+
+  it("raises no approval card for a draft whose steps are all completed", async () => {
+    const { tools, file, approve } = setupPlan(true);
+    await exec(tools, "plan", {
+      problem: "The export drops the plan.",
+      entries: [{ content: "Read the code", status: "completed" }],
+    });
+    const answer = await exec(tools, "apply_plan", {});
+    expect(answer).toContain("nothing left to approve");
+    expect(approve).not.toHaveBeenCalled();
+    expect(readPlan(file)?.stage).toBe("draft");
   });
 
   it("refuses to apply a plan that has no steps", async () => {

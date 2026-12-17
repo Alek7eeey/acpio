@@ -106,6 +106,7 @@ import {
 import {
   createBuiltinTools,
   type PlanApproval,
+  type PlanComment,
   type PlanEntry,
   type PlanBridge,
 } from "./tools.js";
@@ -535,6 +536,22 @@ function planFinishNudge(locale: string, steps: PlanEntry[]): string {
         "Keep going and close them: do the work, then call `plan` with the steps you finished " +
         "marked `completed`. If a step cannot be done, say why in the answer and drop it from " +
         "the plan. Do not end the turn with the list half done.";
+}
+
+/** Comments the reader attached to the plan's answer — general and per line. */
+function readPlanComments(raw: unknown): PlanComment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PlanComment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as { anchor?: unknown; text?: unknown };
+    const text = String(row.text ?? "").trim().slice(0, 2000);
+    if (!text) continue;
+    const anchor = String(row.anchor ?? "").trim().slice(0, 300);
+    out.push({ ...(anchor ? { anchor } : {}), text });
+    if (out.length >= 30) break;
+  }
+  return out;
 }
 
 /**
@@ -1693,17 +1710,23 @@ export class BuiltinAgent implements InProcessAgentTransport {
     delete plan.sessionUpdate;
     this.planApprovals += 1;
     try {
-      const res = await this.rpc.request<{ outcome?: { outcome?: string; reason?: string } }>(
-        "builtin/plan_approval",
-        plan,
-      );
-      if (res?.outcome?.outcome === "accepted") return { accepted: true };
+      const res = await this.rpc.request<{
+        outcome?: { outcome?: string; reason?: string; comments?: unknown };
+      }>("builtin/plan_approval", plan);
+      const comments = readPlanComments(res?.outcome?.comments);
+      if (res?.outcome?.outcome === "accepted") {
+        return { accepted: true, ...(comments.length ? { comments } : {}) };
+      }
       // The card puts the reader's own words into `reason` when they type them:
       // that is the answer `apply_plan` hands back so the same turn can rework
       // the plan. `cancelled` is ACP's "the request was dismissed", and the X
       // sends exactly it: no words, no verdict — reporting that as a refusal put
       // words in the reader's mouth.
-      const feedback = typeof res?.outcome?.reason === "string" ? res.outcome.reason.trim() : "";
+      const typed = typeof res?.outcome?.reason === "string" ? res.outcome.reason.trim() : "";
+      const commentsText = comments
+        .map((comment) => (comment.anchor ? `${comment.anchor}: ${comment.text}` : comment.text))
+        .join("\n");
+      const feedback = [typed, commentsText].filter(Boolean).join("\n");
       if (!feedback && res?.outcome?.outcome !== "rejected") {
         return { accepted: false, dismissed: true };
       }
@@ -3362,6 +3385,10 @@ export class BuiltinAgent implements InProcessAgentTransport {
         // and `apply_plan` would refuse the call it is being sent back for.
         if (!plan || plan.stage !== "draft") break;
         if (!plan.entries.length || !(plan.problem ?? "").trim()) break;
+        // Work already recorded as done needs no approval: the reader said "делай"
+        // over an unapproved draft and the agent delivered — a card now asks
+        // them to approve a plan with nothing left to start.
+        if (plan.entries.every((entry) => entry.status === "completed")) break;
         if (folded !== outcome) {
           keepResponse(outcome);
           folded = outcome;

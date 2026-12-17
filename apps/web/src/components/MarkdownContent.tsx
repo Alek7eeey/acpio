@@ -306,10 +306,23 @@ function CodeBlock({
   );
 }
 
+/** A fragment of Markdown to highlight — and the badge to draw right after it. */
+export type MarkdownAnnotation = {
+  id: string;
+  /** Text to highlight, whitespace-normalized; the first occurrence wins. */
+  text: string;
+  /** Short badge drawn after the highlighted fragment (a comment number). */
+  label: string;
+};
+
 type MarkdownContentProps = {
   text: string;
   streaming?: boolean;
   className?: string;
+  /** Fragments of this text to highlight (comments anchored to it). */
+  annotations?: ReadonlyArray<MarkdownAnnotation>;
+  /** The hanging comment body for an annotation, rendered right after its block. */
+  renderAnnotation?: (id: string) => ReactNode;
   /** The chat whose folder a local image path is resolved against. */
   sessionId?: string | null;
   /**
@@ -651,6 +664,203 @@ function makeMarkdownComponents(
   };
 }
 
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+};
+
+const ANNOTATION_BLOCKS = new Set([
+  "p",
+  "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "td",
+  "th",
+  "blockquote",
+]);
+const ANNOTATION_CONTAINERS = new Set([
+  ...ANNOTATION_BLOCKS,
+  "ul",
+  "ol",
+  "table",
+  "thead",
+  "tbody",
+  "tr",
+  "pre",
+]);
+
+type BlockTextItem = {
+  node: HastNode;
+  parent: HastNode;
+  value: string;
+  segments: Array<{ from: number; to: number; ids: string[]; labels: string[] }>;
+};
+
+/**
+ * Wrap the given fragments of one block's text in `<mark data-plan-note>` plus
+ * a `<sup data-plan-note-badge>` after the last piece — across inline elements
+ * (a quote covering `code` or **bold** included), whitespace collapsed the way
+ * the reader sees it.
+ */
+function annotateBlock(
+  block: HastNode,
+  annotations: ReadonlyArray<MarkdownAnnotation>,
+  placed: Set<string>,
+) {
+  const items: BlockTextItem[] = [];
+  const collect = (node: HastNode) => {
+    for (const child of node.children ?? []) {
+      if (child.type === "text" && typeof child.value === "string") {
+        items.push({ node: child, parent: node, value: child.value, segments: [] });
+      } else if (child.type === "element" && child.tagName !== "pre") {
+        collect(child);
+      }
+    }
+  };
+  collect(block);
+  if (!items.length) return;
+
+  let text = "";
+  const chars: Array<{ item: BlockTextItem; offset: number }> = [];
+  for (const item of items) {
+    for (let i = 0; i < item.value.length; i += 1) {
+      const ch = item.value[i] ?? "";
+      if (/\s/.test(ch)) {
+        if (!text || text.endsWith(" ")) continue;
+        text += " ";
+        chars.push({ item, offset: i });
+      } else {
+        text += ch;
+        chars.push({ item, offset: i });
+      }
+    }
+  }
+  while (text.endsWith(" ")) {
+    text = text.slice(0, -1);
+    chars.pop();
+  }
+  if (!text) return;
+
+  const ranges: Array<{ start: number; end: number; ids: string[]; labels: string[] }> = [];
+  const bodies: string[] = [];
+  for (const annotation of annotations) {
+    if (placed.has(annotation.id)) continue;
+    const quote = annotation.text.replace(/\s+/g, " ").trim();
+    if (!quote) continue;
+    const start = text.indexOf(quote);
+    if (start < 0) continue;
+    const end = start + quote.length;
+    const same = ranges.find((range) => range.start === start && range.end === end);
+    if (same) {
+      same.ids.push(annotation.id);
+      same.labels.push(annotation.label);
+      placed.add(annotation.id);
+      bodies.push(annotation.id);
+      continue;
+    }
+    if (ranges.some((range) => start < range.end && end > range.start)) continue;
+    ranges.push({ start, end, ids: [annotation.id], labels: [annotation.label] });
+    placed.add(annotation.id);
+    bodies.push(annotation.id);
+  }
+  if (!ranges.length) return;
+
+  ranges.sort((a, b) => a.start - b.start);
+  for (const range of ranges) {
+    let cursor = range.start;
+    while (cursor < range.end) {
+      const item = chars[cursor]!.item;
+      const from = chars[cursor]!.offset;
+      let to = from;
+      while (cursor < range.end && chars[cursor]!.item === item) {
+        to = chars[cursor]!.offset;
+        cursor += 1;
+      }
+      const last = cursor >= range.end;
+      item.segments.push({
+        from,
+        to: to + 1,
+        ids: range.ids,
+        labels: last ? range.labels : [],
+      });
+    }
+  }
+
+  for (const item of items) {
+    if (!item.segments.length) continue;
+    item.segments.sort((a, b) => a.from - b.from);
+    const parent = item.parent;
+    const at = parent.children?.indexOf(item.node) ?? -1;
+    if (at < 0) continue;
+    const out: HastNode[] = [];
+    let cursor = 0;
+    for (const segment of item.segments) {
+      if (segment.from > cursor) {
+        out.push({ type: "text", value: item.value.slice(cursor, segment.from) });
+      }
+      out.push({
+        type: "element",
+        tagName: "mark",
+        properties: { "data-plan-note": segment.ids.join(" ") },
+        children: [{ type: "text", value: item.value.slice(segment.from, segment.to) }],
+      });
+      cursor = segment.to;
+      for (const label of segment.labels) {
+        out.push({
+          type: "element",
+          tagName: "sup",
+          properties: { "data-plan-note-badge": label },
+          children: [{ type: "text", value: label }],
+        });
+      }
+    }
+    if (cursor < item.value.length) {
+      out.push({ type: "text", value: item.value.slice(cursor) });
+    }
+    parent.children?.splice(at, 1, ...out);
+  }
+  // The comment itself hangs in the text right after the block it was left on.
+  if (bodies.length) {
+    block.children = block.children ?? [];
+    for (const id of bodies) {
+      block.children.push({
+        type: "element",
+        tagName: "span",
+        properties: { "data-plan-note-body": id },
+        children: [],
+      });
+    }
+  }
+}
+
+function annotateMarkdown(tree: HastNode, annotations: ReadonlyArray<MarkdownAnnotation>) {
+  if (!annotations.length) return;
+  const placed = new Set<string>();
+  const visit = (node: HastNode) => {
+    if (node.type === "element" && node.tagName === "pre") return;
+    if (
+      node.type === "element" &&
+      node.tagName &&
+      ANNOTATION_BLOCKS.has(node.tagName) &&
+      !(node.children ?? []).some(
+        (child) =>
+          child.type === "element" && child.tagName && ANNOTATION_CONTAINERS.has(child.tagName),
+      )
+    ) {
+      annotateBlock(node, annotations, placed);
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(tree);
+}
+
 const remarkPlugins = [remarkGfm];
 
 export const MarkdownContent = memo(function MarkdownContent({
@@ -660,6 +870,8 @@ export const MarkdownContent = memo(function MarkdownContent({
   sessionId = null,
   messageId = null,
   fitWidth = false,
+  annotations,
+  renderAnnotation,
 }: MarkdownContentProps) {
   // Render the server buffer directly. Each incoming chunk becomes visible
   // immediately; no synthetic typing or delayed catch-up animation.
@@ -667,8 +879,8 @@ export const MarkdownContent = memo(function MarkdownContent({
   // `img` closes over this chat's id, so a path in the text becomes a URL on the
   // chat's own file route. One object per id and layout — a fresh one on every
   // render remounts the whole tree (see the note above the builder).
-  const components = useMemo<Components>(
-    () => ({
+  const components = useMemo<Components>(() => {
+    const base: Components = {
       ...makeMarkdownComponents(fitWidth, sessionId, messageId),
       img: ({ src, alt }) => (
         <MarkdownImage
@@ -678,8 +890,20 @@ export const MarkdownContent = memo(function MarkdownContent({
           messageId={messageId}
         />
       ),
-    }),
-    [sessionId, fitWidth, messageId],
+    };
+    if (!renderAnnotation) return base;
+    return {
+      ...base,
+      span: ({ node: _node, children, ...props }) => {
+        const id = (props as Record<string, unknown>)["data-plan-note-body"];
+        if (typeof id === "string" && id) return <>{renderAnnotation(id)}</>;
+        return <span {...props}>{children}</span>;
+      },
+    };
+  }, [sessionId, fitWidth, messageId, renderAnnotation]);
+  const annotationPlugin = useMemo(
+    () => () => (tree: unknown) => annotateMarkdown(tree as HastNode, annotations ?? []),
+    [annotations],
   );
   if (!text.trim()) return null;
 
@@ -690,6 +914,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       <div className={styles.body}>
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
+          rehypePlugins={annotations?.length ? [annotationPlugin] : undefined}
           urlTransform={transformUrl}
           components={components}
         >

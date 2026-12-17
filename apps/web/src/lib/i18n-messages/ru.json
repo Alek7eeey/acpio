@@ -1508,7 +1508,16 @@
     "expand": "Развернуть на весь экран",
     "collapse": "Свернуть панель",
     "save": "Сохранить",
-    "editHint": "Файл плана как он есть на диске: frontmatter, шаги и план."
+    "editHint": "Файл плана как он есть на диске: frontmatter, шаги и план.",
+    "commentTitle": "Комментарий",
+    "commentAdd": "Добавить",
+    "commentPlaceholder": "Что поправить в этом месте…",
+    "commentRemove": "Убрать комментарий",
+    "commentGeneral": "Комментарий к плану",
+    "commentGeneralPlaceholder": "Что сказать агенту о плане в целом…",
+    "commentsBatchHint": "Комментарии копятся и уйдут агенту одним пакетом при утверждении.",
+    "commentsIntro": "Комментарии читателя к плану:",
+    "commentsBadge": "Комментариев: {{count}}"
   },
   "question": {
     "plan": "План",

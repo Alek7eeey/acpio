@@ -7,7 +7,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { PlanApprovalBody, type PlanPayload } from "./PlanApprovalBody";
+import {
+  PlanApprovalBody,
+  countPlanComments,
+  type PlanComments,
+  type PlanPayload,
+} from "./PlanApprovalBody";
 import { useT } from "../lib/i18n";
 import { isSidePanelResizeAllowed } from "../lib/panelLayout";
 import styles from "./PlanSidePanel.module.css";
@@ -43,6 +48,8 @@ export function PlanSidePanel({
   onReadText,
   onWriteText,
   approving = false,
+  comments,
+  onComments,
 }: {
   plan: PlanPayload | null;
   open: boolean;
@@ -71,6 +78,9 @@ export function PlanSidePanel({
   onWriteText?: (text: string) => Promise<void>;
   /** An approval is already on its way — the footer must not ask twice. */
   approving?: boolean;
+  /** The reader's comments on the plan — batched until they approve it. */
+  comments?: PlanComments;
+  onComments?: (next: PlanComments) => void;
 }) {
   const t = useT();
   const [width, setWidth] = useState(readStoredWidth);
@@ -175,6 +185,10 @@ export function PlanSidePanel({
   // One way in, whatever the plan's stage: the card's own answer while a turn
   // is parked on it, the panel's own «approve» for a draft nobody waits on.
   const approve = reviewing ? onAccept : stage === "draft" ? onApprove : undefined;
+  // Comments belong to an answer that is still the reader's to give: once the
+  // plan is applying they would be a message with no question behind it.
+  const canComment = Boolean(comments && onComments) && !editing && (reviewing || stage === "draft");
+  const commentCount = comments ? countPlanComments(comments) : 0;
   const canApprove = Boolean(approve) && (reviewing || todos.length > 0);
   // The pace is the reader's before the work starts, not only after it does —
   // including while the approval card waits: that is the pace it will start at.
@@ -351,9 +365,29 @@ export function PlanSidePanel({
             onChange={(e) => setDraft(e.target.value)}
           />
         ) : (
-          <PlanApprovalBody payload={plan} fallbackTitle={t("question.plan")} scrollable={false} />
+          <PlanApprovalBody
+            payload={plan}
+            fallbackTitle={t("question.plan")}
+            scrollable={false}
+            comments={canComment ? comments : undefined}
+            onComments={canComment ? onComments : undefined}
+          />
         )}
       </div>
+      {canComment && comments && onComments ? (
+        <div className={styles.generalComment}>
+          <div className={styles.generalCommentLabel}>{t("planPanel.commentGeneral")}</div>
+          <textarea
+            className={styles.generalCommentInput}
+            aria-label={t("planPanel.commentGeneral")}
+            placeholder={t("planPanel.commentGeneralPlaceholder")}
+            value={comments.general}
+            rows={2}
+            onChange={(e) => onComments({ ...comments, general: e.target.value })}
+          />
+          <div className={styles.generalCommentHint}>{t("planPanel.commentsBatchHint")}</div>
+        </div>
+      ) : null}
       {editing ? (
         <div className={styles.footer}>
           {/* Cancel is the reader's in every state — a read still on its way
@@ -407,6 +441,14 @@ export function PlanSidePanel({
               />
             </svg>
             <span>{t("planPanel.approve")}</span>
+            {commentCount > 0 ? (
+              <span
+                className={styles.commentBadge}
+                title={t("planPanel.commentsBadge", { count: commentCount })}
+              >
+                {commentCount}
+              </span>
+            ) : null}
           </button>
         </div>
       ) : null}

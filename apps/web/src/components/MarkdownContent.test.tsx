@@ -173,3 +173,66 @@ describe("a picture the browser could not draw", () => {
     expect(container.textContent).toContain("снимок");
   });
 });
+
+describe("annotations", () => {
+  it("highlights the quoted text and puts the badge right after it", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MarkdownContent
+          text="The panel freezes on a long row."
+          annotations={[{ id: "n1", text: "panel freezes", label: "1" }]}
+        />
+      </I18nProvider>,
+    );
+    const mark = container.querySelector("[data-plan-note]");
+    expect(mark?.textContent).toBe("panel freezes");
+    const badge = container.querySelector("[data-plan-note-badge]");
+    expect(badge?.textContent).toBe("1");
+    expect(badge?.previousElementSibling).toBe(mark);
+  });
+
+  it("follows a quote across inline code and emphasis", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MarkdownContent
+          text="Run `npm test` **now** please."
+          annotations={[{ id: "n1", text: "Run npm test now please.", label: "2" }]}
+        />
+      </I18nProvider>,
+    );
+    const marks = Array.from(container.querySelectorAll("[data-plan-note]")).map(
+      (el) => el.textContent,
+    );
+    expect(marks.join("")).toBe("Run npm test now please.");
+    expect(container.querySelector("[data-plan-note-badge]")?.textContent).toBe("2");
+  });
+
+  it("leaves text the quote no longer matches alone", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MarkdownContent
+          text="The panel freezes."
+          annotations={[{ id: "n1", text: "the plan is gone", label: "1" }]}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector("[data-plan-note]")).toBeNull();
+    expect(container.textContent).toContain("The panel freezes.");
+  });
+
+  it("hands each annotation's id to the hanging body renderer after its block", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MarkdownContent
+          text={"First line.\n\nSecond line."}
+          annotations={[{ id: "n1", text: "Second line.", label: "1" }]}
+          renderAnnotation={(id) => <span data-body={id}>comment {id}</span>}
+        />
+      </I18nProvider>,
+    );
+    const blocks = Array.from(container.querySelectorAll("p"));
+    const body = blocks[1]?.querySelector("[data-body]");
+    expect(body?.textContent).toBe("comment n1");
+    expect(blocks[0]?.querySelector("[data-body]")).toBeNull();
+  });
+});

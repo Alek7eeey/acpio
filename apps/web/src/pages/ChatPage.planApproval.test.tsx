@@ -482,6 +482,91 @@ describe("the plan's approval", () => {
     expect(api.prompt).not.toHaveBeenCalled();
   });
 
+  it("sends the comments the reader collected in one batch with the approval", async () => {
+    park(session(), true);
+    renderChat();
+
+    fireEvent.change(await screen.findByLabelText("Комментарий к плану"), {
+      target: { value: "Сначала тесты" },
+    });
+    // A click on a line of the plan opens the composer right there.
+    fireEvent.mouseUp(screen.getByText("Тесты на parse"));
+    fireEvent.change(screen.getByPlaceholderText("Что поправить в этом месте…"), {
+      target: { value: "Покрой пустой ввод" },
+    });
+    fireEvent.click(screen.getByText("Добавить"));
+
+    // Nothing reaches the agent while the reader types.
+    expect(api.answerQuestion).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByText("Одобрить"));
+    fireEvent.click(
+      within(await screen.findByRole("dialog", { name: "Как выполнять шаги?" })).getByText(
+        "Всё сразу",
+      ),
+    );
+
+    await waitFor(() =>
+      expect(api.answerQuestion).toHaveBeenCalledWith("s1", "r1", {
+        outcome: {
+          outcome: "accepted",
+          comments: [
+            { anchor: "«Тесты на parse»", text: "Покрой пустой ввод" },
+            { text: "Сначала тесты" },
+          ],
+        },
+      }),
+    );
+  });
+
+  it("sends collected comments with the approval of a draft nobody waits on", async () => {
+    park(session({ status: "idle", messages: [] }), false);
+    renderChat();
+    publishPlan();
+
+    fireEvent.change(await screen.findByLabelText("Комментарий к плану"), {
+      target: { value: "Не трогай соседний модуль" },
+    });
+    fireEvent.click(await screen.findByText("Утвердить"));
+
+    await waitFor(() =>
+      expect(api.setSessionPlan).toHaveBeenCalledWith("s1", {
+        stage: "applying",
+        pacing: "whole",
+      }),
+    );
+    await waitFor(() =>
+      expect(api.prompt).toHaveBeenCalledWith(
+        "s1",
+        expect.stringContaining("Не трогай соседний модуль"),
+        { internal: true },
+      ),
+    );
+  });
+
+  it("carries the collected comments with a rejection", async () => {
+    park(session(), true);
+    renderChat();
+
+    fireEvent.change(await screen.findByLabelText("Комментарий к плану"), {
+      target: { value: "Слишком большой шаг" },
+    });
+    fireEvent.click((await planCard()).getByText("Отклонить"));
+    const composer = await screen.findByPlaceholderText("Что поправить в плане?");
+    fireEvent.change(composer, { target: { value: "  Разбей шаг  " } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(api.answerQuestion).toHaveBeenCalledWith("s1", "r1", {
+        outcome: {
+          outcome: "rejected",
+          reason: "Разбей шаг",
+          comments: [{ text: "Слишком большой шаг" }],
+        },
+      }),
+    );
+  });
+
   it("starts a draft nobody waits on with a prompt the chat never shows", async () => {
     park(session({ status: "idle", messages: [] }), false);
     renderChat();

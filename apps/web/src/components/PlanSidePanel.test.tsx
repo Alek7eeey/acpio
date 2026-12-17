@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "../lib/i18n";
 import { PlanSidePanel } from "./PlanSidePanel";
-import type { PlanPayload } from "./PlanApprovalBody";
+import { emptyPlanComments, type PlanComments, type PlanPayload } from "./PlanApprovalBody";
 
 const PLAN: PlanPayload = {
   name: "План как файл",
@@ -167,6 +168,62 @@ describe("PlanSidePanel", () => {
     renderPanel({ ...bare, path: undefined, stage: undefined }, { onApprove });
     expect(screen.queryByText("Approve")).toBeNull();
     expect(screen.queryByText("Pace")).toBeNull();
+  });
+
+  it("collects a general comment and a clicked-line comment, and shows the batch size on approve", () => {
+    const onApprove = vi.fn();
+    let latest: PlanComments = emptyPlanComments();
+    function Harness() {
+      const [comments, setComments] = useState<PlanComments>(emptyPlanComments);
+      return (
+        <PlanSidePanel
+          plan={PLAN}
+          open
+          onClose={() => {}}
+          onApprove={onApprove}
+          comments={comments}
+          onComments={(next) => {
+            setComments(next);
+            latest = next;
+          }}
+        />
+      );
+    }
+    const { container } = render(
+      <I18nProvider>
+        <Harness />
+      </I18nProvider>,
+    );
+    fireEvent.change(screen.getByLabelText("Comment on the plan"), {
+      target: { value: "Keep it small" },
+    });
+    // Clicking a line of the plan opens the composer; the note joins the batch
+    // and stays editable in the panel's list.
+    fireEvent.mouseUp(screen.getByText("План уезжает в файл."));
+    fireEvent.change(screen.getByPlaceholderText("What to change here…"), {
+      target: { value: "Cover the edge" },
+    });
+    fireEvent.click(screen.getByText("Add"));
+    expect(screen.getByTitle("Comments: 2").textContent).toBe("2");
+    // The comment hangs in the text itself, right after the line it was left on.
+    const noteUi = container.querySelector("[data-plan-note-ui]");
+    expect(noteUi?.querySelector("textarea")?.value).toBe("Cover the edge");
+    expect(container.querySelector("[data-plan-note]")?.textContent).toBe("План уезжает в файл.");
+    expect(container.querySelector("[data-plan-note-badge]")?.textContent).toBe("1");
+    fireEvent.click(screen.getByText("Approve"));
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(latest.general).toBe("Keep it small");
+    expect(latest.notes).toHaveLength(1);
+    expect(latest.notes[0]).toMatchObject({ quote: "План уезжает в файл.", text: "Cover the edge" });
+  });
+
+  it("offers no comment box once the plan is applying", () => {
+    renderPanel(
+      { ...PLAN, stage: "applying" },
+      { comments: emptyPlanComments(), onComments: () => {}, onPacing: () => {} },
+    );
+    expect(screen.queryByLabelText("Comment on the plan")).toBeNull();
+    expect(screen.queryByPlaceholderText("What to change here…")).toBeNull();
   });
 
   it("leaves the chat column for the body when it goes full screen", () => {

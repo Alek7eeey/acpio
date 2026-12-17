@@ -1482,7 +1482,16 @@
     "expand": "Expand to full screen",
     "collapse": "Exit full screen",
     "save": "Save",
-    "editHint": "The plan file as it is on disk: the frontmatter, the steps and the plan."
+    "editHint": "The plan file as it is on disk: the frontmatter, the steps and the plan.",
+    "commentTitle": "Comment",
+    "commentAdd": "Add",
+    "commentPlaceholder": "What to change here…",
+    "commentRemove": "Remove comment",
+    "commentGeneral": "Comment on the plan",
+    "commentGeneralPlaceholder": "What to tell the agent about the plan as a whole…",
+    "commentsBatchHint": "Comments are collected and sent to the agent as one batch when you approve.",
+    "commentsIntro": "The reader's comments on the plan:",
+    "commentsBadge": "Comments: {{count}}"
   },
   "question": {
     "plan": "Plan",

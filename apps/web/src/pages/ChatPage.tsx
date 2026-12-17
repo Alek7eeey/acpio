@@ -122,7 +122,15 @@ import {
 } from "../components/ComposerGitBar";
 import { GitChangesSidePanel } from "../components/GitChangesSidePanel";
 import { ComposerMetaChips } from "../components/ComposerMetaChips";
-import { coercePlanPayload, type PlanPayload } from "../components/PlanApprovalBody";
+import {
+  coercePlanPayload,
+  collectPlanComments,
+  emptyPlanComments,
+  formatPlanComments,
+  type PlanComment,
+  type PlanComments,
+  type PlanPayload,
+} from "../components/PlanApprovalBody";
 import { OptionPicker } from "../components/OptionPicker";
 import {
   collectRecentCwds,
@@ -5092,6 +5100,10 @@ function ChatThread() {
    *  republish of `stage: applying` (or a reworked plan, whose steps differ) is
    *  what puts the button back. */
   const [approvedPlanKey, setApprovedPlanKey] = useState<string | null>(null);
+  /** The reader's comments on the plan — batched while they type and sent to
+   *  the agent in one piece with the answer. Kept here so the card's approve
+   *  and the panel's send the same batch. */
+  const [planComments, setPlanComments] = useState<PlanComments>(() => emptyPlanComments());
   /** The pace the reader picked — the card's popup, the panel's switch, and the
    *  approval that follows them all read this, not the file's lagging copy. */
   const [planPace, setPlanPace] = useState<"whole" | "step">("whole");
@@ -5543,6 +5555,9 @@ function ChatThread() {
    *  that turn goes on with the plan. A draft nobody waits on (the reader turned
    *  the card down earlier, or the agent never asked) starts with a prompt the
    *  chat never shows: they clicked a button, they typed no request. */
+  /** The comments the reader has collected so far — what the answer carries. */
+  const planCommentBatch = (): PlanComment[] => collectPlanComments(planComments);
+
   const approvePlan = async (target: "pending" | "draft", pacing?: "whole" | "step") => {
     const sid = activeSession?.id;
     if (!sid) return;
@@ -5550,13 +5565,25 @@ function ChatThread() {
     // The pace comes from the reader — the card's popup or the panel's switch —
     // never from the default the file happens to carry.
     const pace = pacing ?? planPace;
+    // Typing a comment sends nothing; the approval is the one moment the batch
+    // goes to the agent, as part of the yes it is.
+    const comments = planCommentBatch();
+    setPlanComments(emptyPlanComments());
     // The write is awaited: an answer that overtakes it starts at the old pace.
     if (planHasFile) await writePlanFile({ stage: "applying", pacing: pace });
     if (target === "pending") {
-      void answerQuestion({ outcome: { outcome: "accepted" } });
+      void answerQuestion({
+        outcome: {
+          outcome: "accepted",
+          ...(comments.length ? { comments } : {}),
+        },
+      });
       return;
     }
-    void sendPrompt(t("planPanel.approvePrompt"), { internal: true });
+    const prompt = comments.length
+      ? `${t("planPanel.approvePrompt")}\n\n${t("planPanel.commentsIntro")}\n${formatPlanComments(comments)}`
+      : t("planPanel.approvePrompt");
+    void sendPrompt(prompt, { internal: true });
   };
 
   /** «Отклонить», from the card or from the panel: the words go into the
@@ -5610,7 +5637,21 @@ function ChatThread() {
     setApprovedPlanKey(null);
     setHandEditedPlan(null);
     setFilelessPlan(null);
+    setPlanComments(emptyPlanComments());
   }, [activeSession?.id]);
+
+  // A new card is a new question: comments written for the plan it replaced do
+  // not belong to this one. Closing the card is not a new question — the plan
+  // stays a draft in the panel and the comments are still the reader's.
+  const lastPlanRequestRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const requestId =
+      pendingQuestion?.kind === "create_plan" ? pendingQuestion.requestId : undefined;
+    if (requestId && requestId !== lastPlanRequestRef.current) {
+      setPlanComments(emptyPlanComments());
+    }
+    lastPlanRequestRef.current = requestId;
+  }, [pendingQuestion?.kind, pendingQuestion?.requestId]);
 
   /** The panel opens itself once per plan: the chat it belongs to, the plan it
    *  was opened for, and the approval that plan was parked on. A closed step is
@@ -6654,7 +6695,15 @@ function ChatThread() {
       setPlanRejecting(false);
       setComposerMultilineIfNeeded(false);
       setCursorPos(0);
-      void answerQuestion({ outcome: { outcome: "rejected", reason: value } });
+      const comments = planCommentBatch();
+      setPlanComments(emptyPlanComments());
+      void answerQuestion({
+        outcome: {
+          outcome: "rejected",
+          reason: value,
+          ...(comments.length ? { comments } : {}),
+        },
+      });
       return;
     }
     if ((!value && !hasSendableAttachments) || composerLocked || attachmentsUploading) return;
@@ -9533,6 +9582,8 @@ function ChatThread() {
           onReadText={activeSession ? readPlanText : undefined}
           onWriteText={activeSession ? writePlanText : undefined}
           approving={planApproving}
+          comments={planComments}
+          onComments={setPlanComments}
           /* Refusing asks what to change, and the composer is where the reader
              types it: those words go back to the agent as the answer to its own
              question, and it reworks the plan in the same turn. While they are

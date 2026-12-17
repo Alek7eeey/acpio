@@ -26,6 +26,7 @@ Publish it with the `plan` tool so the side panel shows it: `name` — the task 
 A plan always says the problem and its solution: the reader approves those two, not a list. Without `problem` `apply_plan` refuses the way it refuses a plan with no steps, so write it first — a plan that never says what it fixes gives the reader nothing to agree with.
 
 - The problem is the defect, the gap, the cost — not a restatement of the task: "the plan panel cannot be edited while the agent runs, because its read loads the whole chat" beats "fix the plan panel".
+- The reasoning is a readable document, not a wall of text: `##` sections, short paragraphs, bullet or numbered lists, tables for comparisons — the panel renders it as an HTML document the reader skims.
 - The solution answers the problem sentence by sentence; anything in it that answers nothing is scope.
 - A step is a change, not an activity: "return an empty result from `parseRange` and update its two callers", never "look at the code".
 - The smallest set that solves the task. No refactor, no cleanup, no "while we're here".
@@ -43,6 +44,6 @@ The answer that carries `apply_plan` says nothing about the plan being ready —
 
 `/plan <task>` is the whole request: no questions before the plan. Where a wrong guess would silently change the goal, write the assumption into the plan instead of asking; ask only when the goal itself is undecided.
 
-Approved (from that card, or from `Approve` in the panel — with the pace the reader picked there: all at once or one step at a time), the plan is the contract: the steps are the order of the work, and `plan` is called again as each one starts and lands. A step the reader changes on the way is changed in the plan file first.
+Approved (from that card, or from `Approve` in the panel — with the pace the reader picked there: all at once or one step at a time), the plan is the contract: the steps are the order of the work, and `plan` is called again as each one starts and lands. A step the reader changes on the way is changed in the plan file first. The approval can carry the reader's comments — general and on single lines; they are part of the yes: follow every one, and change the plan with `plan` first where a comment asks for it.
 
 If the plan tool is not offered in this chat, a plan as Markdown in the answer is the fallback — same steps, same checks, no `.acpio/plan.md`.

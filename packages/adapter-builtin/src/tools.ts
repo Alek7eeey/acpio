@@ -36,6 +36,13 @@ export type PlanUpdate = {
   path: string;
 } & PlanDocument;
 
+/** A comment the reader left on the plan: on one of its lines, or on the whole. */
+export interface PlanComment {
+  /** The line the comment points at, as the reader saw it; absent for a general remark. */
+  anchor?: string;
+  text: string;
+}
+
 /** The reader's answer to the plan card: a yes, or the words they sent back. */
 export interface PlanApproval {
   accepted: boolean;
@@ -44,6 +51,12 @@ export interface PlanApproval {
    * the X, or a turn stopped with Stop, carries none — silence is not feedback.
    */
   feedback?: string;
+  /**
+   * Comments that came with an approval — general and on single lines. They are
+   * part of the yes: the reader sent them in one batch when approving, not as a
+   * stream of messages, so the model owes every one an answer.
+   */
+  comments?: PlanComment[];
   /**
    * The card was closed without an answer. Distinct from a refusal: no verdict
    * of the reader's reached the model, so it may not report one back at them
@@ -867,7 +880,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
               .optional()
               .describe(
                 "The plan itself as Markdown: the files, the reasoning that ties the steps " +
-                  "together, how it will be checked. The panel draws it below the overview.",
+                  "together, how it will be checked. Structure it with `##` sections, short " +
+                  "paragraphs, lists and tables — not one wall of text: the panel renders it as " +
+                  "an HTML document and the reader skims it.",
               ),
           }),
           execute: async ({ entries, name, problem, overview, plan: markdown }) => {
@@ -912,8 +927,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
             "его одобряет». Approved, the stage turns `applying` and " +
             "the work begins. Rejected with the reader's own words, they come back as this tool's " +
             "answer: rework the plan with `plan` and call this again in the same turn. Closed " +
-            "without an answer, nothing is implemented and the turn ends there. Never call it before the " +
-            "reader has seen the plan, and never again once the stage is `applying`.",
+            "without an answer, nothing is implemented and the turn ends there. The approval may " +
+            "carry the reader's comments (general and on single lines): they are part of the yes, " +
+            "so follow every one and update the plan where a comment asks for it. Never call it " +
+            "before the reader has seen the plan, never again once the stage is `applying`, and " +
+            "never for a plan whose steps are all `completed` already.",
           inputSchema: z.object({
             pacing: z
               .enum(["whole", "step"])
@@ -946,6 +964,16 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
               return (
                 `The plan is already approved — stage applying, pacing ${pace}. Keep working ` +
                 "through the open steps and close each one with `plan`."
+              );
+            }
+            // Work already recorded as done is not up for approval: asking after
+            // the fact (a reader's "делай" over an unapproved draft) is a card
+            // with nothing to decide.
+            if (prev.entries.every((entry) => entry.status === "completed")) {
+              return (
+                `apply_plan: every step in ${planBridge.path} is already marked completed — there ` +
+                "is nothing left to approve, so no approval card was raised. Do not call " +
+                "`apply_plan` again: report the result, or write the next steps with `plan` first."
               );
             }
             const asked: PlanState = { ...prev, pacing: pace, stage: "draft" };
@@ -982,10 +1010,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
             }
             planBridge.write({ ...asked, stage: "applying" });
             const open = asked.entries.filter((entry) => entry.status !== "completed");
+            const comments = answer.comments?.length
+              ? "\n\nThe reader approved the plan with comments — they are part of the approval: " +
+                "follow every one, and change the plan with `plan` where a comment asks for it.\n" +
+                answer.comments
+                  .map((comment) => `- ${comment.anchor ? `${comment.anchor}: ` : ""}${comment.text}`)
+                  .join("\n")
+              : "";
             return (
               `Plan approved — stage applying, pacing ${pace}. ${open.length} step(s) open; start ` +
               `with: ${open[0]?.content ?? "the first one"}. Mark each step in_progress as you ` +
-              "start it and completed when it lands."
+              "start it and completed when it lands." +
+              comments
             );
           },
         }),
