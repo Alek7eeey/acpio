@@ -38,6 +38,15 @@ export async function resetDb() {
     "sessions",
     "chat_themes",
     "settings",
+    "board_tasks",
+    "task_events",
+    "workspaces",
+    "workspace_repos",
+    "workspace_resources",
+    "workspace_envs",
+    "resource_leases",
+    "flow_versions",
+    "flow_drafts",
   ]) {
     db.run(sql`DELETE FROM ${sql.raw(table)}`);
   }

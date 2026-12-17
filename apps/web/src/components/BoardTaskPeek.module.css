@@ -105,6 +105,13 @@
   color: var(--text-secondary);
 }
 
+.detail {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  max-height: min(34vh, 240px);
+  overflow-y: auto;
+}
+
 .foot {
   display: flex;
   justify-content: flex-end;

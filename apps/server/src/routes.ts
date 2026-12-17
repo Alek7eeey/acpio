@@ -85,7 +85,10 @@ import {
   replayPendingInteractive,
   getLiveTurnState,
   isShutdownFailure,
+  openStageChat,
 } from "./acp/sessionManager.js";
+import * as boardWs from "./services/boardWorkspaces.js";
+import { enrichBoardCards } from "./services/boardCards.js";
 import { pickDirectory } from "./services/pickDirectory.js";
 import { createAppUpdater, restartServer } from "./services/appUpdate.js";
 import { fetchBuiltinModelCatalog } from "./services/builtinModelCatalog.js";
@@ -1310,7 +1313,7 @@ export async function registerRoutes(app: FastifyInstance) {
 
   app.get("/api/sessions", async (req) => {
     const query = z.object({ boardId: z.string().max(64).optional() }).parse(req.query ?? {});
-    if (query.boardId) return withLiveStatus(await listBoardSessions(query.boardId));
+    if (query.boardId) return withLiveStatus(await enrichBoardCards(await listBoardSessions(query.boardId)));
     return listSessions();
   });
 
@@ -1500,6 +1503,211 @@ export async function registerRoutes(app: FastifyInstance) {
     const ok = await deleteBoard(id);
     if (!ok) return reply.code(404).send({ error: "Not found" });
     return { ok: true, boards: await listBoards() };
+  });
+
+  // ── board workspaces: folders made workspaces, their flow, env pool ────────
+  app.get("/api/workspaces", async () => {
+    const cwds = await boardWs.listWorkspaceCwds();
+    const workspaces = (await Promise.all(cwds.map((cwd) => boardWs.workspaceDto(cwd)))).filter(Boolean);
+    return { workspaces };
+  });
+
+  app.get("/api/workspaces/one", async (req, reply) => {
+    const query = z.object({ cwd: z.string().min(1).max(4096) }).parse(req.query ?? {});
+    const ws = await boardWs.workspaceDto(query.cwd);
+    if (!ws) return reply.code(404).send({ error: "Not a workspace" });
+    return ws;
+  });
+
+  app.post("/api/workspaces", async (req) => {
+    const body = z.object({ cwd: z.string().min(1).max(4096) }).parse(req.body ?? {});
+    return boardWs.createWorkspace(body.cwd);
+  });
+
+  app.patch("/api/workspaces", async (req, reply) => {
+    const body = z
+      .object({
+        cwd: z.string().min(1).max(4096),
+        canCreateTasks: z.boolean().optional(),
+        maxActiveTasks: z.number().int().positive().nullable().optional(),
+        maxChildChats: z.number().int().positive().nullable().optional(),
+      })
+      .parse(req.body ?? {});
+    const { cwd, ...patch } = body;
+    const ws = await boardWs.updateWorkspace(cwd, patch);
+    if (!ws) return reply.code(404).send({ error: "Not a workspace" });
+    return ws;
+  });
+
+  app.delete("/api/workspaces", async (req) => {
+    const query = z.object({ cwd: z.string().min(1).max(4096) }).parse(req.query ?? {});
+    await boardWs.deleteWorkspace(query.cwd);
+    return { ok: true };
+  });
+
+  app.post("/api/workspaces/repos", async (req) => {
+    const body = z
+      .object({
+        cwd: z.string().min(1).max(4096),
+        name: z.string().max(120).optional(),
+        path: z.string().min(1).max(4096),
+        branch: z.string().max(200).optional(),
+        role: z.string().max(200).optional(),
+      })
+      .parse(req.body ?? {});
+    const { cwd, ...input } = body;
+    return boardWs.addRepo(cwd, input);
+  });
+
+  app.patch("/api/workspaces/repos/:id", async (req, reply) => {
+    const body = z
+      .object({
+        name: z.string().max(120).optional(),
+        path: z.string().max(4096).optional(),
+        branch: z.string().max(200).optional(),
+        role: z.string().max(200).optional(),
+      })
+      .parse(req.body ?? {});
+    const repo = await boardWs.updateRepo((req.params as { id: string }).id, body);
+    if (!repo) return reply.code(404).send({ error: "Not found" });
+    return repo;
+  });
+
+  app.delete("/api/workspaces/repos/:id", async (req) => {
+    await boardWs.deleteRepo((req.params as { id: string }).id);
+    return { ok: true };
+  });
+
+  app.post("/api/workspaces/resources", async (req) => {
+    const body = z
+      .object({
+        cwd: z.string().min(1).max(4096),
+        kind: z.string().min(1).max(60),
+        template: z.string().max(200).optional(),
+        rangeFrom: z.number().int().nullable().optional(),
+        rangeTo: z.number().int().nullable().optional(),
+        perTask: z.number().int().positive().optional(),
+      })
+      .parse(req.body ?? {});
+    const { cwd, ...input } = body;
+    return boardWs.addResource(cwd, input);
+  });
+
+  app.patch("/api/workspaces/resources/:id", async (req, reply) => {
+    const body = z
+      .object({
+        kind: z.string().min(1).max(60).optional(),
+        template: z.string().max(200).optional(),
+        rangeFrom: z.number().int().nullable().optional(),
+        rangeTo: z.number().int().nullable().optional(),
+        perTask: z.number().int().positive().optional(),
+      })
+      .parse(req.body ?? {});
+    const resRow = await boardWs.updateResource((req.params as { id: string }).id, body);
+    if (!resRow) return reply.code(404).send({ error: "Not found" });
+    return resRow;
+  });
+
+  app.delete("/api/workspaces/resources/:id", async (req) => {
+    await boardWs.deleteResource((req.params as { id: string }).id);
+    return { ok: true };
+  });
+
+  app.post("/api/workspaces/envs/release", async (req, reply) => {
+    const body = z
+      .object({
+        envId: z.string().min(1),
+        state: z.enum(["used", "ready", "unknown"]).optional(),
+      })
+      .parse(req.body ?? {});
+    const env = await boardWs.releaseEnv(body.envId, body.state);
+    if (!env) return reply.code(404).send({ error: "Not found" });
+    return env;
+  });
+
+  app.get("/api/flows", async (req) => {
+    const query = z.object({ cwd: z.string().min(1).max(4096) }).parse(req.query ?? {});
+    const [versions, drafts] = await Promise.all([
+      boardWs.listFlowVersions(query.cwd),
+      boardWs.listDrafts(query.cwd),
+    ]);
+    return { versions, drafts, latest: versions[versions.length - 1] ?? null, default: boardWs.defaultFlowBody() };
+  });
+
+  app.post("/api/flows", async (req) => {
+    const body = z
+      .object({ cwd: z.string().min(1).max(4096), body: z.unknown(), reason: z.string().max(2000).optional() })
+      .parse(req.body ?? {});
+    const flow = await boardWs.saveFlowVersion(body.cwd, body.body as Parameters<typeof boardWs.saveFlowVersion>[1], {
+      author: "human",
+      reason: body.reason,
+    });
+    return flow;
+  });
+
+  app.post("/api/flows/drafts/:id/accept", async (req, reply) => {
+    const outcome = await boardWs.acceptDraft((req.params as { id: string }).id);
+    if (!outcome.ok) return reply.code(409).send({ error: outcome.error, draft: outcome.draft });
+    return { ok: true, flow: outcome.flow };
+  });
+
+  app.post("/api/flows/drafts/:id/reject", async (req, reply) => {
+    const draft = await boardWs.rejectDraft((req.params as { id: string }).id);
+    if (!draft) return reply.code(404).send({ error: "Not found" });
+    return draft;
+  });
+
+  app.get("/api/tasks/:id", async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const task = await boardWs.getTask(id);
+    if (!task) return reply.code(404).send({ error: "Not found" });
+    const chatIds = await boardWs.taskChatIds(id);
+    const chats = chatIds.length ? await listSessionsByIds(chatIds) : [];
+    const [events, env, flow, workspace] = await Promise.all([
+      boardWs.listEvents(id),
+      boardWs.taskEnv(id),
+      boardWs.flowForTask(id),
+      boardWs.workspaceDto(task.cwd),
+    ]);
+    const node = task.nodeId ? flow?.body.nodes.find((n) => n.id === task.nodeId) : undefined;
+    return {
+      task,
+      chats,
+      events,
+      env,
+      flow,
+      stage: task.nodeId ? { id: task.nodeId, title: node?.title ?? task.nodeId } : null,
+      fromTasks: boardWs.listTaskFrom(id),
+      workspace,
+    };
+  });
+
+  // A person taking a stage: the move is theirs (a `human` gate lets a person
+  // through), and a `chat` node opens its chat right away.
+  app.post("/api/tasks/:id/stage", async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const body = z.object({ to: z.string().min(1), note: z.string().max(4000).optional() }).parse(req.body ?? {});
+    const outcome = await boardWs.moveTaskStage(id, body.to, { by: "human", note: body.note });
+    if (!outcome.ok) return reply.code(409).send({ error: outcome.error });
+    let chatId: string | undefined;
+    if (outcome.node.kind === "chat") {
+      const chat = await openStageChat(id, outcome.node, "human", body.note);
+      chatId = chat?.chatId;
+    }
+    return { ok: true, task: await boardWs.getTask(id), chatId, node: outcome.node, gate: outcome.edgeGate };
+  });
+
+  app.post("/api/tasks/:id/close", async (req, reply) => {
+    const body = z.object({ note: z.string().max(2000).optional() }).parse(req.body ?? {});
+    const id = (req.params as { id: string }).id;
+    const ok = await boardWs.closeTask(id, "human", body.note ?? "");
+    if (!ok) return reply.code(404).send({ error: "Not found" });
+    return { ok: true, task: await boardWs.getTask(id) };
+  });
+
+  app.delete("/api/tasks/:id", async (req) => {
+    const ok = await boardWs.deleteTask((req.params as { id: string }).id);
+    return { ok };
   });
 
   app.get("/api/sessions/harness", async (req, reply) => {
@@ -1716,6 +1924,34 @@ export async function registerRoutes(app: FastifyInstance) {
         ? { taskAttachments: body.attachments }
         : {}),
     });
+    // Every board card is a task (its chat leads it). In a workspace the task
+    // pins the flow version current at its birth and gets `.acpio/context`.
+    if (body.boardId) {
+      try {
+        const ws = await boardWs.workspaceDto(session.cwd);
+        const flow = ws ? await boardWs.latestFlow(session.cwd) : null;
+        // The task shares the card's id: `/api/tasks/<cardId>` is the card's
+        // door in the board UI (a task led by another chat is looked up by
+        // `leadSessionId`).
+        const task = await boardWs.createTask({
+          id: session.id,
+          boardId: body.boardId,
+          cwd: session.cwd,
+          title: session.title,
+          description: body.taskDescription ?? "",
+          leadSessionId: session.id,
+          flowVersion: flow?.version ?? null,
+          nodeId: null,
+        });
+        await boardWs.tagSession(session.id, { taskId: task.id });
+        if (ws) {
+          boardWs.linkContextDir(session.cwd, task.id);
+          await boardWs.writeFlowMd(task.id);
+        }
+      } catch (err) {
+        console.warn("[board] task for card failed:", err);
+      }
+    }
     // Board tasks must not boot an agent: the start action may pick another one.
     if (!body.boardId && !isShellSession(session.provider)) {
       void warmAcp(session.id, {
@@ -1865,8 +2101,12 @@ export async function registerRoutes(app: FastifyInstance) {
     disposeRuntime(id);
     forgetSessionSlashCommands(id);
     releaseUserConsole(id);
+    // A card deleted from the board takes its task with it (context, `from`
+    // links, env leases), not only the chat row.
+    const task = await boardWs.leadTaskOfSession(id);
     const ok = await deleteSession(id);
     if (!ok) return reply.code(404).send({ error: "Not found" });
+    if (task) await boardWs.deleteTask(task.id);
     return { ok: true };
   });
 

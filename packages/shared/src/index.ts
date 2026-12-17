@@ -3458,6 +3458,23 @@ export interface SessionDto {
   mcpDisabledIds: string[];
   /** Token/context usage reported by the harness via ACP (null until/if reported). */
   usage?: AcpUsage | null;
+  /** Board task this chat belongs to (null = a regular chat). Children of a
+   *  task carry their task id even though they are not cards themselves. */
+  taskId?: string | null;
+  /** Flow node this chat was opened for (a stage chat). Null = outside the flow. */
+  nodeId?: string | null;
+  /** Chat that spawned this one (orchestrator → child). */
+  parentSessionId?: string | null;
+  /** For a board card: the chat that leads its task — what a click on the card
+   *  opens. Equals the card's own id when the card row IS the chat (a plain
+   *  task or a task created with its own orchestrator chat); another chat's id
+   *  when one orchestrator leads several tasks; null when the task has no chat. */
+  leadSessionId?: string | null;
+  /** Flow stage of the task (id + rendered title) — the badge on the card. */
+  stage?: { id: string; title: string } | null;
+  /** Whether this chat is an orchestrator (leads a task in a workspace): the
+   *  builtin agent freezes that into its head at the first turn. */
+  orchestrator?: boolean;
   /** Model pinned to this chat: resolved from settings when the chat is
    *  created, then changed only by an explicit pick inside the chat.
    *  Empty/null → settings default for the harness (legacy rows). */
@@ -3736,6 +3753,10 @@ export interface MessageDto {
   sessionId: string;
   role: "user" | "assistant" | "system";
   createdAt: string;
+  /** Who put this message in the transcript: `human` (typed in the composer),
+   *  `orchestrator` (the stage move's auto-chat brief or a task push) or
+   *  `chat:<id>` (another chat's tool). Null/absent on legacy rows = `human`. */
+  origin?: string | null;
   /**
    * When the reader rewrote this message. An edit replaces the message and every
    * reply after it, so the thread carries one bubble that says it is no longer
@@ -3748,6 +3769,163 @@ export interface MessageDto {
 export interface SessionDetailDto extends SessionDto {
   messages: MessageDto[];
   slashCommands?: SlashCommandDto[];
+}
+
+// ── Board workspaces: tasks, flow, resources ────────────────────────────────
+
+/** A flow node: a stage chat (the server opens a chat for it on the move) or
+ *  a decision the orchestrator takes on its own (no chat is opened). */
+export interface FlowNode {
+  id: string;
+  title: string;
+  kind: "chat" | "decision";
+  instructions: string;
+  agent?: string;
+  model?: string;
+}
+
+/** A transition between nodes; `human` needs a recorded approval before an
+ *  agent may take it (a person in the UI is the approval). */
+export interface FlowEdge {
+  from: string;
+  to: string;
+  gate: "auto" | "human";
+}
+
+export interface FlowBody {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+}
+
+/** A partial flow for `flow_edit` drafts: top-level arrays replace wholesale. */
+export interface FlowPatch {
+  nodes?: FlowNode[];
+  edges?: FlowEdge[];
+}
+
+export interface FlowVersionDto {
+  cwd: string;
+  version: number;
+  body: FlowBody;
+  author: string;
+  reason: string;
+  createdAt: string;
+}
+
+export type FlowDraftStatus = "draft" | "accepted" | "rejected" | "stale";
+
+export interface FlowDraftDto {
+  id: string;
+  cwd: string;
+  baseVersion: number;
+  patch: FlowPatch;
+  author: string;
+  reason: string;
+  status: FlowDraftStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceRepoDto {
+  id: string;
+  cwd: string;
+  name: string;
+  path: string;
+  branch: string;
+  role: string;
+  sortOrder: number;
+}
+
+/** A named finite resource of a workspace (`port`: numbers from rangeFrom to
+ *  rangeTo, `perTask` per task; named kinds: value from `template`, where
+ *  `<task>` is the task id and `<n>` the allocation counter). */
+export interface WorkspaceResourceDto {
+  id: string;
+  cwd: string;
+  kind: string;
+  template: string;
+  rangeFrom: number | null;
+  rangeTo: number | null;
+  perTask: number;
+  sortOrder: number;
+}
+
+export type WorkspaceEnvState = "new" | "ready" | "used" | "unknown";
+
+export interface WorkspaceEnvDto {
+  id: string;
+  cwd: string;
+  path: string;
+  state: WorkspaceEnvState;
+  taskId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceDto {
+  cwd: string;
+  /** Latest flow version of the workspace (0 = no flow saved yet). */
+  flowVersion: number;
+  canCreateTasks: boolean;
+  maxActiveTasks: number | null;
+  maxChildChats: number | null;
+  repos: WorkspaceRepoDto[];
+  resources: WorkspaceResourceDto[];
+  envs: WorkspaceEnvDto[];
+  drafts: FlowDraftDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BoardTaskState = "open" | "closed";
+
+export interface BoardTaskDto {
+  id: string;
+  boardId: string;
+  /** Workspace folder this task belongs to (the board folder's cwd). */
+  cwd: string;
+  title: string;
+  description: string;
+  flowVersion: number | null;
+  nodeId: string | null;
+  /** Chat that leads the task (null = no orchestrator). */
+  leadSessionId: string | null;
+  createdBySessionId: string | null;
+  sourceTaskId: string | null;
+  /** `data/task-context/<id>` — the folder `.acpio/context` points at. */
+  contextDir: string;
+  externalRef: string | null;
+  state: BoardTaskState;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskEventDto {
+  id: string;
+  taskId: string;
+  /** created|move|approve|ask|answer|closed|reopened|orch|note */
+  kind: string;
+  fromNode: string | null;
+  toNode: string | null;
+  /** `human` or a session id. */
+  by: string;
+  note: string;
+  payload: unknown;
+  at: string;
+}
+
+/** Everything the task peek inspector draws. */
+export interface TaskDetailDto {
+  task: BoardTaskDto;
+  chats: SessionDto[];
+  events: TaskEventDto[];
+  env: WorkspaceEnvDto | null;
+  flow: FlowVersionDto | null;
+  stage: { id: string; title: string } | null;
+  /** Tasks this one reads from (`from/<id>` junctions). */
+  fromTasks: string[];
+  /** Children spawned by the task's orchestrator (`parentSessionId` chats). */
+  workspace: WorkspaceDto | null;
 }
 
 export type WsServerEvent =

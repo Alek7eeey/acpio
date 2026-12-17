@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { finalAnswerPart } from "../lib/assistantTurnTimeline";
 import { useT } from "../lib/i18n";
 import { messagePlainText } from "../lib/messageText";
+import { TaskDetailPanel } from "./TaskDetailPanel";
 import styles from "./BoardTaskPeek.module.css";
 
 /** How much of a chat the peek shows: the last turns, not the whole log. */
@@ -42,12 +43,15 @@ export function BoardTaskPeek({
   anchor,
   onOpen,
   onClose,
+  onTaskChanged,
 }: {
   task: SessionDto;
   /** Where the card's menu stood: the peek hangs there, clamped into view. */
   anchor: { x: number; y: number };
   onOpen: () => void;
   onClose: () => void;
+  /** A stage move from the inspector landed: the board re-reads its cards. */
+  onTaskChanged?: () => void;
 }) {
   const t = useT();
   /** Null while the chat is on its way; the failed flag replaces it. */
@@ -162,6 +166,11 @@ export function BoardTaskPeek({
             </div>
           ))
         )}
+      </div>
+      {/* The task itself: its stage and the moves the flow allows, its env,
+          its chats and the journal (an old card without a task shows nothing). */}
+      <div className={styles.detail}>
+        <TaskDetailPanel taskId={task.taskId ?? task.id} onChanged={onTaskChanged} />
       </div>
       <div className={styles.foot}>
         <button type="button" className={styles.open} onClick={onOpen}>

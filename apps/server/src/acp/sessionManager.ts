@@ -1,4 +1,6 @@
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import {
   isGenericToolTitle,
@@ -55,6 +57,9 @@ import {
   summarizeQuestionAnswer,
   type ElicitationQuestionPayload,
   type ElicitationRequestedSchema,
+  type BoardTaskDto,
+  type FlowNode,
+  type FlowPatch,
 } from "@acpio/shared";
 import { defaultSessionTitle, errorMessage, t } from "@acpio/i18n";
 import { getSettings, updateSettings } from "../services/settings.js";
@@ -77,6 +82,7 @@ import {
   saveSessionUsage,
   claimBoardTaskTurn,
 } from "../services/sessions.js";
+import * as boardWs from "../services/boardWorkspaces.js";
 import { refineSessionTitle } from "../services/chatTitle.js";
 import {
   brokenPictures,
@@ -514,6 +520,12 @@ type TurnOpts = {
    * a button, they did not type "start implementing".
    */
   internal?: boolean;
+  /**
+   * Who put this user message in the transcript: `human` (the composer),
+   * `orchestrator` (a stage move's brief, a task push) or `chat:<id>` (another
+   * chat's tool). Default `human`; the transcript shows the other origins.
+   */
+  origin?: string;
   /**
    * When the host took this prompt. A Stop that lands later — even before the
    * turn reached `session/prompt`, when there is nothing on the wire to cancel
@@ -1060,6 +1072,10 @@ async function bootAcp(
       if (part.type === "file" && typeof part.payload.path === "string")
         rt.allowedAttachmentFiles.add(path.resolve(part.payload.path));
   const spend = carriedSpend(detail?.usage);
+  // A chat that leads a workspace task is an orchestrator from its first turn
+  // (its tool list and prompt lines are head bytes — decided once here, never
+  // mid-session).
+  const orchestrator = await boardWs.isOrchestratorChat(sessionId);
   const bootModel =
     boot?.model ??
     (detail ? modelForSession(settings, detail) : modelForProvider(settings, opts.provider));
@@ -1270,7 +1286,7 @@ async function bootAcp(
           await client.start(
             mode === "new" ? 45_000 : 120_000,
             mode === "new"
-              ? { ...bootModelOpts, mcpServers, spend }
+              ? { ...bootModelOpts, mcpServers, spend, orchestrator }
               : {
                   resume: { sessionId: storedSessionId!, mode },
                   ...(boot?.rewindTo ? { rewindTo: boot.rewindTo } : {}),
@@ -1278,6 +1294,7 @@ async function bootAcp(
                   ...bootModelOpts,
                   mcpServers,
                   spend,
+                  orchestrator,
                 },
           );
         } finally {
@@ -2166,6 +2183,12 @@ async function handleIncomingRequest(rt: SessionRuntime, req: AcpRequest) {
   const settings = await getSettings();
   const reqKey = requestIdFor(rt.sessionId, req.id);
 
+  // The orchestrator's `builtin/board` RPC: the server answers it, never a card.
+  if (req.kind === "board") {
+    void handleBoardRequest(rt, req);
+    return;
+  }
+
   if (req.kind === "elicitation") {
     rt.lastStreamAt = Date.now();
     rt.elicitationThisTurn = true;
@@ -2412,6 +2435,351 @@ async function handleIncomingRequest(rt: SessionRuntime, req: AcpRequest) {
   });
 
   await interactiveAnswered;
+}
+
+// ── orchestrator: the `builtin/board` RPC ───────────────────────────────────
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function boardStr(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`${name}: строка обязательна`);
+  return value;
+}
+
+function messagePlainText(message: { parts?: Array<{ type: string; payload?: Record<string, unknown> }> }): string {
+  return (message.parts ?? [])
+    .filter((p) => p.type === "text")
+    .map((p) => String(p.payload?.text ?? ""))
+    .join("\n")
+    .trim();
+}
+
+async function handleBoardRequest(rt: SessionRuntime, req: AcpRequest) {
+  const params = (req.params ?? {}) as Record<string, unknown>;
+  try {
+    const result = await runBoardOp(rt, params);
+    rt.client?.respond(req.id, result);
+  } catch (err) {
+    rt.client?.respondError(req.id, err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** The chat of a flow node: belongs to the task (never a card), runs in the
+ *  task's env (or the workspace folder), briefed from the node's instruction. */
+export async function openStageChat(
+  taskId: string,
+  node: FlowNode,
+  by: string,
+  note?: string,
+): Promise<{ chatId: string } | null> {
+  const task = await boardWs.getTask(taskId);
+  if (!task) return null;
+  const settings = await getSettings();
+  const lead = task.leadSessionId ? await getSessionDetail(task.leadSessionId) : null;
+  const env = await boardWs.taskEnv(taskId);
+  const cwd = env?.path ?? task.cwd;
+  const provider = (lead?.provider ?? settings.defaultProvider) as AgentProvider;
+  const chat = await createSession({
+    title: `${node.title}${task.title ? ` · ${task.title}` : ""}`.slice(0, 80),
+    provider,
+    cwd,
+    mode: "agent",
+    ...(lead?.model ? { model: lead.model } : {}),
+  });
+  await boardWs.tagSession(chat.id, { taskId, nodeId: node.id, parentSessionId: null });
+  try {
+    boardWs.linkContextDir(cwd, taskId);
+  } catch (err) {
+    console.warn(`[board] linkContextDir ${cwd}:`, err);
+  }
+  await boardWs.appendEvent({ taskId, kind: "node_chat", toNode: node.id, by, note: note ?? "", payload: { chatId: chat.id } });
+  void runPrompt(chat.id, boardWs.nodeBrief(node, taskId, note), {
+    provider,
+    cwd,
+    mode: "agent",
+    ...(lead?.model ? { model: lead.model } : {}),
+    delivery: "queue",
+    origin: "orchestrator",
+  }).catch((err) => console.warn(`[board] stage chat ${chat.id} failed:`, err));
+  return { chatId: chat.id };
+}
+
+async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const op = String(params.op ?? "");
+  const sessionId = rt.sessionId;
+  const self = await getSessionDetail(sessionId);
+  if (!self) throw new Error("сессия не найдена");
+  const task = await boardWs.leadTaskOfSession(sessionId);
+  const requireTask = (): BoardTaskDto => {
+    if (!task) throw new Error("этот чат не ведёт задачу в воркспейсе — инструменты оркестратора недоступны");
+    return task;
+  };
+  const pickTask = async (arg: unknown): Promise<BoardTaskDto> => {
+    if (typeof arg === "string" && arg.trim()) {
+      const t = await boardWs.getTask(arg.trim());
+      if (!t) throw new Error(`задачи ${arg} нет`);
+      if (t.leadSessionId !== sessionId) throw new Error(`задачу ${arg} ведёт не этот чат`);
+      return t;
+    }
+    return requireTask();
+  };
+  const envCwd = async (t: BoardTaskDto) => (await boardWs.taskEnv(t.id))?.path ?? t.cwd;
+  const startChat = (chatId: string, text: string, chat: { provider: AgentProvider; cwd: string; mode: AgentMode; model?: string; modelParams?: Record<string, string> }, origin: string) => {
+    void runPrompt(chatId, text, {
+      provider: chat.provider,
+      cwd: chat.cwd,
+      mode: chat.mode,
+      ...(chat.model ? { model: chat.model } : {}),
+      ...(chat.modelParams && Object.keys(chat.modelParams).length ? { modelParams: chat.modelParams } : {}),
+      delivery: "queue",
+      origin,
+    }).catch((err) => console.warn(`[board] chat ${chatId} prompt failed:`, err));
+  };
+
+  switch (op) {
+    case "spawn_chat": {
+      const t = requireTask();
+      const brief = boardStr(params.brief, "brief");
+      const ws = await boardWs.workspaceDto(t.cwd);
+      if (ws?.maxChildChats != null) {
+        const running = await boardWs.runningChildChats(sessionId);
+        if (running >= ws.maxChildChats) {
+          throw new Error(`лимит дочерних чатов оркестратора: ${ws.maxChildChats} (сейчас работает ${running})`);
+        }
+      }
+      const cwd =
+        typeof params.cwd === "string" && params.cwd.trim()
+          ? path.resolve(t.cwd, params.cwd.trim())
+          : await envCwd(t);
+      const title = (typeof params.title === "string" && params.title.trim()) || brief.split(/\r?\n/)[0]!.slice(0, 60);
+      const child = await createSession({
+        title,
+        provider: self.provider,
+        cwd,
+        mode: self.mode,
+        ...(self.model ? { model: self.model } : {}),
+        ...(self.modelParams && Object.keys(self.modelParams).length ? { modelParams: self.modelParams } : {}),
+      });
+      await boardWs.tagSession(child.id, { taskId: t.id, parentSessionId: sessionId, nodeId: null });
+      try {
+        boardWs.linkContextDir(cwd, t.id);
+      } catch (err) {
+        console.warn(`[board] linkContextDir ${cwd}:`, err);
+      }
+      startChat(child.id, brief, { provider: self.provider, cwd, mode: self.mode, model: self.model ?? undefined, modelParams: self.modelParams ?? undefined }, `chat:${sessionId}`);
+      return { chatId: child.id, text: `Чат ${child.id} запущен в ${cwd}: «${title}». Дождись хода через chat_wait.` };
+    }
+    case "chat_send": {
+      const t = requireTask();
+      const chatId = boardStr(params.chatId, "chatId");
+      const chat = await getSessionDetail(chatId);
+      if (!chat) throw new Error(`чата ${chatId} нет`);
+      if (chat.taskId !== t.id) throw new Error(`чат ${chatId} не принадлежит задаче ${t.id}`);
+      const text = boardStr(params.text, "text");
+      startChat(chatId, text, { provider: chat.provider, cwd: chat.cwd, mode: chat.mode, model: chat.model ?? undefined, modelParams: chat.modelParams ?? undefined }, `chat:${sessionId}`);
+      return { text: `Отправлено чату ${chatId}.` };
+    }
+    case "chat_wait": {
+      const chatId = boardStr(params.chatId, "chatId");
+      const timeoutSec = Math.max(1, Math.min(600, Number(params.timeoutSec) || 90));
+      await pause(700);
+      const deadline = Date.now() + timeoutSec * 1000;
+      for (;;) {
+        const d = await getSessionDetail(chatId);
+        if (!d) throw new Error(`чата ${chatId} нет`);
+        if (d.status === "idle" || d.status === "error") {
+          return { status: d.status, text: `Чат ${chatId} закончил ход (status ${d.status}). Забери результат через chat_result.` };
+        }
+        if (d.status === "waiting") {
+          return { status: d.status, text: `Чат ${chatId} ждёт ответа человека (status waiting) — вопрос в чате.` };
+        }
+        if (Date.now() > deadline) {
+          return { status: d.status, timedOut: true, text: `Чат ${chatId} ещё работает через ${timeoutSec} с. Повтори chat_wait.` };
+        }
+        await pause(500);
+      }
+    }
+    case "chat_result": {
+      const chatId = boardStr(params.chatId, "chatId");
+      const d = await getSessionDetail(chatId);
+      if (!d) throw new Error(`чата ${chatId} нет`);
+      const lastAssistant = [...d.messages].reverse().find((m) => m.role === "assistant");
+      const answer = lastAssistant ? messagePlainText(lastAssistant) : "(ответа ещё нет)";
+      const reports: string[] = [];
+      if (d.taskId) {
+        try {
+          reports.push(...fs.readdirSync(path.join(boardWs.contextDirFor(d.taskId), "reports")));
+        } catch {
+          /* no reports yet */
+        }
+      }
+      const tail = reports.length ? `\n\nОтчёты (.acpio/context/reports): ${reports.join(", ")}` : "\n\nОтчётов в reports/ пока нет.";
+      return { text: `Последний ответ чата ${chatId}:\n\n${answer.slice(0, 12000)}${tail}` };
+    }
+    case "chat_read": {
+      const chatId = boardStr(params.chatId, "chatId");
+      const limit = Math.max(1, Math.min(40, Number(params.limit) || 10));
+      const d = await getSessionDetail(chatId);
+      if (!d) throw new Error(`чата ${chatId} нет`);
+      const rows = d.messages.slice(-limit).map((m) => {
+        const who = m.role === "assistant" ? "агент" : m.origin && m.origin !== "human" ? `${m.origin === "orchestrator" ? "оркестратор" : "чат " + m.origin.replace(/^chat:/, "")}` : "человек";
+        return `[${who}] ${messagePlainText(m).slice(0, 400) || "(без текста)"}`;
+      });
+      return { text: `Последние сообщения чата ${chatId} (${rows.length} из ${d.messages.length}):\n\n${rows.join("\n\n")}` };
+    }
+    case "create_task": {
+      const t = requireTask();
+      const title = boardStr(params.title, "title");
+      const brief = typeof params.brief === "string" ? params.brief : "";
+      const limits = await boardWs.orchestratorLimits(t.cwd, sessionId);
+      if (!limits.ok) throw new Error(limits.error);
+      const cardCwd = await envCwd(t);
+      const cardId = randomUUID();
+      const newTask = await boardWs.createTask({
+        id: cardId,
+        boardId: t.boardId,
+        cwd: cardCwd,
+        title,
+        description: brief,
+        leadSessionId: sessionId,
+        createdBySessionId: sessionId,
+        sourceTaskId: t.id,
+        from: Array.isArray(params.from) ? params.from.map(String) : undefined,
+      });
+      const card = await createSession({
+        id: cardId,
+        title,
+        provider: self.provider,
+        cwd: cardCwd,
+        mode: "agent",
+        boardId: t.boardId,
+        taskDescription: brief,
+        ...(self.model ? { model: self.model } : {}),
+      });
+      await boardWs.tagSession(card.id, { taskId: newTask.id });
+      await boardWs.writeFlowMd(newTask.id);
+      await boardWs.linkOrchestratorTask(self.cwd, newTask.id);
+      return {
+        taskId: newTask.id,
+        cardId: card.id,
+        text: `Задача ${newTask.id} («${title}») заведена на доске, карточка ${card.id}. Ведёт её этот чат; чаты задачи — spawn_chat, стадии — stage_move.`,
+      };
+    }
+    case "task_list": {
+      const tasks = await boardWs.listTasksByLead(sessionId);
+      if (!tasks.length) return { text: "У этого чата нет задач." };
+      const rows = tasks.map((t) => `- ${t.id} · «${t.title || "без названия"}» · ${t.state === "closed" ? "закрыта" : "открыта"} · стадия ${t.nodeId ?? "—"}`);
+      return { text: `Задачи этого оркестратора:\n${rows.join("\n")}` };
+    }
+    case "task_send": {
+      const t = await pickTask(params.taskId);
+      const text = boardStr(params.text, "text");
+      if (!t.leadSessionId || t.leadSessionId === sessionId) {
+        throw new Error("эта задача под управлением этого же чата — используй spawn_chat/chat_send");
+      }
+      const lead = await getSessionDetail(t.leadSessionId);
+      if (!lead) throw new Error(`ведущего чата задачи ${t.id} нет`);
+      startChat(lead.id, text, { provider: lead.provider, cwd: lead.cwd, mode: lead.mode, model: lead.model ?? undefined, modelParams: lead.modelParams ?? undefined }, `chat:${sessionId}`);
+      return { text: `Отправлено ведущему чату ${lead.id} задачи ${t.id}.` };
+    }
+    case "task_wait": {
+      const t = await pickTask(params.taskId);
+      const timeoutSec = Math.max(1, Math.min(600, Number(params.timeoutSec) || 120));
+      await pause(500);
+      const deadline = Date.now() + timeoutSec * 1000;
+      for (;;) {
+        const ids = (await boardWs.taskChatIds(t.id)).filter((id) => id !== sessionId);
+        const chats = await Promise.all(ids.map((id) => getSessionDetail(id)));
+        const running = chats.filter((c) => c?.status === "running");
+        const waiting = chats.filter((c) => c?.status === "waiting");
+        if (!running.length) {
+          return {
+            text: waiting.length
+              ? `Чаты задачи ждут ответа человека: ${waiting.map((c) => c!.id).join(", ")}.`
+              : `Все чаты задачи ${t.id} закончили ход.`,
+            waiting: waiting.map((c) => c!.id),
+          };
+        }
+        if (Date.now() > deadline) {
+          return { timedOut: true, text: `Ещё работают: ${running.map((c) => c!.id).join(", ")}. Повтори task_wait.` };
+        }
+        await pause(700);
+      }
+    }
+    case "task_close": {
+      const t = await pickTask(params.taskId);
+      const note = typeof params.note === "string" ? params.note : "";
+      await boardWs.closeTask(t.id, sessionId, note);
+      return { text: `Задача ${t.id} закрыта.` };
+    }
+    case "lease_env": {
+      const t = await pickTask(params.taskId);
+      const res = await boardWs.leaseEnv(t.id);
+      if (!res.ok) throw new Error(res.error);
+      const leases = res.leases.length ? res.leases : await boardWs.listTaskLeases(t.id);
+      const leaseText = leases.length ? ` Ресурсы: ${leases.map((l) => `${l.kind}=${l.value}`).join(", ")}.` : "";
+      return {
+        envId: res.env.id,
+        path: res.env.path,
+        text: res.reused
+          ? `Взято окружение из пула: ${res.env.path} (envId ${res.env.id}, состояние ${res.env.state}). Чаты задачи будут запускаться в нём.${leaseText}`
+          : `Создано окружение ${res.env.path} (envId ${res.env.id}), ветка task/${t.id}, манифест .acpio/envs/manifest.md.${leaseText}`,
+      };
+    }
+    case "release_env": {
+      const envId = boardStr(params.envId, "envId");
+      const state = params.state === "unknown" || params.state === "ready" ? params.state : "used";
+      const env = await boardWs.releaseEnv(envId, state);
+      if (!env) throw new Error(`окружения ${envId} нет`);
+      return { text: `Окружение ${env.path} возвращено в пул (state ${env.state}), его ресурсы освобождены.` };
+    }
+    case "lease_resource": {
+      const t = await pickTask(params.taskId);
+      const kind = typeof params.kind === "string" && params.kind.trim() ? params.kind.trim() : undefined;
+      const count = params.count != null ? Number(params.count) : undefined;
+      const leases = await boardWs.allocateResources(t.cwd, t.id, null, { kind, count });
+      if (!leases.length) return { text: "В воркспейсе нет описанных ресурсов — арендовать нечего." };
+      return { text: `Выдано задаче ${t.id}: ${leases.map((l) => `${l.kind}=${l.value}`).join(", ")}.` };
+    }
+    case "register_env": {
+      const t = await pickTask(params.taskId);
+      const envPath = boardStr(params.path, "path");
+      const env = await boardWs.registerEnv(t.id, envPath);
+      return { envId: env.id, text: `Окружение ${env.path} привязано к задаче ${t.id} (envId ${env.id}).` };
+    }
+    case "stage_move": {
+      const t = await pickTask(params.taskId);
+      const to = boardStr(params.to, "to");
+      const note = typeof params.note === "string" ? params.note : "";
+      const outcome = await boardWs.moveTaskStage(t.id, to, { by: sessionId, note });
+      if (!outcome.ok) throw new Error(outcome.error);
+      const from = outcome.from ?? "старт";
+      if (outcome.node.kind === "chat") {
+        const chat = await openStageChat(t.id, outcome.node, sessionId, note);
+        return {
+          chatId: chat?.chatId,
+          text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; дождись его через chat_wait.`,
+        };
+      }
+      return { text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Узел-решение: чат не открывается.` };
+    }
+    case "flow_edit": {
+      const t = requireTask();
+      const patch = (params.patch ?? {}) as FlowPatch;
+      if (typeof patch !== "object" || patch === null || Array.isArray(patch)) throw new Error("patch: нужен объект {nodes?, edges?}");
+      const draft = await boardWs.createDraft(t.cwd, {
+        patch,
+        author: sessionId,
+        reason: typeof params.reason === "string" ? params.reason : "",
+      });
+      return {
+        draftId: draft.id,
+        text: `Черновик флоу ${draft.id} сохранён (база v${draft.baseVersion}). Применить его может только человек — вкладка «Флоу» воркспейса.`,
+      };
+    }
+    default:
+      throw new Error(`неизвестная операция board: ${op}`);
+  }
 }
 
 const MAX_SUBAGENT_THINKING_BLOCKS = 30;
@@ -3096,7 +3464,7 @@ export async function runPrompt(
   /** The user message this prompt is recorded as. Written on demand: a note
    *  that folds into the running turn is not a prompt at all. */
   const writeUserMessage = async () => {
-    const userMsg = await createMessage(sessionId, "user");
+    const userMsg = await createMessage(sessionId, "user", opts.origin ?? "human");
     userMessageId = userMsg.id;
     const trimmed = text.trim();
     const slashMatch = trimmed.match(/^\/([a-z][\w-]*(?::[a-z][\w-]*)?)/i);

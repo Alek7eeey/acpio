@@ -77,6 +77,9 @@ function mapSession(
     startedAt: row.startedAt ? row.startedAt.toISOString() : null,
     doneAt: row.doneAt ? row.doneAt.toISOString() : null,
     boardColumnId: row.boardColumnId ?? null,
+    taskId: row.taskId ?? null,
+    nodeId: row.nodeId ?? null,
+    parentSessionId: row.parentSessionId ?? null,
     mcpDisabledIds: Array.isArray(row.mcpDisabledIds)
       ? (row.mcpDisabledIds as string[])
       : [],
@@ -204,6 +207,7 @@ export async function getSessionDetail(id: string): Promise<SessionDetailDto | n
     sessionId: msg.sessionId,
     role: msg.role as MessageDto["role"],
     createdAt: msg.createdAt.toISOString(),
+    origin: msg.origin || "human",
     ...(msg.editedAt ? { editedAt: msg.editedAt.toISOString() } : {}),
     parts: partsByMessage.get(msg.id) ?? [],
   }));
@@ -510,16 +514,19 @@ export async function deleteSession(id: string): Promise<boolean> {
 export async function createMessage(
   sessionId: string,
   role: MessageDto["role"],
+  /** Who put it in the transcript: `human` | `orchestrator` | `chat:<id>`. */
+  origin = "human",
 ): Promise<MessageDto> {
   const [row] = await db
     .insert(messages)
-    .values({ sessionId, role })
+    .values({ sessionId, role, origin })
     .returning();
   const dto: MessageDto = {
     id: row.id,
     sessionId: row.sessionId,
     role: row.role as MessageDto["role"],
     createdAt: row.createdAt.toISOString(),
+    origin: row.origin || "human",
     parts: [],
   };
   broadcastToSession(sessionId, { type: "message.created", sessionId, message: dto });

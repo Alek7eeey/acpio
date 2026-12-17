@@ -168,6 +168,12 @@ function mergedSpend(
     coldMissTokens: pick("coldMissTokens"),
   };
 }
+/** Whether the harness opened this chat as a workspace task's orchestrator. */
+function carriedOrchestrator(params: Record<string, unknown>): boolean {
+  const meta = params._meta;
+  return Boolean(meta && typeof meta === "object" && (meta as Record<string, unknown>).orchestrator === true);
+}
+
 /** First text part of a prompt's content blocks — what `/skill` matching sees. */
 /** The session file, or null when the id could not name one. */
 function safeSessionFile(stateDir: string, sessionId: string): string | null {
@@ -401,6 +407,8 @@ export function systemPrompt(
   thinkingInstructions: string,
   /** The repository's own rules, already rendered (see `projectRules.ts`). */
   projectRules = "",
+  /** This chat leads a workspace task: the orchestrator's tools and rules. */
+  orchestrator = false,
 ): string {
   // The prompt speaks the UI language: every fixed line below has its Russian
   // twin, so a reader flipping the language reads rules in their own.
@@ -481,6 +489,43 @@ export function systemPrompt(
           t(
             `MCP servers connected: ${mcp.servers.join(", ")} — their tools are prefixed \`mcp__\`.`,
             `MCP-серверы подключены: ${mcp.servers.join(", ")} — их инструменты с префиксом \`mcp__\`.`,
+          ),
+        ]
+      : []),
+    ...(orchestrator
+      ? [
+          "",
+          t(
+            "You are the orchestrator of a workspace task: you move it stage by stage through chats that do the work.",
+            "Ты — оркестратор задачи в воркспейсе: ведёшь её по стадиям через чаты-исполнители.",
+          ),
+          t(
+            "- The task context is `.acpio/context` (brief.md, flow.md, reports/, `from/<id>` — live links to related tasks). Your tasks: `.acpio/tasks/<id>`.",
+            "- Контекст задачи — `.acpio/context` (brief.md, flow.md, reports/, `from/<id>` — живые ссылки на связанные задачи). Твои задачи: `.acpio/tasks/<id>`.",
+          ),
+          t(
+            "- Chats: `spawn_chat` opens a chat in the task environment with a brief; `chat_wait` waits for it to finish (or ask a human); `chat_result` reads its last answer and the report files; `chat_read` — last lines; `chat_send` — continue it.",
+            "- Чаты: `spawn_chat` заводит чат в окружении задачи с заданием; `chat_wait` ждёт конца хода (или вопроса человеку); `chat_result` читает последний ответ и файлы reports/; `chat_read` — последние реплики; `chat_send` — продолжить.",
+          ),
+          t(
+            "- Do not edit code yourself: you move stages, open chats and ask the human. A stage leaves its result in `reports/` — hand the next chat the file path, never a retelling.",
+            "- Сам не правь код: ты двигаешь стадии, заводишь чаты и спрашиваешь человека. Результат стадии — файл в `reports/`; в следующий чат передавай путь к файлу, а не пересказ.",
+          ),
+          t(
+            "- Environment: `lease_env` takes one from the pool or clones the repos (`task/<id>` branch); `release_env` returns it; `lease_resource` leases a port or named resource; `register_env` binds a hand-made env.",
+            "- Окружение: `lease_env` берёт из пула или клонирует репо (ветка `task/<id>`); `release_env` возвращает в пул; `lease_resource` арендует порт или именованный ресурс; `register_env` привязывает окружение, сделанное руками.",
+          ),
+          t(
+            "- Stages: `stage_move(taskId, to)` — the server checks the edge; an edge with `gate: human` refuses an agent: ask with `ask_human` and let the person take it. A `decision` node opens no chat.",
+            "- Стадии: `stage_move(taskId, to)` — сервер проверяет переход; переход с `gate: human` агенту запрещён: спроси через `ask_human`, пусть человек сам нажмёт переход. Узел-решение чат не открывает.",
+          ),
+          t(
+            "- Tasks: `create_task` (if the workspace allows it), `task_list`, `task_wait`, `task_send`, `task_close`. A closed task's chats are done.",
+            "- Задачи: `create_task` (если в воркспейсе разрешено), `task_list`, `task_wait`, `task_send`, `task_close`. Закрытая задача — её чаты закончены.",
+          ),
+          t(
+            "- Change the flow only by draft: `flow_edit(patch, reason)` — a person accepts it. Ask the human with `ask_human` when the decision is theirs.",
+            "- Флоу меняется только черновиком: `flow_edit(patch, reason)` — применяет человек. Спрашивай человека через `ask_human`, когда решение его.",
           ),
         ]
       : []),
@@ -1021,7 +1066,12 @@ export class BuiltinAgent implements InProcessAgentTransport {
      * switch would.
      */
     subagents: BuiltinSubagentsSetting;
+    /** The chat leads a workspace task — orchestrator tools are declared. */
+    orchestrator: boolean;
   } | null = null;
+  /** Set at `session/new` from `_meta.orchestrator` (a head property, frozen
+   *  by `freezeHead` on the first turn and never re-read mid-chat). */
+  private orchestratorLive = false;
   /**
    * The MCP declarations this chat's first turn sent, in the order it sent them
    * — the other half of the head, and the one the servers write.
@@ -1268,6 +1318,8 @@ export class BuiltinAgent implements InProcessAgentTransport {
           false,
           params.mcpServers,
           carriedSpend(params),
+          "",
+          carriedOrchestrator(params),
         );
       case "session/load": {
         const requested = String(params.sessionId ?? "");
@@ -1285,6 +1337,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
           // An edit names the turn it rewrites; the history is cut there instead
           // of being thrown away with the session (see `openSession`).
           rewindPoint(params),
+          carriedOrchestrator(params),
         );
       }
       case "session/prompt":
@@ -1352,6 +1405,8 @@ export class BuiltinAgent implements InProcessAgentTransport {
      * 655f80a6 asked `/grill-me` after an edit and got "назовите предмет").
      */
     rewindTo = "",
+    /** The harness opened this chat as a workspace task's orchestrator. */
+    orchestrator = false,
   ) {
     const loaded = restore ? loadBuiltinSession(this.opts.stateDir, sessionId) : undefined;
     const cut = rewindTo ? loaded?.turns?.[rewindTo] : undefined;
@@ -1464,7 +1519,10 @@ export class BuiltinAgent implements InProcessAgentTransport {
     // …and the settings the head is written from, for the very same reason: a
     // transport built again mid-chat (a restart, a settings save) must resume on
     // the bytes the provider has cached, not on the settings as they are now.
-    this.frozenHead = stored?.promptHead ? { ...stored.promptHead } : null;
+    this.frozenHead = stored?.promptHead
+      ? { ...stored.promptHead, orchestrator: stored.promptHead.orchestrator === true }
+      : null;
+    this.orchestratorLive = orchestrator || stored?.promptHead?.orchestrator === true || this.orchestratorLive;
     // …and the declarations themselves, for the same reason: the servers may
     // answer differently on this boot, and the provider's cache holds the ones
     // the chat already sent.
@@ -2844,6 +2902,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
         pruneReasoning: live.builtinPruneReasoning,
         respectReasoningHistory: live.builtinRespectReasoningHistory !== false,
         subagents: live.builtinSubagents ?? DEFAULT_BUILTIN_SUBAGENTS,
+        orchestrator: this.orchestratorLive,
       };
       this.persist();
     }
@@ -2916,6 +2975,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
       head.extraInstructions,
       THINKING_INSTRUCTIONS[head.thinking],
       this.frozenRules ?? "",
+      head.orchestrator === true,
     );
     const tools = {
       ...createBuiltinTools({
@@ -2930,6 +2990,9 @@ export class BuiltinAgent implements InProcessAgentTransport {
           ? { settings: head.subagents, bridge: () => this.activeSubagents }
           : undefined,
         plan: planTool ? this.planBridge() : undefined,
+        // Only an orchestrator gets the board tools; a child chat never does
+        // (its own toolset is built from `createBuiltinTools` with no flag).
+        orchestrator: head.orchestrator === true,
         readOnly: opts.readOnly === true,
         // Same channel as the MCP tools: `read` on a picture hands the bytes to
         // the turn, which puts them right after that call's result.

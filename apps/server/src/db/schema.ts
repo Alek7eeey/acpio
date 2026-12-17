@@ -48,6 +48,12 @@ export const sessions = sqliteTable("sessions", {
     .$defaultFn(() => []),
   /** Latest ACP-reported token/context usage (null until/if reported). */
   usage: text("usage", { mode: "json" }),
+  /** Board task this chat belongs to (null = a regular chat). */
+  taskId: text("task_id"),
+  /** Flow node this chat was opened for (a stage chat); null = outside the flow. */
+  nodeId: text("node_id"),
+  /** Chat that spawned this one (orchestrator → child). */
+  parentSessionId: text("parent_session_id"),
   /** Model pinned to this chat at creation; empty means follow settings (legacy rows). */
   model: text("model").notNull().default(""),
   modelParams: text("model_params", { mode: "json" })
@@ -90,6 +96,8 @@ export const messages = sqliteTable("messages", {
     .notNull()
     .references(() => sessions.id, { onDelete: "cascade" }),
   role: text("role").notNull(),
+  /** Who put the message in: `human` | `orchestrator` | `chat:<id>`. */
+  origin: text("origin").notNull().default("human"),
   createdAt: createdAt(),
   /** Set when the reader rewrote the message; NULL for one sent once. */
   editedAt: integer("edited_at", { mode: "timestamp_ms" }),
@@ -121,6 +129,137 @@ export const boards = sqliteTable("boards", {
   name: text("name").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: createdAt(),
+});
+
+/** A board card's task: what the card IS, apart from the chat that leads it. */
+export const boardTasks = sqliteTable("board_tasks", {
+  id: id(),
+  boardId: text("board_id").notNull(),
+  /** Workspace folder this task belongs to (the board folder's cwd). */
+  cwd: text("cwd").notNull().default(""),
+  title: text("title").notNull().default(""),
+  description: text("description").notNull().default(""),
+  flowVersion: integer("flow_version"),
+  nodeId: text("node_id"),
+  /** Chat that leads the task (null = no orchestrator). */
+  leadSessionId: text("lead_session_id"),
+  /** Chat whose `create_task` produced this task (null = made by a human). */
+  createdBySessionId: text("created_by_session_id"),
+  sourceTaskId: text("source_task_id"),
+  /** `data/task-context/<id>` — where `.acpio/context` points. */
+  contextDir: text("context_dir").notNull().default(""),
+  externalRef: text("external_ref"),
+  state: text("state").notNull().default("open"),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** Journal of a task: stage moves, approvals, questions, creation. */
+export const taskEvents = sqliteTable("task_events", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  kind: text("kind").notNull(),
+  fromNode: text("from_node"),
+  toNode: text("to_node"),
+  /** `human` or the session id that acted. */
+  by: text("by").notNull().default("human"),
+  note: text("note").notNull().default(""),
+  payload: text("payload", { mode: "json" }),
+  at: integer("at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** A folder that became a workspace: its orchestrator switches and env pool. */
+export const workspaces = sqliteTable("workspaces", {
+  cwd: text("cwd").primaryKey(),
+  canCreateTasks: integer("can_create_tasks", { mode: "boolean" }).notNull().default(true),
+  maxActiveTasks: integer("max_active_tasks"),
+  maxChildChats: integer("max_child_chats"),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const workspaceRepos = sqliteTable("workspace_repos", {
+  id: id(),
+  cwd: text("cwd").notNull(),
+  name: text("name").notNull().default(""),
+  /** Path of the source repository on disk (cloned from). */
+  path: text("path").notNull().default(""),
+  branch: text("branch").notNull().default(""),
+  role: text("role").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const workspaceResources = sqliteTable("workspace_resources", {
+  id: id(),
+  cwd: text("cwd").notNull(),
+  kind: text("kind").notNull(),
+  /** Value template for named kinds: `acpio_<task>_<n>`. Empty for `port`. */
+  template: text("template").notNull().default(""),
+  rangeFrom: integer("range_from"),
+  rangeTo: integer("range_to"),
+  /** How many units one task leases when it asks (`port`: 2). */
+  perTask: integer("per_task").notNull().default(1),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const workspaceEnvs = sqliteTable("workspace_envs", {
+  id: id(),
+  cwd: text("cwd").notNull(),
+  path: text("path").notNull(),
+  /** new | ready | used | unknown */
+  state: text("state").notNull().default("new"),
+  /** Task currently holding the env (null = free in the pool). */
+  taskId: text("task_id"),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** Server-adjudicated leases: `UNIQUE(cwd, kind, value)` keeps two tasks off
+ *  the same port/db/env at once. */
+export const resourceLeases = sqliteTable("resource_leases", {
+  id: id(),
+  cwd: text("cwd").notNull(),
+  kind: text("kind").notNull(),
+  value: text("value").notNull(),
+  taskId: text("task_id").notNull(),
+  envId: text("env_id"),
+  createdAt: createdAt(),
+});
+
+export const flowVersions = sqliteTable("flow_versions", {
+  cwd: text("cwd").notNull(),
+  version: integer("version").notNull(),
+  /** JSON FlowBody. */
+  body: text("body", { mode: "json" }).notNull(),
+  author: text("author").notNull().default("human"),
+  reason: text("reason").notNull().default(""),
+  createdAt: createdAt(),
+});
+
+export const flowDrafts = sqliteTable("flow_drafts", {
+  id: id(),
+  cwd: text("cwd").notNull(),
+  baseVersion: integer("base_version").notNull(),
+  /** JSON FlowPatch. */
+  patch: text("patch", { mode: "json" }).notNull(),
+  author: text("author").notNull().default("human"),
+  reason: text("reason").notNull().default(""),
+  /** draft | accepted | rejected | stale */
+  status: text("status").notNull().default("draft"),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
 });
 
 /** The board's configured project folders, in display/group order. */

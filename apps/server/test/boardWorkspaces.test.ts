@@ -1,0 +1,286 @@
+// Board workspaces through the doors the UI uses: a workspace folder, a task
+// created from the board form, the task's flow (edges, gates, drafts), its
+// environment (clone + leases) and the card the board reads back.
+
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import type { FastifyInstance } from "fastify";
+import type { FlowBody, SessionDto, TaskDetailDto, WorkspaceDto } from "@acpio/shared";
+import { buildApp, useResetDb } from "./test-utils.js";
+import * as boardWs from "../src/services/boardWorkspaces.js";
+import { enrichBoardCards } from "../src/services/boardCards.js";
+import { listBoardSessions } from "../src/services/sessions.js";
+
+let app: FastifyInstance;
+let tmp: string;
+let prevContextRoot: string | undefined;
+
+function git(args: string[], cwd: string) {
+  execFileSync("git", args, { cwd, stdio: "ignore" });
+}
+
+/** A real git repository with one commit — what `lease_env` clones. */
+function makeRepo(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true });
+  git(["init", "-q", "-b", "main"], dir);
+  git(["config", "user.email", "t@example.com"], dir);
+  git(["config", "user.name", "T"], dir);
+  fs.writeFileSync(path.join(dir, "README.md"), "hello\n");
+  git(["add", "."], dir);
+  git(["commit", "-q", "-m", "init"], dir);
+  return dir;
+}
+
+async function newBoard(cwd: string): Promise<string> {
+  const res = await app.inject({ method: "POST", url: "/api/boards", payload: { name: "Доска" } });
+  const board = res.json() as { id: string };
+  const put = await app.inject({
+    method: "PUT",
+    url: `/api/boards/${board.id}/folders`,
+    payload: { cwds: [cwd] },
+  });
+  expect(put.statusCode).toBe(200);
+  return board.id;
+}
+
+async function createWorkspace(cwd: string): Promise<WorkspaceDto> {
+  const res = await app.inject({ method: "POST", url: "/api/workspaces", payload: { cwd } });
+  expect(res.statusCode).toBe(200);
+  return res.json() as WorkspaceDto;
+}
+
+async function newCard(boardId: string, cwd: string, title: string): Promise<SessionDto> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/sessions",
+    payload: { boardId, cwd, provider: "builtin", title, taskDescription: "сделать" },
+  });
+  expect(res.statusCode).toBe(200);
+  return res.json() as SessionDto;
+}
+
+describe("board workspaces", () => {
+  beforeEach(async () => {
+    app = await buildApp();
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "acpio-bw-"));
+    prevContextRoot = process.env.ACPIO_TASK_CONTEXT_DIR;
+    process.env.ACPIO_TASK_CONTEXT_DIR = path.join(tmp, "task-context");
+  });
+  // After `buildApp` — the wipe needs the tables the schema just created.
+  useResetDb();
+  afterEach(async () => {
+    await app.close();
+    if (prevContextRoot === undefined) delete process.env.ACPIO_TASK_CONTEXT_DIR;
+    else process.env.ACPIO_TASK_CONTEXT_DIR = prevContextRoot;
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      /* junctions on Windows may hold the dir for a moment */
+    }
+  });
+
+  it("a board card is a task with its context folder and flow version", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Первая");
+
+    const detail = await app.inject({ method: "GET", url: `/api/tasks/${card.id}` });
+    expect(detail.statusCode).toBe(200);
+    const dto = detail.json() as TaskDetailDto;
+    expect(dto.task.leadSessionId).toBe(card.id);
+    expect(dto.task.flowVersion).toBe(1);
+    expect(dto.chats.map((c) => c.id)).toContain(card.id);
+    // `.acpio/context` points at the task's context folder
+    expect(fs.existsSync(path.join(cwd, ".acpio", "context", "brief.md"))).toBe(true);
+    expect(fs.existsSync(path.join(cwd, ".acpio", "context", "flow.md"))).toBe(true);
+
+    // The board list carries the task link and the lead for the card.
+    const list = await app.inject({ method: "GET", url: `/api/sessions?boardId=${boardId}` });
+    const cards = list.json() as SessionDto[];
+    const mine = cards.find((c) => c.id === card.id)!;
+    expect(mine.taskId).toBe(dto.task.id);
+    expect(mine.leadSessionId).toBe(card.id);
+  });
+
+  it("a human move takes a human gate and appends a chat-node event", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+    const task = (await boardWs.getTask(card.id))!;
+
+    // A task with no stage starts at any node: `ana` is an entry.
+    const first = await boardWs.moveTaskStage(task.id, "ana", { by: "human" });
+    expect(first.ok).toBe(true);
+    // No edge ana → done exists → refused even for a person.
+    const bad = await boardWs.moveTaskStage(task.id, "done", { by: "human" });
+    expect(bad.ok).toBe(false);
+    // `ana → dev` is auto: an agent passes.
+    const second = await boardWs.moveTaskStage(task.id, "dev", { by: "session-1" });
+    expect(second.ok).toBe(true);
+    // `rev → done` is a human gate: an agent is refused, a person passes.
+    const third = await boardWs.moveTaskStage(task.id, "rev", { by: "session-1" });
+    expect(third.ok).toBe(true);
+    const blocked = await boardWs.moveTaskStage(task.id, "done", { by: "session-1" });
+    expect(blocked.ok).toBe(false);
+    expect(!blocked.ok && blocked.error).toMatch(/человека/);
+    const taken = await boardWs.moveTaskStage(task.id, "done", { by: "human" });
+    expect(taken.ok).toBe(true);
+
+    const events = await boardWs.listEvents(task.id);
+    expect(events.filter((e) => e.kind === "move").length).toBe(4);
+    expect(events.filter((e) => e.kind === "approve").length).toBe(1);
+    expect((await boardWs.getTask(task.id))?.nodeId).toBe("done");
+  });
+
+  it("flow drafts: an agent proposes, a person accepts; a stale draft is refused", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const latest = (await boardWs.latestFlow(cwd))!;
+    const body: FlowBody = {
+      nodes: [...latest.body.nodes, { id: "qa", title: "QA", kind: "chat", instructions: "Проверь" }],
+      edges: [...latest.body.edges.filter((e) => !(e.from === "rev" && e.to === "done")), { from: "rev", to: "qa", gate: "auto" }, { from: "qa", to: "done", gate: "human" }],
+    };
+    const draft = await boardWs.createDraft(cwd, { patch: { nodes: body.nodes, edges: body.edges }, author: "chat-1", reason: "нужен QA" });
+    expect(draft.baseVersion).toBe(1);
+    // An invalid patch is refused outright.
+    await expect(boardWs.createDraft(cwd, { patch: { edges: [{ from: "ana", to: "nope", gate: "auto" }] }, author: "chat-1" })).rejects.toThrow();
+
+    const accepted = await boardWs.acceptDraft(draft.id);
+    expect(accepted.ok).toBe(true);
+    const v2 = (await boardWs.latestFlow(cwd))!;
+    expect(v2.version).toBe(2);
+    expect(v2.body.nodes.some((n) => n.id === "qa")).toBe(true);
+    expect(v2.author).toBe("chat-1");
+
+    // A draft written against v2 can no longer be accepted once v3 is current.
+    const stale = await boardWs.createDraft(cwd, {
+      patch: { nodes: v2.body.nodes.map((n) => (n.id === "ana" ? { ...n, title: "Анализ" } : n)) },
+      author: "chat-2",
+    });
+    await boardWs.saveFlowVersion(cwd, v2.body, { author: "human", reason: "правка" });
+    const refused = await boardWs.acceptDraft(stale.id);
+    expect(refused.ok).toBe(false);
+    expect(!refused.ok && refused.draft.status).toBe("stale");
+  });
+
+  it("lease_env clones the workspace repos, leases ports, and the pool returns it", async () => {
+    const wsDir = path.join(tmp, "ws");
+    fs.mkdirSync(wsDir, { recursive: true });
+    const repoA = makeRepo(path.join(tmp, "repo-a"));
+    const boardId = await newBoard(wsDir);
+    await createWorkspace(wsDir);
+    await app.inject({ method: "POST", url: "/api/workspaces/repos", payload: { cwd: wsDir, path: repoA, name: "a" } });
+    await app.inject({
+      method: "POST",
+      url: "/api/workspaces/resources",
+      payload: { cwd: wsDir, kind: "port", rangeFrom: 8400, rangeTo: 8400 + 1, perTask: 2 },
+    });
+    const card = await newCard(boardId, wsDir, "Задача с окружением");
+    const task = (await boardWs.getTask(card.id))!;
+
+    const leased = await boardWs.leaseEnv(task.id);
+    expect(leased.ok).toBe(true);
+    if (!leased.ok) return;
+    expect(leased.reused).toBe(false);
+    expect(leased.env.path).toBe(path.join(wsDir, "clones", `ws@${task.id}-1`));
+    // real clone on the task branch, with .acpio excluded from git status
+    expect(fs.existsSync(path.join(leased.env.path, "README.md"))).toBe(true);
+    const branch = execFileSync("git", ["-C", leased.env.path, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
+    expect(branch).toBe(`task/${task.id}`);
+    expect(fs.readFileSync(path.join(leased.env.path, ".git", "info", "exclude"), "utf8")).toContain(".acpio/");
+    // resources: two ports, unique
+    const leases = await boardWs.listTaskLeases(task.id);
+    expect(leases.map((l) => l.value).sort()).toEqual(["8400", "8401"]);
+    // manifest written under .acpio/envs inside the env
+    expect(fs.existsSync(path.join(leased.env.path, ".acpio", "envs", "manifest.md"))).toBe(true);
+
+    // A second task gets different ports from the same range → exhausted.
+    const card2 = await newCard(boardId, wsDir, "Вторая");
+    const task2 = (await boardWs.getTask(card2.id))!;
+    const second = await boardWs.leaseEnv(task2.id);
+    expect(second.ok).toBe(false);
+
+    // Release: env returns to the pool, its leases are freed.
+    const released = await boardWs.releaseEnv(leased.env.id, "used");
+    expect(released?.taskId).toBeNull();
+    expect(released?.state).toBe("used");
+    expect(await boardWs.listTaskLeases(task.id)).toEqual([]);
+
+    // Now the second task takes the free env from the pool (not a new clone).
+    const fromPool = await boardWs.leaseEnv(task2.id);
+    expect(fromPool.ok).toBe(true);
+    if (fromPool.ok) {
+      expect(fromPool.reused).toBe(true);
+      expect(fromPool.env.id).toBe(leased.env.id);
+    }
+  });
+
+  it("no repos → lease_env says why; a card deleted takes its task with it", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Без репо");
+    const task = (await boardWs.getTask(card.id))!;
+    const none = await boardWs.leaseEnv(task.id);
+    expect(none.ok).toBe(false);
+    expect(!none.ok && none.error).toMatch(/репозитория/);
+
+    const del = await app.inject({ method: "DELETE", url: `/api/sessions/${card.id}` });
+    expect(del.statusCode).toBe(200);
+    expect(await boardWs.getTask(card.id)).toBeNull();
+  });
+
+  it("a lead chat's running state and stage reach its card", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const lead = await newCard(boardId, cwd, "Оркестратор");
+    const leadTask = (await boardWs.getTask(lead.id))!;
+    // A second card led by the same orchestrator chat.
+    const otherTask = await boardWs.createTask({
+      boardId,
+      cwd,
+      title: "Вторая под тем же оркестратором",
+      leadSessionId: lead.id,
+    });
+    const card2 = await newCard(boardId, cwd, "Вторая");
+    await boardWs.tagSession(card2.id, { taskId: otherTask.id });
+    await boardWs.moveTaskStage(otherTask.id, "ana", { by: "human" });
+
+    const cards = await enrichBoardCards(await listBoardSessions(boardId));
+    const view = cards.find((c) => c.id === card2.id)!;
+    expect(view.leadSessionId).toBe(lead.id);
+    expect(view.taskId).toBe(otherTask.id);
+    expect(view.stage).toEqual({ id: "ana", title: "Аналитика" });
+    // Its own row is idle: the card reads the orchestrator's life instead.
+    expect(view.status).toBe("idle");
+    expect(leadTask.leadSessionId).toBe(lead.id);
+  });
+
+  it("an orchestrator is a chat that leads a task in a workspace", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    const boardId = await newBoard(cwd);
+    const plain = await newCard(boardId, cwd, "Без воркспейса");
+    expect(await boardWs.isOrchestratorChat(plain.id)).toBe(false);
+    await createWorkspace(cwd);
+    const inWs = await newCard(boardId, cwd, "В воркспейсе");
+    expect(await boardWs.isOrchestratorChat(inWs.id)).toBe(true);
+    const other = await app.inject({
+      method: "POST",
+      url: "/api/sessions",
+      payload: { provider: "builtin", cwd, title: "Обычный чат" },
+    });
+    expect(await boardWs.isOrchestratorChat((other.json() as SessionDto).id)).toBe(false);
+  });
+});

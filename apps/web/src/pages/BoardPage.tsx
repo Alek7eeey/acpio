@@ -33,8 +33,11 @@ import {
   type SessionDto,
   type SlashCommandDto,
   type TaskAttachmentDto,
+  type WorkspaceDto,
 } from "@acpio/shared";
 import { AttachDialog } from "../components/AttachDialog";
+import { BoardFlowView } from "../components/BoardFlowView";
+import { WorkspaceModal } from "../components/WorkspaceModal";
 import { BoardColumnsDialog, pickBoardColumn } from "../components/BoardColumnsDialog";
 import { BoardTaskPeek } from "../components/BoardTaskPeek";
 import { ModelPicker } from "../components/ModelPicker";
@@ -1735,6 +1738,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     null,
   );
 
+  /** Board | Flow view: the same cards grouped by the chat's life or by the
+   *  task's stage on the workspace flow. */
+  const [boardView, setBoardView] = useState<"board" | "flow">("board");
+  /** Folders made workspaces (stage badges, the flow view, the folder menu). */
+  const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
+  const [workspaceCwd, setWorkspaceCwd] = useState<string | null>(null);
+  const loadWorkspaces = useCallback(() => {
+    void api.listWorkspaces().then(setWorkspaces, () => undefined);
+  }, []);
+  useEffect(() => {
+    loadWorkspaces();
+  }, [loadWorkspaces, boardId, board?.folders.length]);
+
   const [filterCwd, setFilterCwdState] = useState<string | null>(() =>
     boardId ? boardFilterCwd[boardId] ?? null : null,
   );
@@ -2455,6 +2471,14 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
    * re-seeding would copy it into the input on every reopen.
    */
   const openTask = async (task: SessionDto, provider?: AgentProvider) => {
+    // A task led by another chat (an orchestrator): the click opens the chat
+    // that owns its work — the card's own empty row is not a chat to read.
+    if (task.leadSessionId && task.leadSessionId !== task.id) {
+      if (boardId) boardOriginByBoard[boardId] = task.id;
+      navigate("/chat");
+      await selectSession(task.leadSessionId);
+      return;
+    }
     const description = task.taskDescription?.trim();
     if (!task.startedAt && description && !readComposerDraft(task.id)) {
       setComposerDraft(task.id, description);
@@ -3551,6 +3575,47 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           <span className={styles.chip} title={task.cwd}>
             {folderLabel(task.cwd, task.cwd)}
           </span>
+          {/* The flow stage the task stands on (the card is the task, not its chat). */}
+          {task.stage ? (
+            <span className={styles.stageBadge} title={t("boardWs.taskStage")}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M5 12h14M13 6l6 6-6 6"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {task.stage.title}
+            </span>
+          ) : null}
+          {/* One orchestrator leads several cards: the chip names the lead
+              chat and opens it; its caret is the card's own menu. */}
+          {task.leadSessionId && task.leadSessionId !== task.id ? (
+            <span className={styles.leadChip} title={t("boardWs.leadChipHint")}>
+              <button
+                type="button"
+                className={styles.leadChipBtn}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (boardId) boardOriginByBoard[boardId] = task.id;
+                  navigate("/chat");
+                  void selectSession(task.leadSessionId!);
+                }}
+              >
+                {t("boardWs.leadChip")}
+              </button>
+              <button
+                type="button"
+                className={styles.leadChipCaret}
+                aria-label={t("common.more")}
+                onClick={(e) => openTaskMenu(e, task)}
+              >
+                ▾
+              </button>
+            </span>
+          ) : null}
           {/* A starred card says so with a small heart and nothing else —
               the mark is read at a glance, not pressed: the card's menu is
               where the star is set and dropped. */}
@@ -4164,7 +4229,46 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           </div>
         )}
 
-        <div ref={columnsRef} className={styles.columns} onScroll={saveScroll}>
+        {/* Board | Flow: the same cards grouped by the chat's life or by the
+            task's stage. */}
+        <div className={styles.viewSwitch} role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={boardView === "board"}
+            className={`${styles.viewSwitchBtn} ${boardView === "board" ? styles.viewSwitchOn : ""}`}
+            onClick={() => setBoardView("board")}
+          >
+            {t("boardWs.viewBoard")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={boardView === "flow"}
+            className={`${styles.viewSwitchBtn} ${boardView === "flow" ? styles.viewSwitchOn : ""}`}
+            onClick={() => setBoardView("flow")}
+          >
+            {t("boardWs.viewFlow")}
+          </button>
+        </div>
+        {boardView === "flow" && (
+          <BoardFlowView
+            cwds={groups.map((g) => g.cwd)}
+            workspaces={workspaces}
+            tasks={visibleTasks}
+            onOpenTask={(task) => void openTask(task)}
+            onChanged={() => {
+              if (boardId) void refreshBoardSessions(boardId);
+            }}
+          />
+        )}
+
+        <div
+          ref={columnsRef}
+          className={styles.columns}
+          onScroll={saveScroll}
+          style={boardView === "flow" ? { display: "none" } : undefined}
+        >
           {boardColumns.map((column) => {
             const lane = columns[column.id] ?? EMPTY_TASKS;
             const cards = filterCwd ? lane.filter((task) => task.cwd === filterCwd) : lane;
@@ -4935,9 +5039,22 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             void openTask(task);
           }}
           onClose={() => setPeek(null)}
+          onTaskChanged={() => {
+            if (boardId) void refreshBoardSessions(boardId);
+          }}
         />
       ) : null}
 
+      {workspaceCwd && (
+        <WorkspaceModal
+          cwd={workspaceCwd}
+          onClose={() => setWorkspaceCwd(null)}
+          onChanged={() => {
+            loadWorkspaces();
+            if (boardId) void refreshBoardSessions(boardId);
+          }}
+        />
+      )}
       {folderMenu &&
         createPortal(
           <div
@@ -4965,6 +5082,28 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 />
               </svg>
               {t("chat.boardAddTask")}
+            </button>
+            {/* A folder made a workspace: its orchestrator switches, env pool
+                and flow live in one dialog (the wizard creates it). */}
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuItem}
+              onClick={() => {
+                const cwd = folderMenu.cwd;
+                setFolderMenu(null);
+                setWorkspaceCwd(cwd);
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9ZM12 12l8-4.5M12 12 4 7.5M12 12v9"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {t("boardWs.workspace")}
             </button>
             <button
               type="button"

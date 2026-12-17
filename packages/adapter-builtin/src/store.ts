@@ -147,6 +147,9 @@ export interface BuiltinStoredSession {
      * this roster, so a subagent added mid-chat arrives with the next chat.
      */
     subagents: BuiltinSubagentsSetting;
+    /** The chat leads a task in a workspace: its orchestrator tools and prompt
+     *  block are frozen with the head — a turn cannot make a chat one. */
+    orchestrator?: boolean;
   };
   /**
    * The MCP tool declarations this chat's first turn sent — the half of the head
@@ -311,6 +314,9 @@ export function loadBuiltinSession(stateDir: string, sessionId: string): Builtin
             pruneReasoning: headRaw.pruneReasoning as BuiltinReasoningPolicy,
             respectReasoningHistory: headRaw.respectReasoningHistory,
             subagents: normalizeBuiltinSubagents(headRaw.subagents),
+            // Kept only when set: a head written before orchestrators existed
+            // still round-trips byte for byte.
+            ...(headRaw.orchestrator === true ? { orchestrator: true } : {}),
           }
         : undefined;
     const count = (value: unknown) =>

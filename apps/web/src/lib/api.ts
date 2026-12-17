@@ -30,6 +30,16 @@ import type {
   SessionDetailDto,
   SessionDto,
   HarnessSessionDto,
+  BoardTaskDto,
+  FlowBody,
+  FlowDraftDto,
+  FlowNode,
+  FlowVersionDto,
+  TaskDetailDto,
+  WorkspaceDto,
+  WorkspaceEnvDto,
+  WorkspaceRepoDto,
+  WorkspaceResourceDto,
 } from "@acpio/shared";
 
 export type MessageSearchHit = {
@@ -425,6 +435,89 @@ export const api = {
     request<{ ok: boolean; boards: BoardDto[] }>(`/api/boards/${id}`, { method: "DELETE" }),
   listBoardSessions: (boardId: string) =>
     request<SessionDto[]>(`/api/sessions?boardId=${encodeURIComponent(boardId)}`),
+  // ── board workspaces: tasks, flow, env pool ──────────────────────────────
+  listWorkspaces: () =>
+    request<{ workspaces: WorkspaceDto[] }>("/api/workspaces").then((r) => r.workspaces),
+  getWorkspace: (cwd: string) =>
+    request<WorkspaceDto>(`/api/workspaces/one?cwd=${encodeURIComponent(cwd)}`),
+  createWorkspace: (cwd: string) =>
+    request<WorkspaceDto>("/api/workspaces", { method: "POST", body: JSON.stringify({ cwd }) }),
+  updateWorkspace: (
+    cwd: string,
+    patch: { canCreateTasks?: boolean; maxActiveTasks?: number | null; maxChildChats?: number | null },
+  ) =>
+    request<WorkspaceDto>("/api/workspaces", {
+      method: "PATCH",
+      body: JSON.stringify({ cwd, ...patch }),
+    }),
+  deleteWorkspace: (cwd: string) =>
+    request<{ ok: boolean }>(`/api/workspaces?cwd=${encodeURIComponent(cwd)}`, { method: "DELETE" }),
+  addWorkspaceRepo: (
+    cwd: string,
+    body: { name?: string; path: string; branch?: string; role?: string },
+  ) =>
+    request<WorkspaceRepoDto>("/api/workspaces/repos", {
+      method: "POST",
+      body: JSON.stringify({ cwd, ...body }),
+    }),
+  updateWorkspaceRepo: (id: string, patch: { name?: string; path?: string; branch?: string; role?: string }) =>
+    request<WorkspaceRepoDto>(`/api/workspaces/repos/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteWorkspaceRepo: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspaces/repos/${id}`, { method: "DELETE" }),
+  addWorkspaceResource: (
+    cwd: string,
+    body: { kind: string; template?: string; rangeFrom?: number | null; rangeTo?: number | null; perTask?: number },
+  ) =>
+    request<WorkspaceResourceDto>("/api/workspaces/resources", {
+      method: "POST",
+      body: JSON.stringify({ cwd, ...body }),
+    }),
+  updateWorkspaceResource: (
+    id: string,
+    patch: { kind?: string; template?: string; rangeFrom?: number | null; rangeTo?: number | null; perTask?: number },
+  ) =>
+    request<WorkspaceResourceDto>(`/api/workspaces/resources/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteWorkspaceResource: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspaces/resources/${id}`, { method: "DELETE" }),
+  releaseWorkspaceEnv: (envId: string, state?: "used" | "ready" | "unknown") =>
+    request<WorkspaceEnvDto>("/api/workspaces/envs/release", {
+      method: "POST",
+      body: JSON.stringify({ envId, state }),
+    }),
+  getFlow: (cwd: string) =>
+    request<{ versions: FlowVersionDto[]; drafts: FlowDraftDto[]; latest: FlowVersionDto | null; default: FlowBody }>(
+      `/api/flows?cwd=${encodeURIComponent(cwd)}`,
+    ),
+  saveFlow: (cwd: string, body: FlowBody, reason?: string) =>
+    request<FlowVersionDto>("/api/flows", {
+      method: "POST",
+      body: JSON.stringify({ cwd, body, reason }),
+    }),
+  acceptFlowDraft: (id: string) =>
+    request<{ ok: boolean; flow: FlowVersionDto }>(`/api/flows/drafts/${id}/accept`, {
+      method: "POST",
+    }),
+  rejectFlowDraft: (id: string) =>
+    request<FlowDraftDto>(`/api/flows/drafts/${id}/reject`, { method: "POST" }),
+  getTask: (id: string) => request<TaskDetailDto>(`/api/tasks/${id}`),
+  moveTaskStage: (id: string, to: string, note?: string) =>
+    request<{ ok: boolean; task: BoardTaskDto; chatId?: string; node: FlowNode; gate: string | null }>(
+      `/api/tasks/${id}/stage`,
+      { method: "POST", body: JSON.stringify({ to, note }) },
+    ),
+  closeTask: (id: string, note?: string) =>
+    request<{ ok: boolean; task: BoardTaskDto }>(`/api/tasks/${id}/close`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    }),
+  deleteTask: (id: string) =>
+    request<{ ok: boolean }>(`/api/tasks/${id}`, { method: "DELETE" }),
   listHarnessSessions: (provider: AgentProvider, cwd?: string) => {
     const q = new URLSearchParams({ provider });
     if (cwd?.trim()) q.set("cwd", cwd.trim());

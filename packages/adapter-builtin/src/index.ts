@@ -150,6 +150,9 @@ export const builtinAdapter: HarnessAdapter = {
     // `apply_plan`'s gate: the approval card the panel draws around the plan
     // the reader is being asked about (see `PlanBridge`).
     "builtin/plan_approval": "create_plan",
+    // The orchestrator's own RPC: the server answers it (board tasks, flow,
+    // tickets, env leases) and it never becomes a card of its own.
+    "builtin/board": "board",
     // The drift card (Settings → Diagnostics → context drift): the reader says
     // whether a request whose head moved is sent at all. Its own kind, because
     // the question is the harness's hold, not something the model asked — the

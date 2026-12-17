@@ -456,7 +456,7 @@ export interface HarnessAdapter {
    *  card is the drift row, never a question bubble. */
   requestKinds: Record<
     string,
-    "permission" | "ask_question" | "create_plan" | "context_drift"
+    "permission" | "ask_question" | "create_plan" | "context_drift" | "board"
   >;
   /**
    * Map a permission-shaped ACP request to an ask_question payload for the UI.

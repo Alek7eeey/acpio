@@ -78,6 +78,12 @@ const apiMock = vi.hoisted(() => {
     // The files a reader copied in the file manager, named by the server: the
     // browser hides a copied file list from every script.
     clipboardFiles: vi.fn(async () => ({ files: [] as Array<{ name: string; path: string }> })),
+    // Workspaces of the board's folders: the stage badges and the flow view read them.
+    listWorkspaces: vi.fn(async () => [] as unknown[]),
+    // The peek's task inspector: no task row behind the seeded card.
+    getTask: vi.fn(async () => {
+      throw new Error("Not found");
+    }),
   };
 });
 vi.mock("../lib/api", () => ({ api: apiMock }));

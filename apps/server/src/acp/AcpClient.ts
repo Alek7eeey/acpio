@@ -128,6 +128,7 @@ export type AcpRequest =
   | { kind: "ask_question"; id: JsonRpcId; params: Record<string, unknown> }
   | { kind: "create_plan"; id: JsonRpcId; params: Record<string, unknown> }
   | { kind: "context_drift"; id: JsonRpcId; params: Record<string, unknown> }
+  | { kind: "board"; id: JsonRpcId; params: Record<string, unknown> }
   | { kind: "elicitation"; id: JsonRpcId; params: Record<string, unknown> };
 
 /**
@@ -1055,6 +1056,9 @@ export class AcpClient extends EventEmitter {
       mcpServers?: McpServerConfig[];
       /** The chat's spend so far — a fresh session counts on from it, not from zero. */
       spend?: AcpSpendTotals | undefined;
+      /** The chat leads a workspace task: frozen into the builtin head as an
+       *  orchestrator on its first turn (see `frozenHead.orchestrator`). */
+      orchestrator?: boolean;
     },
   ): Promise<void> {
     // The deadline covers the whole launch, not just the ACP handshake: stat-ing
@@ -1088,6 +1092,10 @@ export class AcpClient extends EventEmitter {
     modelParams?: Record<string, string>;
     mcpServers?: McpServerConfig[];
     spend?: AcpSpendTotals | undefined;
+    /** The chat leads a task in a workspace — frozen into the builtin agent's
+     *  head at the first turn (AGENTS.md: a head property is decided on turn
+     *  one and never mid-session). */
+    orchestrator?: boolean;
   }): Promise<void> {
     const env = buildAgentEnv(this.adapter, this.settings);
     const cwd = this.cwd || process.cwd();
@@ -1242,8 +1250,13 @@ export class AcpClient extends EventEmitter {
           // counter starting at zero is what made the panel hand the reader back
           // what the chat had already spent. Only an in-process agent can read
           // this — a real ACP harness would ignore it, so it is not sent there.
-          ...(opts?.spend && this.adapter.createTransport
-            ? { _meta: { spend: opts.spend } }
+          ...(this.adapter.createTransport && (opts?.spend || opts?.orchestrator)
+            ? {
+                _meta: {
+                  ...(opts?.spend ? { spend: opts.spend } : {}),
+                  ...(opts?.orchestrator ? { orchestrator: true } : {}),
+                },
+              }
             : {}),
         })) as {
           sessionId?: string;

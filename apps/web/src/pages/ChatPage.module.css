@@ -701,6 +701,19 @@
   justify-items: end;
 }
 
+/* Who spoke when it was not the reader: the orchestrator or another chat. */
+.originBadge {
+  justify-self: end;
+  margin-bottom: 2px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 0.66rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .msg.assistant {
   justify-items: stretch;
 }

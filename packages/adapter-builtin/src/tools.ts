@@ -14,6 +14,7 @@ import {
   type PlanStage,
   type PlanState,
 } from "./planFile.js";
+import { makeOrchestratorTools } from "./orchestrator.js";
 import { makeTaskTool, type TaskToolHost } from "./subagents.js";
 
 /** Ask the harness permission dialog; throws when the user declines. */
@@ -129,6 +130,12 @@ export interface BuiltinToolOptions {
    * writing tools refuse instead, and the turn's own message says so.
    */
   readOnly?: boolean;
+  /**
+   * The chat leads a workspace task: adds the orchestrator's `builtin/board`
+   * tools. Frozen with the head (`frozenHead.orchestrator`) — a turn cannot make
+   * a chat an orchestrator, and child chats are built without it.
+   */
+  orchestrator?: boolean;
 }
 
 /**
@@ -626,6 +633,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
   const bashTimeoutMs = opts.bashTimeoutMs ?? DEFAULT_BASH_TIMEOUT_MS;
   const taskTool: ToolSet = opts.subagents
     ? { task: makeTaskTool({ ...opts.subagents, readOnly }) }
+    : {};
+  const boardTools: ToolSet = opts.orchestrator
+    ? makeOrchestratorTools({ host, sessionId, readOnly })
     : {};
 
   const read = tool({
@@ -1209,5 +1219,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
     ask: askUser,
     ...planTool,
     ...taskTool,
+    ...boardTools,
   };
 }

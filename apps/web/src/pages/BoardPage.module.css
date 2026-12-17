@@ -1249,6 +1249,83 @@
   padding: 1px 6px;
 }
 
+/* The flow stage a task stands on — the card is the task, not its chat. */
+.stageBadge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--accent);
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+/* Lead chip: one orchestrator leads several cards, the chip names it and
+   opens its chat; its caret is the card's own menu. */
+.leadChip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.leadChipBtn,
+.leadChipCaret {
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+
+.leadChipCaret {
+  padding-left: 0;
+}
+
+.leadChipBtn:hover,
+.leadChipCaret:hover {
+  color: var(--text);
+}
+
+/* Board | Flow switch, floating over the corner of the lanes area. */
+.viewSwitch {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 6;
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.viewSwitchBtn {
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.74rem;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.viewSwitchOn {
+  background: var(--bg-tertiary);
+  color: var(--text);
+  font-weight: 650;
+}
+
 /* The small heart a starred card wears next to its folder: a mark, not a
    button — the star is set and dropped from the card's menu. */
 .favoriteMark {

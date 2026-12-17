@@ -634,7 +634,11 @@ function MessageArticle({
   // A settled background job reaches the chat as a prompt — the agent has to be
   // woken with it — so it is a user message on the wire. It is not the reader's
   // own text, and it does not read as one: see {@link BackgroundNoteMessage}.
+  const t = useT();
   const note = msg.role === "user" ? parseBackgroundJobNote(messagePlainText(msg)) : null;
+  // A line another chat or a stage move wrote into this transcript reads as
+  // the harness's, not as the reader's: the badge says who spoke.
+  const origin = msg.role === "user" && msg.origin && msg.origin !== "human" ? msg.origin : null;
   return (
     <article
       key={msg.id}
@@ -662,7 +666,18 @@ function MessageArticle({
         note ? (
           <BackgroundNoteMessage message={msg} note={note} />
         ) : (
-          <UserMessage message={msg} onEdit={onEditUser} onSlashCommandClick={onSlashCommandClick} />
+          <>
+            {origin ? (
+              <span
+                className={styles.originBadge}
+                data-origin={origin}
+                title={origin === "orchestrator" ? t("boardWs.leadChip") : origin}
+              >
+                {origin === "orchestrator" ? "◆ Оркестратор" : origin.replace(/^chat:/, "chat ").slice(0, 12)}
+              </span>
+            ) : null}
+            <UserMessage message={msg} onEdit={onEditUser} onSlashCommandClick={onSlashCommandClick} />
+          </>
         )
       ) : msg.role === "system" ? (
         <SettingsNotice message={msg} />

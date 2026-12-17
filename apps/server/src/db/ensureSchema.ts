@@ -290,6 +290,188 @@ export async function ensureSchema() {
     if (!isDuplicateColumn(err)) throw err;
   }
 
+  // ── Board workspaces: tasks, flow, resources ──────────────────────────────
+  // A board card is a task; the chat that leads it (and its children) carry
+  // `task_id`. Columns are added to the existing tables rather than swapping
+  // them: every old card becomes a task in the backfill below and keeps
+  // working as before.
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS board_tasks (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      board_id TEXT NOT NULL,
+      cwd TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      flow_version INTEGER,
+      node_id TEXT,
+      lead_session_id TEXT,
+      created_by_session_id TEXT,
+      source_task_id TEXT,
+      context_dir TEXT NOT NULL DEFAULT '',
+      external_ref TEXT,
+      state TEXT NOT NULL DEFAULT 'open',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+  db.run(sql`CREATE INDEX IF NOT EXISTS board_tasks_board ON board_tasks(board_id)`);
+  db.run(sql`CREATE INDEX IF NOT EXISTS board_tasks_lead ON board_tasks(lead_session_id)`);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS task_events (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      task_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      from_node TEXT,
+      to_node TEXT,
+      by TEXT NOT NULL DEFAULT 'human',
+      note TEXT NOT NULL DEFAULT '',
+      payload TEXT,
+      at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+  db.run(sql`CREATE INDEX IF NOT EXISTS task_events_task ON task_events(task_id, at)`);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS workspaces (
+      cwd TEXT PRIMARY KEY,
+      can_create_tasks INTEGER NOT NULL DEFAULT 1,
+      max_active_tasks INTEGER,
+      max_child_chats INTEGER,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS workspace_repos (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      cwd TEXT NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      path TEXT NOT NULL DEFAULT '',
+      branch TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+  db.run(sql`CREATE INDEX IF NOT EXISTS workspace_repos_cwd ON workspace_repos(cwd, sort_order)`);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS workspace_resources (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      cwd TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      template TEXT NOT NULL DEFAULT '',
+      range_from INTEGER,
+      range_to INTEGER,
+      per_task INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+  db.run(sql`CREATE INDEX IF NOT EXISTS workspace_resources_cwd ON workspace_resources(cwd, sort_order)`);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS workspace_envs (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      cwd TEXT NOT NULL,
+      path TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'new',
+      task_id TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+  db.run(sql`CREATE INDEX IF NOT EXISTS workspace_envs_cwd ON workspace_envs(cwd)`);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS resource_leases (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      cwd TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      value TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      env_id TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+  // The arbiter: one live lease per (workspace, kind, value). Two orchestrators
+  // asking in the same second cannot be handed the same port or db.
+  db.run(sql`CREATE UNIQUE INDEX IF NOT EXISTS resource_leases_unique ON resource_leases(cwd, kind, value)`);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS flow_versions (
+      cwd TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      author TEXT NOT NULL DEFAULT 'human',
+      reason TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      PRIMARY KEY (cwd, version)
+    )
+  `);
+
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS flow_drafts (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      cwd TEXT NOT NULL,
+      base_version INTEGER NOT NULL,
+      patch TEXT NOT NULL,
+      author TEXT NOT NULL DEFAULT 'human',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'draft',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+
+  try {
+    db.run(sql`ALTER TABLE sessions ADD COLUMN task_id TEXT`);
+  } catch (err) {
+    if (!isDuplicateColumn(err)) throw err;
+  }
+  try {
+    db.run(sql`ALTER TABLE sessions ADD COLUMN node_id TEXT`);
+  } catch (err) {
+    if (!isDuplicateColumn(err)) throw err;
+  }
+  try {
+    db.run(sql`ALTER TABLE sessions ADD COLUMN parent_session_id TEXT`);
+  } catch (err) {
+    if (!isDuplicateColumn(err)) throw err;
+  }
+  try {
+    db.run(sql`ALTER TABLE messages ADD COLUMN origin TEXT NOT NULL DEFAULT 'human'`);
+  } catch (err) {
+    if (!isDuplicateColumn(err)) throw err;
+  }
+
+  // Every board card written before tasks existed becomes a task whose lead
+  // chat is the card's own session; a chat written from other chats is on its
+  // own (`origin = 'human'` is the column default). Marked in `user_version`
+  // so a card deleted later is not resurrected on the next boot.
+  const wsVersion = db.get(sql`PRAGMA user_version`) as { user_version?: number } | undefined;
+  if ((wsVersion?.user_version ?? 0) < 2) {
+    db.run(sql`
+      INSERT INTO board_tasks
+        (board_id, cwd, title, description, lead_session_id, context_dir, state, created_at, updated_at)
+      SELECT s.board_id, s.cwd, s.title, COALESCE(s.task_description, ''), s.id, '',
+             CASE WHEN s.done_at IS NOT NULL THEN 'closed' ELSE 'open' END,
+             s.created_at, s.updated_at
+      FROM sessions s
+      WHERE s.board_id IS NOT NULL AND s.task_id IS NULL
+    `);
+    db.run(sql`
+      UPDATE sessions SET task_id = (
+        SELECT bt.id FROM board_tasks bt WHERE bt.lead_session_id = sessions.id
+      )
+      WHERE board_id IS NOT NULL AND task_id IS NULL
+        AND EXISTS (SELECT 1 FROM board_tasks bt WHERE bt.lead_session_id = sessions.id)
+    `);
+    db.run(sql`PRAGMA user_version = 2`);
+  }
+
   // Accounts were never wired — this is a single-user local install — so the
   // two tables only gathered dust in every dump. Drop them from databases that
   // already carry them; auth_sessions goes first, it references users.

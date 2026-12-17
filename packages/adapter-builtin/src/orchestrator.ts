@@ -1,0 +1,262 @@
+/**
+ * The orchestrator's tools: an agent that leads a workspace task does not do
+ * the work itself — it opens chats, waits for them, moves the task along the
+ * flow, leases the environment and resources, and asks the human when the
+ * decision is theirs. Every call is one RPC to the server (`builtin/board`)
+ * which owns the rules: edges and gates, leases, limits.
+ *
+ * Declared only for a chat whose frozen head says `orchestrator` — a child
+ * chat is built without the flag, so subagents never get these tools.
+ */
+import { tool, type ToolSet } from "ai";
+import { z } from "zod";
+import type { HostClient } from "./host.js";
+import { askRequestedSchema, renderAskAnswers, type AskQuestion } from "./tools.js";
+
+export interface OrchestratorToolOptions {
+  host: HostClient;
+  sessionId: string;
+  /** Read-only turn (`/ask`): every board tool refuses, the declarations stay. */
+  readOnly?: boolean;
+}
+
+const READ_ONLY_REFUSAL =
+  "Read-only turn: this orchestrator tool was not performed. The answer in the chat is the whole result.";
+
+/** Every tool answer is text: a string or `{text}` from the server. */
+function asText(res: unknown): string {
+  if (typeof res === "string") return res;
+  if (res && typeof res === "object" && typeof (res as { text?: unknown }).text === "string") {
+    return (res as { text: string }).text;
+  }
+  return JSON.stringify(res ?? null);
+}
+
+export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
+  const { host, sessionId } = opts;
+  const board = (params: Record<string, unknown>) => host.request<Record<string, unknown>>("builtin/board", { sessionId, ...params });
+  const guard = () => {
+    if (opts.readOnly === true) throw new Error(READ_ONLY_REFUSAL);
+  };
+  const call = async (params: Record<string, unknown>): Promise<string> => {
+    guard();
+    return asText(await board(params));
+  };
+
+  const spawnChat = tool({
+    description:
+      "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; " +
+      "wait for it with `chat_wait`. Hand the brief file paths (`.acpio/context/...`, `reports/...`), not retellings. " +
+      "`cwd` may name a subfolder; by default the chat works in the task environment (or the workspace folder).",
+    inputSchema: z.object({
+      brief: z.string().describe("The full task for the chat: what to do, where the context is, what to write to reports/."),
+      title: z.string().optional().describe("Short chat title shown in the rail."),
+      cwd: z.string().optional().describe("Folder for the chat (relative to the workspace); default = the task environment."),
+    }),
+    execute: async (input) => call({ op: "spawn_chat", ...input }),
+  });
+
+  const chatSend = tool({
+    description: "Send a message to a chat of this task (it continues its work from where it is).",
+    inputSchema: z.object({
+      chatId: z.string(),
+      text: z.string(),
+    }),
+    execute: async (input) => call({ op: "chat_send", ...input }),
+  });
+
+  const chatWait = tool({
+    description:
+      "Wait until the chat finishes its turn, asks a human (status waiting) or the timeout passes. " +
+      "Call it after `spawn_chat` / `chat_send`; repeat if it returned timedOut.",
+    inputSchema: z.object({
+      chatId: z.string(),
+      timeoutSec: z.number().int().positive().max(600).optional().describe("How long to wait (default 90 s)."),
+    }),
+    execute: async (input) => call({ op: "chat_wait", ...input }),
+  });
+
+  const chatResult = tool({
+    description: "The chat's last answer plus the list of report files it left in `reports/`.",
+    inputSchema: z.object({ chatId: z.string() }),
+    execute: async (input) => call({ op: "chat_result", ...input }),
+  });
+
+  const chatRead = tool({
+    description: "The last messages of a chat (a short preview of who said what).",
+    inputSchema: z.object({
+      chatId: z.string(),
+      limit: z.number().int().positive().max(40).optional(),
+    }),
+    execute: async (input) => call({ op: "chat_read", ...input }),
+  });
+
+  const askHuman = tool({
+    description:
+      "Ask the human a question and wait for the answer. Use it when the decision is theirs — a `human` gate on the " +
+      "flow, a choice between two approaches, missing access. `options` turns it into a choice list.",
+    inputSchema: z.object({
+      question: z.string(),
+      options: z.array(z.string()).optional(),
+      multiple: z.boolean().optional(),
+    }),
+    execute: async (input) => {
+      guard();
+      const questions: AskQuestion[] = [
+        {
+          id: "answer",
+          question: input.question,
+          ...(input.options?.length
+            ? {
+                options: input.options.map((label, i) => ({ id: String(i + 1), label })),
+                multiple: input.multiple === true,
+              }
+            : {}),
+        },
+      ];
+      const res = await host.request<{ action?: string; content?: Record<string, unknown> }>("elicitation/create", {
+        sessionId,
+        mode: "form",
+        message: input.question,
+        requestedSchema: askRequestedSchema(questions),
+      });
+      if (res?.action === "decline") return "The human declined to answer. Do not ask again — continue on a stated assumption or stop and explain.";
+      if (res?.action !== "accept") return "The question was left unanswered. Ask again if it still blocks you, otherwise continue and state what you assumed.";
+      return renderAskAnswers(questions, res.content ?? {});
+    },
+  });
+
+  const createTask = tool({
+    description:
+      "Create a new task on the same board, led by this chat. `from` names tasks whose context the new task reads " +
+      "(live `from/<id>` links in its `.acpio/context`). Fails when the workspace forbids orchestrator-created tasks " +
+      "or the active-task limit is reached.",
+    inputSchema: z.object({
+      title: z.string(),
+      brief: z.string().describe("The task description — what it is and what done looks like."),
+      from: z.array(z.string()).optional(),
+    }),
+    execute: async (input) => call({ op: "create_task", ...input }),
+  });
+
+  const taskList = tool({
+    description: "The tasks this chat leads: id, title, open/closed, current stage.",
+    inputSchema: z.object({}),
+    execute: async () => call({ op: "task_list" }),
+  });
+
+  const taskWait = tool({
+    description: "Wait until every chat of a task has finished (or one is waiting for a human), or the timeout passes.",
+    inputSchema: z.object({
+      taskId: z.string().optional().describe("Default: this chat's task."),
+      timeoutSec: z.number().int().positive().max(600).optional(),
+    }),
+    execute: async (input) => call({ op: "task_wait", ...input }),
+  });
+
+  const taskSend = tool({
+    description: "Send a message to the lead chat of another task this chat leads.",
+    inputSchema: z.object({ taskId: z.string(), text: z.string() }),
+    execute: async (input) => call({ op: "task_send", ...input }),
+  });
+
+  const taskClose = tool({
+    description: "Close a task: its card is done, its chats stop being active. The context stays.",
+    inputSchema: z.object({ taskId: z.string(), note: z.string().optional() }),
+    execute: async (input) => call({ op: "task_close", ...input }),
+  });
+
+  const leaseEnv = tool({
+    description:
+      "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh clone of the " +
+      "workspace's repos in `clones/<ws>@<task>-<n>` on branch `task/<task>`, with the workspace's resource leases " +
+      "and `.acpio/envs/manifest.md`. Fails only when the workspace names no repos or git clone fails.",
+    inputSchema: z.object({ taskId: z.string().optional() }),
+    execute: async (input) => call({ op: "lease_env", ...input }),
+  });
+
+  const releaseEnv = tool({
+    description: "Return an environment to the pool (its leases are freed; the folder stays). `state` tells the pool what it is.",
+    inputSchema: z.object({
+      envId: z.string(),
+      state: z.enum(["used", "ready", "unknown"]).optional(),
+    }),
+    execute: async (input) => call({ op: "release_env", ...input }),
+  });
+
+  const leaseResource = tool({
+    description: "Lease a workspace resource (a port or a named value) for the task; the server hands out free values only.",
+    inputSchema: z.object({
+      kind: z.string().optional().describe("Resource kind from the workspace; omit for every kind."),
+      count: z.number().int().positive().optional(),
+      taskId: z.string().optional(),
+    }),
+    execute: async (input) => call({ op: "lease_resource", ...input }),
+  });
+
+  const registerEnv = tool({
+    description: "Bind an environment the task prepared by hand (a folder in the workspace) to the task.",
+    inputSchema: z.object({ path: z.string(), taskId: z.string().optional() }),
+    execute: async (input) => call({ op: "register_env", ...input }),
+  });
+
+  const stageMove = tool({
+    description:
+      "Move a task along its flow: `to` is a node id. The server checks that an edge exists from the current node; " +
+      "an edge with gate `human` refuses an agent — ask with `ask_human` and let the person take it. A `chat` node " +
+      "opens its chat and starts it with the node's instruction; a `decision` node opens no chat.",
+    inputSchema: z.object({
+      taskId: z.string().optional(),
+      to: z.string(),
+      note: z.string().optional().describe("What the node's chat should know (usually the path to the last report)."),
+    }),
+    execute: async (input) => call({ op: "stage_move", ...input }),
+  });
+
+  const flowEdit = tool({
+    description:
+      "Propose a change to the workspace flow as a draft: `patch` carries `nodes` and/or `edges` (arrays replace " +
+      "wholesale); `reason` says why. Only a human can accept the draft — never claim the flow has changed.",
+    inputSchema: z.object({
+      reason: z.string(),
+      patch: z.object({
+        nodes: z
+          .array(
+            z.object({
+              id: z.string(),
+              title: z.string(),
+              kind: z.enum(["chat", "decision"]),
+              instructions: z.string(),
+              agent: z.string().optional(),
+              model: z.string().optional(),
+            }),
+          )
+          .optional(),
+        edges: z
+          .array(z.object({ from: z.string(), to: z.string(), gate: z.enum(["auto", "human"]) }))
+          .optional(),
+      }),
+    }),
+    execute: async (input) => call({ op: "flow_edit", ...input }),
+  });
+
+  return {
+    spawn_chat: spawnChat,
+    chat_send: chatSend,
+    chat_wait: chatWait,
+    chat_result: chatResult,
+    chat_read: chatRead,
+    ask_human: askHuman,
+    create_task: createTask,
+    task_list: taskList,
+    task_wait: taskWait,
+    task_send: taskSend,
+    task_close: taskClose,
+    lease_env: leaseEnv,
+    release_env: releaseEnv,
+    lease_resource: leaseResource,
+    register_env: registerEnv,
+    stage_move: stageMove,
+    flow_edit: flowEdit,
+  } as ToolSet;
+}
