@@ -29,6 +29,33 @@
   border-top: 1px solid var(--border-soft);
 }
 
+/* Dense table: the same rows squeezed to VS Code's settings-list density. On
+   phones the rows keep the finger-sized paddings and type from the tokens. */
+.tableDense {
+  gap: 0;
+}
+
+@media (min-width: 900px) {
+  .tableDense > .row {
+    gap: 2px;
+    padding: 6px 12px 8px;
+  }
+
+  .tableDense > .row > .label {
+    font-size: 0.82rem;
+  }
+
+  .tableDense > .row > .hint {
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+
+  .tableDense > .row > .control {
+    gap: 6px;
+    margin-top: 2px;
+  }
+}
+
 .row {
   position: relative;
   display: grid;
@@ -344,6 +371,21 @@
   .toggle:not(.toggleSwitch) .toggleTrack {
     width: 24px;
     height: 24px;
+  }
+
+  /* The hit area is 40px and bleeds over the row's padding, so the drawn box
+     keeps its size and the layout its rhythm. */
+  .toggle:not(.toggleSwitch) {
+    width: 40px;
+    height: 40px;
+    margin: -8px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .toggle:not(.toggleSwitch) .toggleInput {
+    width: 100%;
+    height: 100%;
   }
 
   .toggle:not(.toggleSwitch) .toggleTrack {

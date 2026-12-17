@@ -1,4 +1,13 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   BUILD_INFO,
@@ -7,6 +16,7 @@ import {
   CHAT_TREE_RECENT_LIMIT_MAX,
   CUSTOM_AGENT_ID_RE,
   DEFAULT_CHAT_CHIP_OPTIONS,
+  DEFAULT_SETTINGS,
   DEFAULT_EDITOR_KEYS,
   DEFAULT_HOTKEYS,
   HOTKEY_ACTIONS,
@@ -23,7 +33,6 @@ import {
   type AdapterRestoreMode,
   type AgentProvider,
   type AppSettings,
-  type AttachSource,
   type BuiltinKeyMode,
   type BuiltinProviderConfig,
   type BuiltinProviderKind,
@@ -41,7 +50,6 @@ import {
   type ChatTreeElementId,
   type ChatTreeMenuId,
   type CustomAgentSpec,
-  type FileOpenTarget,
   type BuiltinSkillDto,
   type DiagnosticsDumpMeta,
   type WireLogMode,
@@ -114,9 +122,9 @@ import { BuiltinHeadersEditor } from "../components/BuiltinHeadersEditor";
 import { BuiltinModelsEditor } from "../components/BuiltinModelsEditor";
 import { BuiltinProviderLimits } from "../components/BuiltinProviderLimits";
 import { OptionPicker } from "../components/OptionPicker";
+import { CheckList, type CheckListRow } from "../components/CheckList";
 import { PathPickField, PickButton } from "../components/PathPickField";
 import { SettingRow, SettingTable, SettingsCategoryProvider, Toggle } from "../components/SettingRow";
-import { ChatSettingsPreview } from "../components/ChatSettingsPreview";
 import { getDiagnosticsDump, submitDiagnosticsDump } from "../lib/diagnostics";
 import { startReadAloud, stopReadAloud } from "../lib/tts";
 import { applyAppearance } from "../lib/appearance";
@@ -237,15 +245,29 @@ const CHAT_CHIP_ORDER: ChatMetaChipId[] = [
   "console",
   "bgJobs",
 ];
-import { toggleChatTreeElement } from "../lib/chatTreeSearch";
 const CHAT_TREE_MENU_ORDER: ChatTreeMenuId[] = ["rename", "move", "export", "share", "delete"];
 const CHAT_COMPOSER_ORDER: ChatComposerButtonId[] = ["attach", "mic", "model", "mode"];
 const CHAT_HEADER_ICON_ORDER: ChatHeaderIconId[] = ["lang", "install", "theme"];
+const CHAT_TREE_ELEMENT_ORDER: ChatTreeElementId[] = ["pin", "archive", "more"];
+const CHAT_ACTION_ORDER: ChatActionId[] = [
+  "copy",
+  "edit",
+  "like",
+  "dislike",
+  "share",
+  "regenerate",
+  "readAloud",
+];
 
-/** Toggle a value in a canonical-ordered array (re-adds in the right slot). */
-function toggleInOrder<T>(current: T[], id: T, order: T[]): T[] {
-  const next = current.includes(id) ? current.filter((v) => v !== id) : [...current, id];
-  return order.filter((v) => next.includes(v));
+/** Header height bounds, px — the same the server heals to. */
+const CHAT_HEADER_HEIGHT_MIN = 40;
+const CHAT_HEADER_HEIGHT_MAX = 72;
+
+function clampChatHeaderHeight(value: number | undefined): number {
+  return Math.min(
+    CHAT_HEADER_HEIGHT_MAX,
+    Math.max(CHAT_HEADER_HEIGHT_MIN, Math.round(value ?? DEFAULT_SETTINGS.chatHeaderHeight)),
+  );
 }
 
 /** One row of the hotkey table: what it does on the left, its keys on the right. */
@@ -322,504 +344,139 @@ function parsePathLines(text: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * Chat settings that affect the interactive preview (layout, chips, toolbar).
- * Shown inside the collapsible "Advanced" block on desktop and as the main
- * list on mobile (where the interactive preview is hidden).
- */
-function ChatInteractiveConfigRows({
+/** The app's phone layout (< 900px): rows and controls take finger size. */
+function usePhoneLayout(): boolean {
+  const query = "(max-width: 899px)";
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof window === "undefined" || !window.matchMedia) return () => {};
+      const mq = window.matchMedia(query);
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    },
+    () =>
+      typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
+/** An enumerated setting: VS Code keeps the choice in a compact dropdown. */
+function ChoiceRow<T extends string>({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: T;
+  options: ReadonlyArray<readonly [T, string]>;
+  onChange: (value: T) => void;
+}) {
+  const phone = usePhoneLayout();
+  return (
+    <SettingRow label={label} hint={hint}>
+      <OptionPicker
+        variant="block"
+        dense={!phone}
+        placement="down"
+        menuTitle={label}
+        value={value}
+        onChange={(v) => onChange(v as T)}
+        options={options.map(([id, text]) => ({ value: id, label: text }))}
+      />
+    </SettingRow>
+  );
+}
+
+/** A check-list setting: every option is a box in a compact table; the checked
+ *  ones keep their stored order, and `reorder` gives each the arrow pair that
+ *  steps it past its neighbour. */
+function CheckListSetting<T extends string>({
+  order,
+  current,
+  labels,
+  reorder = false,
+  onChange,
+}: {
+  order: readonly T[];
+  current: readonly T[] | undefined;
+  labels: ReadonlyArray<readonly [T, string]>;
+  reorder?: boolean;
+  onChange: (next: T[]) => void;
+}) {
+  const enabled = (current ?? []).filter(
+    (id, index, list) => order.includes(id) && list.indexOf(id) === index,
+  );
+  const labelOf = (id: T) => labels.find(([key]) => key === id)?.[1] ?? id;
+  const rows: CheckListRow[] = [
+    ...enabled.map((id, index) => ({
+      id,
+      label: labelOf(id),
+      checked: true,
+      move: reorder ? { up: index > 0, down: index < enabled.length - 1 } : undefined,
+    })),
+    ...order
+      .filter((id) => !enabled.includes(id))
+      .map((id) => ({ id, label: labelOf(id), checked: false })),
+  ];
+  const toggle = (id: string) => {
+    const key = id as T;
+    onChange(enabled.includes(key) ? enabled.filter((x) => x !== key) : [...enabled, key]);
+  };
+  const move = (id: string, direction: -1 | 1) => {
+    const key = id as T;
+    const from = enabled.indexOf(key);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= enabled.length) return;
+    const next = [...enabled];
+    [next[from], next[to]] = [next[to], next[from]];
+    onChange(next);
+  };
+  return <CheckList rows={rows} onToggle={toggle} onMove={reorder ? move : undefined} />;
+}
+
+/** A titled group of settings inside the page: VS Code's subsection heading
+ *  over its own list. */
+function SettingsBlock({ title, children }: { title: string; children: ReactNode }) {
+  const query = useAppStore((s) => s.settingsQuery);
+  return (
+    <section className={styles.settingsBlock}>
+      <h2 className={styles.sectionHeading}>{highlightText(title, query)}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Messages: the buttons under them and the send time. */
+function ChatMessagesRows({
   form,
   patch,
-  persistChatSplit,
 }: {
   form: AppSettings;
   patch: (key: string, value: unknown) => void;
-  persistChatSplit: (value: boolean) => void;
 }) {
   const t = useT();
-  const saveSettings = useAppStore((s) => s.saveSettings);
-  const chipOptions = form.chatChipOptions ?? DEFAULT_CHAT_CHIP_OPTIONS;
-  /**
-   * The limit field is a free-text number input: keep the raw string while the
-   * user types so a half-erased value ("1" of "12") is not force-corrected.
-   */
-  const [recentLimitDraft, setRecentLimitDraft] = useState(
-    String(form.chatTreeRecentLimit ?? 0),
-  );
-  useEffect(() => {
-    setRecentLimitDraft(String(form.chatTreeRecentLimit ?? 0));
-  }, [form.chatTreeRecentLimit]);
-  /** Per-chip rows save one field at a time; the patch is merged, not replaced. */
-  const patchChipOptions = (patchOptions: Parameters<typeof mergeChatChipOptions>[1]) => {
-    const next = mergeChatChipOptions(chipOptions, patchOptions);
-    patch("chatChipOptions", next);
-    void saveSettings({ chatChipOptions: next });
-  };
   return (
-    <SettingTable>
-      <SettingRow label={t("settings.chatSplit")} hint={t("settings.chatSplitHint")}>
-        <Toggle
-          checked={form.chatSplit !== false}
-          onChange={persistChatSplit}
-          label={t("settings.chatSplit")}
-        />
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatToolbarStyle")} hint={t("settings.chatToolbarStyleHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["classic", t("settings.chatToolbarStyleClassic")],
-              ["minimal", t("settings.chatToolbarStyleMinimal")],
-            ] as const
-          ).map(([id, label]) => {
-            const on = (form.chatToolbarStyle ?? "classic") === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => patch("chatToolbarStyle", id)}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
+    <SettingTable dense>
       <SettingRow label={t("settings.chatActions")} hint={t("settings.chatActionsHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["copy", t("settings.chatActionCopy")],
-              ["edit", t("settings.chatActionEdit")],
-              ["like", t("settings.chatActionLike")],
-              ["dislike", t("settings.chatActionDislike")],
-              ["share", t("settings.chatActionShare")],
-              ["regenerate", t("settings.chatActionRegenerate")],
-              ["readAloud", t("settings.chatActionReadAloud")],
-            ] as Array<[ChatActionId, string]>
-          ).map(([id, label]) => {
-            const on = (form.chatActions ?? []).includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() =>
-                  patch(
-                    "chatActions",
-                    on
-                      ? (form.chatActions ?? []).filter((a) => a !== id)
-                      : [...(form.chatActions ?? []), id],
-                  )
-                }
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatMetaChips")} hint={t("settings.chatMetaChipsHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["promptMode", t("settings.chatMetaChipPromptMode")],
-              ["folder", t("settings.chatMetaChipFolder")],
-              ["board", t("settings.chatMetaChipBoard")],
-              ["gitBranch", t("settings.chatMetaChipGitBranch")],
-              ["gitChanges", t("settings.chatMetaChipGitChanges")],
-              ["mcp", t("settings.chatMetaChipMcp")],
-              ["context", t("settings.chatMetaChipContext")],
-              ["console", t("settings.chatMetaChipConsole")],
-              ["bgJobs", t("settings.chatMetaChipBgJobs")],
-            ] as Array<[ChatMetaChipId, string]>
-          ).map(([id, label]) => {
-            const on = (form.chatMetaChips ?? []).includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() =>
-                  patch("chatMetaChips", toggleInOrder(form.chatMetaChips ?? [], id, CHAT_CHIP_ORDER))
-                }
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatGitBranchPosition")} hint={t("settings.chatGitBranchPositionHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["below", t("settings.chatGitBranchPositionBelow")],
-              ["above", t("settings.chatGitBranchPositionAbove")],
-            ] as const
-          ).map(([id, label]) => {
-            const on = (form.chatGitBranchPosition ?? "below") === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => {
-                  patch("chatGitBranchPosition", id);
-                  void saveSettings({ chatGitBranchPosition: id });
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatChipFolder")} hint={t("settings.chatChipFolderHint")}>
-        <Toggle
-          checked={chipOptions.folder.compress}
-          onChange={(v) => patchChipOptions({ folder: { compress: v } })}
-          label={t("settings.chatChipFolder")}
+        <CheckListSetting
+          reorder
+          order={CHAT_ACTION_ORDER}
+          current={form.chatActions}
+          labels={[
+            ["copy", t("settings.chatActionCopy")],
+            ["edit", t("settings.chatActionEdit")],
+            ["like", t("settings.chatActionLike")],
+            ["dislike", t("settings.chatActionDislike")],
+            ["share", t("settings.chatActionShare")],
+            ["regenerate", t("settings.chatActionRegenerate")],
+            ["readAloud", t("settings.chatActionReadAloud")],
+          ]}
+          onChange={(next) => patch("chatActions", next)}
         />
       </SettingRow>
-
-      <SettingRow
-        label={t("settings.chatChipFolderTruncate")}
-        hint={t("settings.chatChipFolderTruncateHint")}
-      >
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["middle", t("settings.chatChipFolderTruncateMiddle")],
-              ["end", t("settings.chatChipFolderTruncateEnd")],
-            ] as const
-          ).map(([id, label]) => {
-            const on = chipOptions.folder.truncate === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => patchChipOptions({ folder: { truncate: id } })}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatChipBranch")} hint={t("settings.chatChipBranchHint")}>
-        <Toggle
-          checked={chipOptions.gitBranch.compress}
-          onChange={(v) => patchChipOptions({ gitBranch: { compress: v } })}
-          label={t("settings.chatChipBranch")}
-        />
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatChipChanges")} hint={t("settings.chatChipChangesHint")}>
-        <Toggle
-          checked={chipOptions.gitChanges.compress}
-          onChange={(v) => patchChipOptions({ gitChanges: { compress: v } })}
-          label={t("settings.chatChipChanges")}
-        />
-      </SettingRow>
-
-      <SettingRow
-        label={t("settings.chatChipChangesMetrics")}
-        hint={t("settings.chatChipChangesMetricsHint")}
-      >
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["linesAndFiles", t("settings.chatChipChangesLinesAndFiles")],
-              ["lines", t("settings.chatChipChangesLines")],
-              ["files", t("settings.chatChipChangesFiles")],
-              ["none", t("settings.chatChipChangesNone")],
-            ] as const
-          ).map(([id, label]) => {
-            const on = chipOptions.gitChanges.metrics === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => patchChipOptions({ gitChanges: { metrics: id } })}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatChipContext")} hint={t("settings.chatChipContextHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["usage", t("settings.chatChipContextUsage")],
-              ["percent", t("settings.chatChipContextPercent")],
-            ] as const
-          ).map(([id, label]) => {
-            const on = chipOptions.context.format === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => patchChipOptions({ context: { format: id } })}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.consoleChipStyle")} hint={t("settings.consoleChipStyleHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["full", t("settings.consoleChipStyleFull")],
-              ["icon", t("settings.consoleChipStyleIcon")],
-            ] as const
-          ).map(([id, label]) => {
-            const on = (form.consoleChipStyle ?? "full") === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => patch("consoleChipStyle", id)}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatComposerButtons")} hint={t("settings.chatComposerButtonsHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["attach", t("settings.chatComposerBtnAttach")],
-              ["mic", t("settings.chatComposerBtnMic")],
-              ["model", t("settings.chatComposerBtnModel")],
-              ["mode", t("settings.chatComposerBtnMode")],
-            ] as Array<[ChatComposerButtonId, string]>
-          ).map(([id, label]) => {
-            const on = (form.chatComposerButtons ?? []).includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() =>
-                  patch(
-                    "chatComposerButtons",
-                    toggleInOrder(form.chatComposerButtons ?? [], id, CHAT_COMPOSER_ORDER),
-                  )
-                }
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow
-        label={t("settings.attachDefaultSource")}
-        hint={t("settings.attachDefaultSourceHint")}
-      >
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["device", t("settings.attachSourceDevice")],
-              ["server", t("settings.attachSourceServer")],
-            ] as Array<[AttachSource, string]>
-          ).map(([id, label]) => {
-            const on = (form.attachDefaultSource ?? "device") === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => {
-                  patch("attachDefaultSource", id);
-                  void saveSettings({ attachDefaultSource: id });
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.fileOpenTarget")} hint={t("settings.fileOpenTargetHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["storage", t("settings.fileOpenStorage")],
-              ["editor", t("settings.fileOpenEditor")],
-            ] as Array<[FileOpenTarget, string]>
-          ).map(([id, label]) => {
-            const on = (form.fileOpenTarget ?? "storage") === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => {
-                  patch("fileOpenTarget", id);
-                  void saveSettings({ fileOpenTarget: id });
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatTreeElements")} hint={t("settings.chatTreeElementsHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["pin", t("settings.chatTreeElPin")],
-              ["archive", t("settings.chatTreeElArchive")],
-              ["more", t("settings.chatTreeElMore")],
-            ] as Array<[ChatTreeElementId, string]>
-          ).map(([id, label]) => {
-            const on = (form.chatTreeElements ?? []).includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() =>
-                  patch(
-                    "chatTreeElements",
-                    toggleChatTreeElement(form.chatTreeElements ?? [], id),
-                  )
-                }
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow
-        label={t("settings.chatSearchPlacement")}
-        hint={t("settings.chatSearchPlacementHint")}
-      >
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["tree", t("settings.chatSearchPlacementTree")],
-              ["header", t("settings.chatSearchPlacementHeader")],
-            ] as const
-          ).map(([id, label]) => {
-            const on = (form.chatSearchPlacement ?? "tree") === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() => {
-                  patch("chatSearchPlacement", id);
-                  void saveSettings({ chatSearchPlacement: id });
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
-      <SettingRow
-        label={t("settings.chatTreeRecentLimit")}
-        hint={t("settings.chatTreeRecentLimitHint")}
-      >
-        <input
-          type="number"
-          className={styles.numberInput}
-          min={0}
-          max={CHAT_TREE_RECENT_LIMIT_MAX}
-          step={1}
-          inputMode="numeric"
-          value={recentLimitDraft}
-          aria-label={t("settings.chatTreeRecentLimit")}
-          onChange={(e) => {
-            const raw = e.target.value;
-            setRecentLimitDraft(raw);
-            if (raw.trim() === "") return;
-            const parsed = Number(raw);
-            if (!Number.isFinite(parsed)) return;
-            const next = normalizeChatTreeRecentLimit(parsed);
-            patch("chatTreeRecentLimit", next);
-            void saveSettings({ chatTreeRecentLimit: next });
-          }}
-          onBlur={() => setRecentLimitDraft(String(form.chatTreeRecentLimit ?? 0))}
-        />
-      </SettingRow>
-
-      <SettingRow label={t("settings.chatTreeMenuTitle")} hint={t("settings.chatTreeMenuHint")}>
-        <div className={styles.actionChips}>
-          {(
-            [
-              ["rename", t("chat.renameSession")],
-              ["move", t("chat.newInFolder")],
-              ["export", t("chat.exportChat")],
-              ["share", t("common.share")],
-              ["delete", t("common.delete")],
-            ] as Array<[ChatTreeMenuId, string]>
-          ).map(([id, label]) => {
-            const on = (form.chatTreeMenu ?? []).includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.actionChip}${on ? ` ${styles.actionChipOn}` : ""}`}
-                aria-pressed={on}
-                onClick={() =>
-                  patch(
-                    "chatTreeMenu",
-                    toggleInOrder(form.chatTreeMenu ?? [], id, CHAT_TREE_MENU_ORDER),
-                  )
-                }
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-
       <SettingRow label={t("settings.chatShowMessageTime")} hint={t("settings.chatShowMessageTimeHint")}>
         <Toggle
           checked={Boolean(form.chatShowMessageTime)}
@@ -831,10 +488,8 @@ function ChatInteractiveConfigRows({
   );
 }
 
-/** Chat behavior settings. Only the agent turn timeline changes the preview's
- *  mock (it decides which of the two readings is drawn); the rest are switches
- *  with nothing to show there. */
-function ChatBehaviorConfigRows({
+/** The metadata row under a message: which chips are shown and how each looks. */
+function ChatChipsRows({
   form,
   patch,
 }: {
@@ -842,8 +497,127 @@ function ChatBehaviorConfigRows({
   patch: (key: string, value: unknown) => void;
 }) {
   const t = useT();
+  const saveSettings = useAppStore((s) => s.saveSettings);
+  const chipOptions = form.chatChipOptions ?? DEFAULT_CHAT_CHIP_OPTIONS;
+  /** Per-chip rows save one field at a time; the patch is merged, not replaced. */
+  const patchChipOptions = (patchOptions: Parameters<typeof mergeChatChipOptions>[1]) => {
+    const next = mergeChatChipOptions(chipOptions, patchOptions);
+    patch("chatChipOptions", next);
+    void saveSettings({ chatChipOptions: next });
+  };
   return (
-    <SettingTable>
+    <SettingTable dense>
+      <SettingRow label={t("settings.chatMetaChips")} hint={t("settings.chatMetaChipsHint")}>
+        <CheckListSetting
+          reorder
+          order={CHAT_CHIP_ORDER}
+          current={form.chatMetaChips}
+          labels={[
+            ["promptMode", t("settings.chatMetaChipPromptMode")],
+            ["folder", t("settings.chatMetaChipFolder")],
+            ["board", t("settings.chatMetaChipBoard")],
+            ["gitBranch", t("settings.chatMetaChipGitBranch")],
+            ["gitChanges", t("settings.chatMetaChipGitChanges")],
+            ["mcp", t("settings.chatMetaChipMcp")],
+            ["context", t("settings.chatMetaChipContext")],
+            ["console", t("settings.chatMetaChipConsole")],
+            ["bgJobs", t("settings.chatMetaChipBgJobs")],
+          ]}
+          onChange={(next) => patch("chatMetaChips", next)}
+        />
+      </SettingRow>
+      <SettingRow label={t("settings.chatChipFolder")} hint={t("settings.chatChipFolderHint")}>
+        <Toggle
+          checked={chipOptions.folder.compress}
+          onChange={(v) => patchChipOptions({ folder: { compress: v } })}
+          label={t("settings.chatChipFolder")}
+        />
+      </SettingRow>
+      <ChoiceRow
+        label={t("settings.chatChipFolderTruncate")}
+        hint={t("settings.chatChipFolderTruncateHint")}
+        value={chipOptions.folder.truncate}
+        options={[
+          ["middle", t("settings.chatChipFolderTruncateMiddle")],
+          ["end", t("settings.chatChipFolderTruncateEnd")],
+        ]}
+        onChange={(truncate) => patchChipOptions({ folder: { truncate } })}
+      />
+      <SettingRow label={t("settings.chatChipBranch")} hint={t("settings.chatChipBranchHint")}>
+        <Toggle
+          checked={chipOptions.gitBranch.compress}
+          onChange={(v) => patchChipOptions({ gitBranch: { compress: v } })}
+          label={t("settings.chatChipBranch")}
+        />
+      </SettingRow>
+      <SettingRow label={t("settings.chatChipChanges")} hint={t("settings.chatChipChangesHint")}>
+        <Toggle
+          checked={chipOptions.gitChanges.compress}
+          onChange={(v) => patchChipOptions({ gitChanges: { compress: v } })}
+          label={t("settings.chatChipChanges")}
+        />
+      </SettingRow>
+      <ChoiceRow
+        label={t("settings.chatChipChangesMetrics")}
+        hint={t("settings.chatChipChangesMetricsHint")}
+        value={chipOptions.gitChanges.metrics}
+        options={[
+          ["linesAndFiles", t("settings.chatChipChangesLinesAndFiles")],
+          ["lines", t("settings.chatChipChangesLines")],
+          ["files", t("settings.chatChipChangesFiles")],
+          ["none", t("settings.chatChipChangesNone")],
+        ]}
+        onChange={(metrics) => patchChipOptions({ gitChanges: { metrics } })}
+      />
+      <ChoiceRow
+        label={t("settings.chatChipContext")}
+        hint={t("settings.chatChipContextHint")}
+        value={chipOptions.context.format}
+        options={[
+          ["usage", t("settings.chatChipContextUsage")],
+          ["percent", t("settings.chatChipContextPercent")],
+        ]}
+        onChange={(format) => patchChipOptions({ context: { format } })}
+      />
+      <ChoiceRow
+        label={t("settings.chatGitBranchPosition")}
+        hint={t("settings.chatGitBranchPositionHint")}
+        value={form.chatGitBranchPosition ?? "below"}
+        options={[
+          ["below", t("settings.chatGitBranchPositionBelow")],
+          ["above", t("settings.chatGitBranchPositionAbove")],
+        ]}
+        onChange={(position) => {
+          patch("chatGitBranchPosition", position);
+          void saveSettings({ chatGitBranchPosition: position });
+        }}
+      />
+      <ChoiceRow
+        label={t("settings.consoleChipStyle")}
+        hint={t("settings.consoleChipStyleHint")}
+        value={form.consoleChipStyle ?? "full"}
+        options={[
+          ["full", t("settings.consoleChipStyleFull")],
+          ["icon", t("settings.consoleChipStyleIcon")],
+        ]}
+        onChange={(style) => patch("consoleChipStyle", style)}
+      />
+    </SettingTable>
+  );
+}
+
+/** The composer: sending, input history, its buttons, attachments and files. */
+function ChatComposerRows({
+  form,
+  patch,
+}: {
+  form: AppSettings;
+  patch: (key: string, value: unknown) => void;
+}) {
+  const t = useT();
+  const saveSettings = useAppStore((s) => s.saveSettings);
+  return (
+    <SettingTable dense>
       <SettingRow label={t("settings.chatEnterToSend")} hint={t("settings.chatEnterToSendHint")}>
         <Toggle
           checked={Boolean(form.chatEnterToSend)}
@@ -858,6 +632,186 @@ function ChatBehaviorConfigRows({
           label={t("settings.chatArrowHistory")}
         />
       </SettingRow>
+      <SettingRow label={t("settings.chatComposerButtons")} hint={t("settings.chatComposerButtonsHint")}>
+        <CheckListSetting
+          order={CHAT_COMPOSER_ORDER}
+          current={form.chatComposerButtons}
+          labels={[
+            ["attach", t("settings.chatComposerBtnAttach")],
+            ["mic", t("settings.chatComposerBtnMic")],
+            ["model", t("settings.chatComposerBtnModel")],
+            ["mode", t("settings.chatComposerBtnMode")],
+          ]}
+          onChange={(next) => patch("chatComposerButtons", next)}
+        />
+      </SettingRow>
+      <ChoiceRow
+        label={t("settings.attachDefaultSource")}
+        hint={t("settings.attachDefaultSourceHint")}
+        value={form.attachDefaultSource ?? "device"}
+        options={[
+          ["device", t("settings.attachSourceDevice")],
+          ["server", t("settings.attachSourceServer")],
+        ]}
+        onChange={(source) => {
+          patch("attachDefaultSource", source);
+          void saveSettings({ attachDefaultSource: source });
+        }}
+      />
+      <ChoiceRow
+        label={t("settings.fileOpenTarget")}
+        hint={t("settings.fileOpenTargetHint")}
+        value={form.fileOpenTarget ?? "storage"}
+        options={[
+          ["storage", t("settings.fileOpenStorage")],
+          ["editor", t("settings.fileOpenEditor")],
+        ]}
+        onChange={(target) => {
+          patch("fileOpenTarget", target);
+          void saveSettings({ fileOpenTarget: target });
+        }}
+      />
+    </SettingTable>
+  );
+}
+
+/** The chat tree sidebar: its toolbar, buttons, archive section and chat cap. */
+function ChatTreeRows({
+  form,
+  patch,
+}: {
+  form: AppSettings;
+  patch: (key: string, value: unknown) => void;
+}) {
+  const t = useT();
+  const saveSettings = useAppStore((s) => s.saveSettings);
+  return (
+    <SettingTable dense>
+      <ChoiceRow
+        label={t("settings.chatToolbarStyle")}
+        hint={t("settings.chatToolbarStyleHint")}
+        value={form.chatToolbarStyle ?? "classic"}
+        options={[
+          ["classic", t("settings.chatToolbarStyleClassic")],
+          ["minimal", t("settings.chatToolbarStyleMinimal")],
+        ]}
+        onChange={(style) => patch("chatToolbarStyle", style)}
+      />
+      <ChoiceRow
+        label={t("settings.chatSearchPlacement")}
+        hint={t("settings.chatSearchPlacementHint")}
+        value={form.chatSearchPlacement ?? "tree"}
+        options={[
+          ["tree", t("settings.chatSearchPlacementTree")],
+          ["header", t("settings.chatSearchPlacementHeader")],
+        ]}
+        onChange={(placement) => {
+          patch("chatSearchPlacement", placement);
+          void saveSettings({ chatSearchPlacement: placement });
+        }}
+      />
+      <SettingRow label={t("settings.chatTreeElements")} hint={t("settings.chatTreeElementsHint")}>
+        <CheckListSetting
+          order={CHAT_TREE_ELEMENT_ORDER}
+          current={form.chatTreeElements}
+          labels={[
+            ["pin", t("settings.chatTreeElPin")],
+            ["archive", t("settings.chatTreeElArchive")],
+            ["more", t("settings.chatTreeElMore")],
+          ]}
+          onChange={(next) => patch("chatTreeElements", next)}
+        />
+      </SettingRow>
+      <SettingRow label={t("settings.chatTreeShowArchive")} hint={t("settings.chatTreeShowArchiveHint")}>
+        <Toggle
+          checked={form.chatTreeShowArchive !== false}
+          onChange={(v) => patch("chatTreeShowArchive", v)}
+          label={t("settings.chatTreeShowArchive")}
+        />
+      </SettingRow>
+      <ContextNumberRow
+        label={t("settings.chatTreeRecentLimit")}
+        hint={t("settings.chatTreeRecentLimitHint")}
+        value={normalizeChatTreeRecentLimit(form.chatTreeRecentLimit)}
+        min={0}
+        max={CHAT_TREE_RECENT_LIMIT_MAX}
+        onCommit={(v) => {
+          const next = normalizeChatTreeRecentLimit(v);
+          patch("chatTreeRecentLimit", next);
+          void saveSettings({ chatTreeRecentLimit: next });
+        }}
+      />
+      <SettingRow label={t("settings.chatTreeMenuTitle")} hint={t("settings.chatTreeMenuHint")}>
+        <CheckListSetting
+          order={CHAT_TREE_MENU_ORDER}
+          current={form.chatTreeMenu}
+          labels={[
+            ["rename", t("chat.renameSession")],
+            ["move", t("chat.newInFolder")],
+            ["export", t("chat.exportChat")],
+            ["share", t("common.share")],
+            ["delete", t("common.delete")],
+          ]}
+          onChange={(next) => patch("chatTreeMenu", next)}
+        />
+      </SettingRow>
+    </SettingTable>
+  );
+}
+
+/** The app header: its height and the icons at its right end. */
+function ChatHeaderRows({
+  form,
+  patch,
+}: {
+  form: AppSettings;
+  patch: (key: string, value: unknown) => void;
+}) {
+  const t = useT();
+  return (
+    <SettingTable dense>
+      <ContextNumberRow
+        label={t("settings.chatHeaderHeight")}
+        hint={t("settings.chatHeaderHeightHint")}
+        value={clampChatHeaderHeight(form.chatHeaderHeight)}
+        min={CHAT_HEADER_HEIGHT_MIN}
+        max={CHAT_HEADER_HEIGHT_MAX}
+        onCommit={(v) => patch("chatHeaderHeight", clampChatHeaderHeight(v))}
+      />
+      <SettingRow label={t("settings.chatHeaderIcons")} hint={t("settings.chatHeaderIconsHint")}>
+        <CheckListSetting
+          order={CHAT_HEADER_ICON_ORDER}
+          current={form.chatHeaderIcons}
+          labels={[
+            ["lang", t("settings.chatHeaderIconLang")],
+            ["install", t("settings.chatHeaderIconInstall")],
+            ["theme", t("settings.chatHeaderIconTheme")],
+          ]}
+          onChange={(next) => patch("chatHeaderIcons", next)}
+        />
+      </SettingRow>
+    </SettingTable>
+  );
+}
+
+/** Two chats side by side in the workspace. */
+function ChatLayoutRows({
+  form,
+  persistChatSplit,
+}: {
+  form: AppSettings;
+  persistChatSplit: (value: boolean) => void;
+}) {
+  const t = useT();
+  return (
+    <SettingTable dense>
+      <SettingRow label={t("settings.chatSplit")} hint={t("settings.chatSplitHint")}>
+        <Toggle
+          checked={form.chatSplit !== false}
+          onChange={persistChatSplit}
+          label={t("settings.chatSplit")}
+        />
+      </SettingRow>
     </SettingTable>
   );
 }
@@ -867,7 +821,7 @@ function ChatBehaviorConfigRows({
  * without one the feature cannot run, so the row is disabled and the note says
  * exactly why instead of failing silently on the first message.
  */
-function ChatTitleConfigRows({
+function ChatTitleRows({
   form,
   patch,
 }: {
@@ -891,7 +845,7 @@ function ChatTitleConfigRows({
       : [],
   );
   return (
-    <SettingTable>
+    <SettingTable dense>
       <SettingRow
         label={t("settings.chatAutoTitle")}
         hint={t("settings.chatAutoTitleHint")}
@@ -2853,7 +2807,7 @@ export function SettingsPage() {
       </div>
       <SettingsCategoryProvider value={eyebrow}>
       <form
-        className={`${styles.panel}${section === "interface" && leaf === "chat" ? ` ${styles.panelChat}` : ""}`}
+        className={styles.panel}
         onSubmit={(e) => void onSubmit(e)}
         // Enter in a field is a keystroke, not "Save": the page has one Save
         // button, and a half-typed command or key must not submit every
@@ -3829,111 +3783,27 @@ export function SettingsPage() {
 
         {section === "interface" && leaf === "chat" && (
           <>
-            <SearchGate>
-              <p className={styles.chatSettingsIntro}>{t("settings.chatIntro")}</p>
-              <div className={styles.previewDesktop}>
-            <ChatSettingsPreview
-              actions={form.chatActions ?? []}
-              chips={form.chatMetaChips ?? []}
-              composerButtons={form.chatComposerButtons ?? []}
-              treeElements={form.chatTreeElements ?? []}
-              treeMenu={form.chatTreeMenu ?? []}
-              showArchive={Boolean(form.chatTreeShowArchive)}
-              showTime={Boolean(form.chatShowMessageTime)}
-              headerHeight={form.chatHeaderHeight ?? 52}
-              headerIcons={form.chatHeaderIcons ?? []}
-              chatSplit={form.chatSplit !== false}
-              chatToolbarStyle={form.chatToolbarStyle ?? "classic"}
-              chatSearchPlacement={form.chatSearchPlacement ?? "tree"}
-              chatGitBranchPosition={form.chatGitBranchPosition ?? "below"}
-              onToggleAction={(id) => {
-                const cur = form.chatActions ?? [];
-                patch(
-                  "chatActions",
-                  cur.includes(id) ? cur.filter((a) => a !== id) : [...cur, id],
-                );
-              }}
-              onToggleChip={(id) => {
-                const cur = form.chatMetaChips ?? [];
-                patch(
-                  "chatMetaChips",
-                  cur.includes(id) ? cur.filter((chip) => chip !== id) : [...cur, id],
-                );
-              }}
-              onReorderChip={(nextOrder) => patch("chatMetaChips", nextOrder)}
-              onToggleComposerButton={(id) =>
-                patch(
-                  "chatComposerButtons",
-                  toggleInOrder(form.chatComposerButtons ?? [], id, CHAT_COMPOSER_ORDER),
-                )
-              }
-              onToggleTreeElement={(id) =>
-                patch(
-                  "chatTreeElements",
-                  toggleChatTreeElement(form.chatTreeElements ?? [], id),
-                )
-              }
-              onToggleShowArchive={() => patch("chatTreeShowArchive", !form.chatTreeShowArchive)}
-              onToggleTreeMenu={(id) =>
-                patch(
-                  "chatTreeMenu",
-                  toggleInOrder(form.chatTreeMenu ?? [], id, CHAT_TREE_MENU_ORDER),
-                )
-              }
-              onHeaderHeight={(next) => patch("chatHeaderHeight", next)}
-              onToggleHeaderIcon={(id) =>
-                patch(
-                  "chatHeaderIcons",
-                  toggleInOrder(form.chatHeaderIcons ?? [], id, CHAT_HEADER_ICON_ORDER),
-                )
-              }
-              onToggleChatSplit={() => persistChatSplit(form.chatSplit === false)}
-              onReorderAction={(nextOrder) => {
-                const enabled = new Set(form.chatActions ?? []);
-                patch(
-                  "chatActions",
-                  nextOrder.filter((id) => enabled.has(id)),
-                );
-              }}
-              onGitBranchPositionChange={(pos) => {
-                patch("chatGitBranchPosition", pos);
-                void saveSettings({ chatGitBranchPosition: pos });
-              }}
-              onSearchPlacementChange={(pos) => {
-                patch("chatSearchPlacement", pos);
-                void saveSettings({ chatSearchPlacement: pos });
-              }}
-            />
-              </div>
-            </SearchGate>
-            {settingsQuery.trim() ? (
-              <div className={styles.chatSearchRows}>
-                <h2 className={styles.sectionHeading}>{highlightText(t("settings.chatAdvanced"), settingsQuery)}</h2>
-                <ChatInteractiveConfigRows form={form} patch={patchAny} persistChatSplit={persistChatSplit} />
-                <h2 className={styles.sectionHeading}>{highlightText(t("settings.chatBehavior"), settingsQuery)}</h2>
-                <ChatBehaviorConfigRows form={form} patch={patchAny} />
-                <h2 className={styles.sectionHeading}>{highlightText(t("settings.chatTitleBlock"), settingsQuery)}</h2>
-                <ChatTitleConfigRows form={form} patch={patchAny} />
-              </div>
-            ) : (
-              <>
-                <div className={styles.mobileConfig}>
-                  <ChatInteractiveConfigRows form={form} patch={patchAny} persistChatSplit={persistChatSplit} />
-                </div>
-                <details className={styles.chatAdvancedDetails}>
-                  <summary>{t("settings.chatAdvanced")}</summary>
-                  <ChatInteractiveConfigRows form={form} patch={patchAny} persistChatSplit={persistChatSplit} />
-                </details>
-                <div className={styles.chatBehaviorBlock}>
-                  <h2 className={styles.sectionHeading}>{t("settings.chatBehavior")}</h2>
-                  <ChatBehaviorConfigRows form={form} patch={patchAny} />
-                </div>
-                <div className={styles.chatBehaviorBlock}>
-                  <h2 className={styles.sectionHeading}>{t("settings.chatTitleBlock")}</h2>
-                  <ChatTitleConfigRows form={form} patch={patchAny} />
-                </div>
-              </>
-            )}
+            <SettingsBlock title={t("settings.chatBlockMessages")}>
+              <ChatMessagesRows form={form} patch={patchAny} />
+            </SettingsBlock>
+            <SettingsBlock title={t("settings.chatBlockChips")}>
+              <ChatChipsRows form={form} patch={patchAny} />
+            </SettingsBlock>
+            <SettingsBlock title={t("settings.chatBlockComposer")}>
+              <ChatComposerRows form={form} patch={patchAny} />
+            </SettingsBlock>
+            <SettingsBlock title={t("settings.chatBlockTree")}>
+              <ChatTreeRows form={form} patch={patchAny} />
+            </SettingsBlock>
+            <SettingsBlock title={t("settings.chatBlockHeader")}>
+              <ChatHeaderRows form={form} patch={patchAny} />
+            </SettingsBlock>
+            <SettingsBlock title={t("settings.chatBlockLayout")}>
+              <ChatLayoutRows form={form} persistChatSplit={persistChatSplit} />
+            </SettingsBlock>
+            <SettingsBlock title={t("settings.chatTitleBlock")}>
+              <ChatTitleRows form={form} patch={patchAny} />
+            </SettingsBlock>
           </>
         )}
 

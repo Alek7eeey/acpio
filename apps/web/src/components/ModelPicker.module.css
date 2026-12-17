@@ -778,6 +778,17 @@
     max-width: none;
     box-sizing: border-box;
   }
+
+  /* Finger-sized option rows in the pickers' menus. */
+  .modelRowMain,
+  .modelOption {
+    min-height: 44px;
+    padding: 11px 14px;
+  }
+
+  .modelOptionName {
+    font-size: 0.95rem;
+  }
 }
 
 @media (max-width: 700px) {

@@ -31,13 +31,20 @@ export function SettingsCategoryProvider({
  */
 export function SettingTable({
   framed = true,
+  dense = false,
   children,
 }: {
   framed?: boolean;
+  /** Dense rows: tighter padding and smaller text, for a long list of settings. */
+  dense?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={`${styles.table}${framed ? ` ${styles.tableFramed}` : ""}`}>
+    <div
+      className={`${styles.table}${framed ? ` ${styles.tableFramed}` : ""}${
+        dense ? ` ${styles.tableDense}` : ""
+      }`}
+    >
       {children}
     </div>
   );

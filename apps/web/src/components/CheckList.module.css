@@ -1,0 +1,125 @@
+/* A dense checklist in a settings row: the compact table of VS Code's option
+   dialogs — one hairline row per item, a box on the left, order arrows right. */
+.list {
+  border: 1px solid var(--border);
+  border-radius: var(--settings-control-radius);
+  background: var(--bg);
+  overflow: hidden;
+  max-width: 420px;
+  width: 100%;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 26px;
+  padding: 0 4px 0 9px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--border-soft);
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
+}
+
+/* The box and the name are one label: a press anywhere on the row toggles it. */
+.pick {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  min-width: 0;
+  min-height: inherit;
+  cursor: pointer;
+}
+
+.box {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.label {
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.move {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.moveBtn {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.moveBtn:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.moveBtn:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+/* Phones: the list fills the row, and a row is a thumb-sized target — the
+   whole label toggles the box, the arrows get their own 38px buttons. */
+@media (max-width: 899px) {
+  .list {
+    max-width: none;
+  }
+
+  .row {
+    min-height: 44px;
+    padding: 0 2px 0 12px;
+  }
+
+  .pick {
+    grid-template-columns: 22px minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  .box {
+    width: 22px;
+    height: 22px;
+  }
+
+  .label {
+    font-size: 1rem;
+  }
+
+  .move {
+    gap: 2px;
+  }
+
+  .moveBtn {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+  }
+
+  .moveBtn svg {
+    width: 15px;
+    height: 15px;
+  }
+}

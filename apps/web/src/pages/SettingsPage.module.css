@@ -25,14 +25,6 @@
   min-width: 0;
 }
 
-.panelChat {
-  max-width: 1040px;
-}
-
-.panelChat .actionChips {
-  max-width: 520px;
-}
-
 /* Title left, Save right — the head of the card. */
 .header {
   position: relative;
@@ -2174,87 +2166,43 @@
   border-color: var(--accent);
 }
 
-.chatAdvancedDetails {
-  margin-top: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--settings-control-radius);
-  background: transparent;
-  overflow: hidden;
-}
-
-.chatAdvancedDetails summary {
-  cursor: pointer;
-  padding: 8px 10px;
-  font-size: var(--settings-section-size);
-  font-weight: var(--settings-section-weight);
-  color: var(--text);
-  line-height: 1.35;
-  user-select: none;
-  list-style: none;
-}
-
-.chatAdvancedDetails summary::-webkit-details-marker {
-  display: none;
-}
-
-.chatAdvancedDetails summary::before {
-  content: "▸";
-  display: inline-block;
-  margin-right: 8px;
-  color: var(--text-secondary);
-}
-
-.chatAdvancedDetails[open] summary::before {
-  content: "▾";
-}
-
-.chatAdvancedDetails summary:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--bg-secondary) 45%, transparent);
-}
-
-.chatAdvancedDetails .table {
-  border: none;
-  border-radius: 0;
-  border-top: 1px solid var(--border);
-}
-
-.chatBehaviorBlock {
+/* A titled group of settings on a page: VS Code's subsection heading over its
+   own list. */
+.settingsBlock {
+  display: grid;
+  gap: 5px;
   margin-top: 12px;
 }
 
-.chatBehaviorBlock .sectionHeading {
-  margin-bottom: 4px;
+.settingsBlock:first-child {
+  margin-top: 0;
+}
+
+/* The group's name reads like VS Code's section header: small, quiet, caps. */
+.settingsBlock > .sectionHeading {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+/* Phones: headings and number fields grow with the rest of the finger-sized
+   controls. */
+@media (max-width: 899px) {
+  .settingsBlock > .sectionHeading {
+    font-size: 0.86rem;
+  }
+
+  .numberInput {
+    width: 120px;
+  }
 }
 
 /* Mobile settings use the bottom-sheet tree (header burger), not chip nav. */
 .mobileNav {
   display: none;
-}
-
-/* Chat settings layout: interactive preview on desktop; on mobile the
-   preview is hidden and the config list is shown directly. */
-.previewDesktop {
-  display: block;
-}
-
-.mobileConfig {
-  display: none;
-}
-
-@media (max-width: 700px) {
-  .previewDesktop {
-    display: none;
-  }
-
-  .mobileConfig {
-    display: block;
-    margin-bottom: 12px;
-  }
-
-  .mobileConfig .table {
-    border-radius: var(--settings-control-radius);
-  }
 }
 
 .customPickers {
@@ -2270,13 +2218,6 @@
   border-radius: 7px;
   background: none;
   cursor: pointer;
-}
-
-/* On mobile the config list is already visible — hide the collapsible copy. */
-@media (max-width: 700px) {
-  .chatAdvancedDetails {
-    display: none;
-  }
 }
 
 /**
@@ -2399,18 +2340,6 @@
   white-space: nowrap;
 }
 
-.chatSettingsIntro {
-  margin: 0 0 10px;
-  padding: var(--settings-note-pad-y) var(--settings-note-pad-x);
-  border-radius: var(--settings-control-radius);
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
-  font-size: var(--settings-hint-size);
-  font-weight: var(--settings-hint-weight);
-  line-height: var(--settings-hint-line);
-  color: var(--text-secondary);
-}
-
 .schemeCardCustom {
   grid-column: 1 / -1;
   display: flex;
@@ -2499,10 +2428,6 @@
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
-}
-
-.chatSearchRows {
-  display: block;
 }
 
 @media (max-width: 700px) {
