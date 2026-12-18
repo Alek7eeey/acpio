@@ -303,11 +303,14 @@ export function AppShell() {
     };
   }, [headerListRow, t]);
   /**
-   * The card this chat is: a card's own chat carries its task in the list row
-   * (tasks[0] is the task the card stands for). The header's chip opens the
-   * task card on the board — stage, env, chats, journal.
+   * The card this chat is: a card's own chat carries `boardId` on its row —
+   * the list row for a card of the board, the detail GET for a chat opened
+   * alone. A stage chat or a child has no boardId of its own (its task names
+   * the board). The chip opens the task card on the board.
    */
-  const headerTaskCard = headerListRow?.boardId ? (headerListRow.tasks?.[0] ?? null) : null;
+  const headerTaskCard = headerListRow?.boardId
+    ? { id: headerListRow.taskId ?? headerListRow.id, boardId: headerListRow.boardId }
+    : null;
 
   const settingsTree = useMemo(() => getSettingsTree(t), [t]);
   /** Terms of a whole section, so its branch is findable by what it is about. */
