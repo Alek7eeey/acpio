@@ -288,14 +288,26 @@ export function AppShell() {
     const tasks = headerListRow?.tasks ?? [];
     if (!headerListRow || headerListRow.boardId || !tasks.length) return null;
     if (tasks.length === 1) {
-      return { label: tasks[0]!.title, title: tasks[0]!.title, boardId: tasks[0]!.boardId };
+      return {
+        label: tasks[0]!.title,
+        title: tasks[0]!.title,
+        boardId: tasks[0]!.boardId,
+        taskId: tasks[0]!.id,
+      };
     }
     return {
       label: t("boardWs.leadsTasks", { count: tasks.length }),
       title: tasks.map((task) => task.title).join(", "),
       boardId: tasks[0]!.boardId,
+      taskId: tasks[0]!.id,
     };
   }, [headerListRow, t]);
+  /**
+   * The card this chat is: a card's own chat carries its task in the list row
+   * (tasks[0] is the task the card stands for). The header's chip opens the
+   * task card on the board — stage, env, chats, journal.
+   */
+  const headerTaskCard = headerListRow?.boardId ? (headerListRow.tasks?.[0] ?? null) : null;
 
   const settingsTree = useMemo(() => getSettingsTree(t), [t]);
   /** Terms of a whole section, so its branch is findable by what it is about. */
@@ -2119,7 +2131,9 @@ export function AppShell() {
                       type="button"
                       className={styles.headerChatTask}
                       title={headerTaskFrame.title}
-                      onClick={() => navigate(`/board/${headerTaskFrame.boardId}`)}
+                      onClick={() =>
+                        navigate(`/board/${headerTaskFrame.boardId}?task=${headerTaskFrame.taskId}`)
+                      }
                     >
                       {headerTaskFrame.label}
                     </button>
@@ -2142,6 +2156,18 @@ export function AppShell() {
                   <span className={styles.headerChatStage} title={t("boardWs.taskStage")}>
                     {headerListRow.stage.title}
                   </span>
+                ) : null}
+                {headerTaskCard ? (
+                  <button
+                    type="button"
+                    className={styles.headerChatCard}
+                    title={t("boardWs.taskCardHint")}
+                    onClick={() =>
+                      navigate(`/board/${headerTaskCard.boardId}?task=${headerTaskCard.id}`)
+                    }
+                  >
+                    ▤ {t("boardWs.taskCardChip")}
+                  </button>
                 ) : null}
                 {headerChatAgent ? (
                   <span

@@ -2820,3 +2820,22 @@ describe("BoardPage card prompt mode", () => {
   });
 });
 
+
+describe("BoardPage task card pane", () => {
+  // `?task=<id>` is the door from a task's chat: the board opens that card's
+  // pane (stage, env, chats) right away.
+  it("opens the task pane from ?task=", async () => {
+    render(
+      <MemoryRouter initialEntries={["/board/b1?task=t1"]}>
+        <I18nProvider>
+          <Routes>
+            <Route path="/board/:boardId" element={<BoardPage />} />
+          </Routes>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.getAttribute("data-task-id")).toBe("t1");
+  });
+});

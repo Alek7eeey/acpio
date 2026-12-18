@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   boardColumn,
   boardColumnHome,
@@ -1649,6 +1649,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const { boardId: routeBoardId = "" } = useParams();
   const boardId = boardIdProp ?? routeBoardId;
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const t = useT();
 
   const boards = useAppStore((s) => s.boards);
@@ -1815,6 +1816,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const { tip: shareTip, shareLink } = useShareLinkTip();
   /** The task whose chat is being peeked at, and where its menu stood. */
   const [peek, setPeek] = useState<{ task: SessionDto; x: number; y: number } | null>(null);
+  // `/board/<id>?task=<taskId>` is the door from a task's chat: the board opens
+  // that card's pane (stage, env, chats) and drops the param, so a reload does
+  // not open it again.
+  useEffect(() => {
+    const want = searchParams.get("task");
+    if (!want) return;
+    const card = tasks.find((item) => item.id === want || item.taskId === want);
+    if (!card) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("task");
+    setSearchParams(next, { replace: true });
+    setPeek({ task: card, x: Math.round(window.innerWidth * 0.56), y: 96 });
+  }, [tasks, searchParams, setSearchParams]);
   /** A folder's context menu (rail row, board lane head, folders dialog row). */
   const [folderMenu, setFolderMenu] = useState<
     ({ cwd: string; where: FolderSpot } & { x: number; y: number }) | null
@@ -3217,10 +3231,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
    * the floating peek, hung by the place the menu stood — the same press the
    * board reads as "what is this task doing" stays on the board.
    */
-  const openTaskPeek = (task: SessionDto) => {
-    const at = taskMenuPos ?? { x: taskMenu?.x ?? 12, y: taskMenu?.y ?? 12 };
+  const openTaskPeek = (task: SessionDto, at?: { x: number; y: number }) => {
+    const pos = at ?? taskMenuPos ?? { x: taskMenu?.x ?? 12, y: taskMenu?.y ?? 12 };
     setTaskMenu(null);
-    setPeek({ task, x: at.x, y: at.y });
+    setPeek({ task, x: pos.x, y: pos.y });
   };
 
   /**
@@ -3612,6 +3626,20 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 {t("boardWs.leadChip")}
               </button>
             ) : null}
+            {/* The task behind the card: its stage moves, its env, its chats
+                and the journal — the pane the card's menu peek opens too. */}
+            <button
+              type="button"
+              className={styles.cardTaskBtn}
+              title={t("boardWs.taskCardHint")}
+              aria-label={t("boardWs.taskCardHint")}
+              onClick={(e) => {
+                e.stopPropagation();
+                openTaskPeek(task, { x: e.clientX, y: e.clientY });
+              }}
+            >
+              ▤
+            </button>
             {/* A starred card says so with a small heart and nothing else —
                 the mark is read at a glance, not pressed: the card's menu is
                 where the star is set and dropped. */}

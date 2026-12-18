@@ -14,10 +14,13 @@ import styles from "./TaskDetailPanel.module.css";
 export function TaskDetailPanel({
   taskId,
   onChanged,
+  onOpenChat,
 }: {
   taskId: string;
   /** A move or a close landed: the board should re-read its cards. */
   onChanged?: () => void;
+  /** A chat of the task was picked: the caller opens it. */
+  onOpenChat?: (chatId: string) => void;
 }) {
   const t = useT();
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
@@ -116,7 +119,18 @@ export function TaskDetailPanel({
           <ul className={styles.list}>
             {chats.map((c) => (
               <li key={c.id} className={styles.listItem}>
-                <span className={styles.chatTitle}>{c.title}</span>
+                {onOpenChat ? (
+                  <button
+                    type="button"
+                    className={`${styles.chatTitle} ${styles.chatLink}`}
+                    title={t("boardWs.taskChatOpen")}
+                    onClick={() => onOpenChat(c.id)}
+                  >
+                    {c.title}
+                  </button>
+                ) : (
+                  <span className={styles.chatTitle}>{c.title}</span>
+                )}
                 <span className={styles.chatMeta}>
                   {c.nodeId ? `${nodeTitle(c.nodeId)} · ` : ""}
                   {c.status}

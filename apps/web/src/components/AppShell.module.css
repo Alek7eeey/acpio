@@ -390,6 +390,27 @@
   white-space: nowrap;
 }
 
+.headerChatCard {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: 0.6em;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.headerChatCard:hover {
+  color: var(--text);
+}
+
 .headerChatSep {
   flex-shrink: 0;
   margin: 0 0.45em;

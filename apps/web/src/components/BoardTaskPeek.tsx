@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import type { MessageDto, SessionDto } from "@acpio/shared";
 import { api } from "../lib/api";
 import { finalAnswerPart } from "../lib/assistantTurnTimeline";
 import { useT } from "../lib/i18n";
 import { messagePlainText } from "../lib/messageText";
+import { useAppStore } from "../lib/store";
 import { TaskDetailPanel } from "./TaskDetailPanel";
 import styles from "./BoardTaskPeek.module.css";
 
@@ -54,6 +56,8 @@ export function BoardTaskPeek({
   onTaskChanged?: () => void;
 }) {
   const t = useT();
+  const navigate = useNavigate();
+  const selectSession = useAppStore((s) => s.selectSession);
   /** Null while the chat is on its way; the failed flag replaces it. */
   const [messages, setMessages] = useState<MessageDto[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -170,7 +174,15 @@ export function BoardTaskPeek({
       {/* The task itself: its stage and the moves the flow allows, its env,
           its chats and the journal (an old card without a task shows nothing). */}
       <div className={styles.detail}>
-        <TaskDetailPanel taskId={task.taskId ?? task.id} onChanged={onTaskChanged} />
+        <TaskDetailPanel
+          taskId={task.taskId ?? task.id}
+          onChanged={onTaskChanged}
+          onOpenChat={(chatId) => {
+            onClose();
+            navigate("/chat");
+            void selectSession(chatId);
+          }}
+        />
       </div>
       <div className={styles.foot}>
         <button type="button" className={styles.open} onClick={onOpen}>
