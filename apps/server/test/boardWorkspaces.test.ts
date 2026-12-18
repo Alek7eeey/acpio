@@ -247,6 +247,15 @@ describe("board workspaces", () => {
       expect(fromPool.leases.map((l) => l.value).sort()).toEqual(["8400", "8401"]);
     }
 
+    // The task's facts a child chat gets in its head (not its brief — a
+    // compaction eats a brief): env and its ports, the manifest, the context.
+    const facts = await boardWs.taskFacts(task2.id);
+    expect(facts).toContain(`Окружение задачи ${leased.env.id}`);
+    expect(facts).toContain(leased.env.path);
+    expect(facts).toContain("порты 8400, 8401");
+    expect(facts).toContain(path.join(wsDir, ".acpio", "envs", `${leased.env.id}.md`));
+    expect(facts).toContain(".acpio/context");
+
     // The workspace dialog lists its envs: who holds it, its ports. A busy env
     // cannot be deleted; a free one goes with its folder and its leases.
     const listed = await boardWs.listEnvs(wsDir);
@@ -259,6 +268,7 @@ describe("board workspaces", () => {
     await boardWs.releaseEnv(leased.env.id, "used");
     expect(await boardWs.deleteEnv(leased.env.id)).toEqual({ ok: true });
     expect(fs.existsSync(leased.env.path)).toBe(false);
+    expect(fs.existsSync(path.join(wsDir, ".acpio", "envs", `${leased.env.id}.md`))).toBe(false);
     expect(await boardWs.listEnvs(wsDir)).toEqual([]);
   });
 

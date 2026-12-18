@@ -1076,6 +1076,15 @@ async function bootAcp(
   // (its tool list and prompt lines are head bytes — decided once here, never
   // mid-session).
   const orchestrator = await boardWs.isOrchestratorChat(sessionId);
+  // The task's facts (env, port, manifest, context) ride in the chat's head, not
+  // its brief: the head is frozen on the first turn and survives compaction —
+  // a brief is compressed away. Only a child of the task (spawned by its
+  // orchestrator or opened for a flow stage) gets them; the orchestrator reads
+  // its own block.
+  const taskFacts =
+    !orchestrator && detail?.taskId && (detail.parentSessionId || detail.nodeId)
+      ? await boardWs.taskFacts(detail.taskId)
+      : "";
   const bootModel =
     boot?.model ??
     (detail ? modelForSession(settings, detail) : modelForProvider(settings, opts.provider));
@@ -1286,7 +1295,7 @@ async function bootAcp(
           await client.start(
             mode === "new" ? 45_000 : 120_000,
             mode === "new"
-              ? { ...bootModelOpts, mcpServers, spend, orchestrator }
+              ? { ...bootModelOpts, mcpServers, spend, orchestrator, taskFacts }
               : {
                   resume: { sessionId: storedSessionId!, mode },
                   ...(boot?.rewindTo ? { rewindTo: boot.rewindTo } : {}),
@@ -1295,6 +1304,7 @@ async function bootAcp(
                   mcpServers,
                   spend,
                   orchestrator,
+                  taskFacts,
                 },
           );
         } finally {
@@ -2567,21 +2577,11 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
         console.warn(`[board] linkContextDir ${cwd}:`, err);
       }
       // The brief stays one sentence: the facts a chat cannot learn by itself
-      // (its env, the port, the manifest, the task context) are the server's
-      // to state — the orchestrator only says what to do.
-      const facts: string[] = [];
-      const env = await boardWs.taskEnv(t.id);
-      if (env) {
-        const ports = await boardWs.taskPorts(t.id);
-        facts.push(
-          `Окружение задачи ${env.id}: \`${env.path}\`${ports.length ? `, ${ports.length > 1 ? "порты" : "порт"} ${ports.join(", ")}` : ""}.`,
-        );
-        facts.push(`Манифест окружения — \`${path.join(t.cwd, ".acpio", "envs", `${env.id}.md`)}\`.`);
-      }
-      facts.push("Контекст задачи — `.acpio/context` (brief.md, reports/); результат — файлом в `.acpio/context/reports/`.");
+      // (its env, the port, the manifest, the task context) the server writes
+      // into the child's head at boot (see `taskFacts`), not into the message.
       startChat(
         child.id,
-        `${facts.join("\n")}\n\n${brief}`,
+        brief,
         { provider: self.provider, cwd, mode: self.mode, model: self.model ?? undefined, modelParams: self.modelParams ?? undefined },
         `chat:${sessionId}`,
       );

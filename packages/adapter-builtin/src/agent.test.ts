@@ -5794,6 +5794,24 @@ describe("builtin subagents wiring", () => {
     }
   });
 
+  // A task's facts (env, port, manifest, context) ride in the child chat's
+  // head, not its brief: the head is frozen on turn one and a compaction
+  // rewrites only the messages — the facts it eats from a brief stay put.
+  it("puts the task facts from _meta into the child chat's head", async () => {
+    const stub = await startRecordingStub();
+    try {
+      const { call } = boot({ builtinProviders: provider(stub.url) });
+      const facts = "Окружение задачи abcdef: `C:/w/clones/w@abcdef`, порт 8400.";
+      await call("session/new", { cwd: "/w", _meta: { taskFacts: facts } });
+      await call("session/prompt", { prompt: [{ type: "text", text: "hi" }] });
+      // The default settings are English — the header follows the prompt's language, the facts stay as the server wrote them.
+      expect(stub.hits[0]!.system).toContain("Task facts (from the server, true for this chat):");
+      expect(stub.hits[0]!.system).toContain(facts);
+    } finally {
+      await stub.close();
+    }
+  });
+
   // The head is written once per chat: the system prompt and the tool
   // declarations sit in front of the messages, so a switch flipped in Settings
   // must not rewrite them mid-session — chat b0c36ffa paid 50 768 tokens for a

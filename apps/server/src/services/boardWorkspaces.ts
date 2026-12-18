@@ -918,15 +918,35 @@ export async function moveTaskStage(
   return { ok: true, moved: to, node: target, flow, from, edgeGate: edge?.gate ?? null };
 }
 
-/** Brief handed to the chat a `chat`-node opens: node instruction + context paths + note. */
+/** Brief handed to the chat a `chat`-node opens: node instruction + note. The
+ *  task's own facts (env, port, manifest, context) are not here — they ride in
+ *  the chat's head (see `taskFacts`), which survives compaction. */
 export function nodeBrief(node: FlowNode, taskId: string, note?: string): string {
   const lines: string[] = [];
   lines.push(node.instructions?.trim() || `Стадия «${node.title}».`);
-  lines.push("");
-  lines.push("Контекст задачи: `.acpio/context` (brief.md, reports/). Отчёт этой стадии пиши в `reports/`.");
   if (note?.trim()) lines.push("", `От оркестратора: ${note.trim()}`);
   lines.push("", `Задача: ${taskId}.`);
   return lines.join("\n");
+}
+
+/** The server's facts about a task for a child chat's head: where the env is,
+ *  its port, the manifest, the task context. They used to be the top of the
+ *  brief — a compaction ate them; the head is frozen at the first turn and is
+ *  sent on every request. */
+export async function taskFacts(taskId: string): Promise<string> {
+  const task = await taskRow(taskId);
+  if (!task) return "";
+  const facts: string[] = [];
+  const env = await taskEnv(taskId);
+  if (env) {
+    const ports = await taskPorts(taskId);
+    facts.push(
+      `Окружение задачи ${env.id}: \`${env.path}\`${ports.length ? `, ${ports.length > 1 ? "порты" : "порт"} ${ports.join(", ")}` : ""}.`,
+    );
+    facts.push(`Манифест окружения — \`${path.join(task.cwd, ".acpio", "envs", `${env.id}.md`)}\`.`);
+  }
+  facts.push("Контекст задачи — `.acpio/context` (brief.md, reports/); результат — файлом в `.acpio/context/reports/`.");
+  return facts.join("\n");
 }
 
 // ── env pool, leases, ports ─────────────────────────────────────────────────
@@ -1167,6 +1187,13 @@ export async function deleteEnv(envId: string): Promise<{ ok: true } | { ok: fal
     } catch (err) {
       console.warn("[board] env folder left as", doomed, err);
     }
+  }
+  // The manifest lives in the workspace root (`.acpio/envs/<id>.md`), not in
+  // the env folder — it goes with the env.
+  try {
+    fs.rmSync(path.join(row.cwd, ".acpio", "envs", `${row.id}.md`), { force: true });
+  } catch {
+    /* a leftover manifest is harmless */
   }
   await db.delete(resourceLeases).where(eq(resourceLeases.envId, envId));
   await db.delete(workspaceEnvs).where(eq(workspaceEnvs.id, envId));

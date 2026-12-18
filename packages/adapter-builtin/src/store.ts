@@ -150,6 +150,10 @@ export interface BuiltinStoredSession {
     /** The chat leads a task in a workspace: its orchestrator tools and prompt
      *  block are frozen with the head — a turn cannot make a chat one. */
     orchestrator?: boolean;
+    /** The server's facts about the task this child chat works on (env, port,
+     *  manifest, context) — in the head, so they outlive a compaction: a
+     *  compaction rewrites the messages, never `messages[0]`. */
+    taskFacts?: string;
   };
   /**
    * The MCP tool declarations this chat's first turn sent — the half of the head
@@ -317,6 +321,9 @@ export function loadBuiltinSession(stateDir: string, sessionId: string): Builtin
             // Kept only when set: a head written before orchestrators existed
             // still round-trips byte for byte.
             ...(headRaw.orchestrator === true ? { orchestrator: true } : {}),
+            ...(typeof headRaw.taskFacts === "string" && headRaw.taskFacts.trim()
+              ? { taskFacts: headRaw.taskFacts }
+              : {}),
           }
         : undefined;
     const count = (value: unknown) =>

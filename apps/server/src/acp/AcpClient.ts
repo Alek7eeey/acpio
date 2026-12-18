@@ -1059,6 +1059,9 @@ export class AcpClient extends EventEmitter {
       /** The chat leads a workspace task: frozen into the builtin head as an
        *  orchestrator on its first turn (see `frozenHead.orchestrator`). */
       orchestrator?: boolean;
+      /** The task's facts for a child chat's head (env, port, manifest, context)
+       *  — frozen with the rest of the head on the first turn. */
+      taskFacts?: string;
     },
   ): Promise<void> {
     // The deadline covers the whole launch, not just the ACP handshake: stat-ing
@@ -1096,6 +1099,8 @@ export class AcpClient extends EventEmitter {
      *  head at the first turn (AGENTS.md: a head property is decided on turn
      *  one and never mid-session). */
     orchestrator?: boolean;
+    /** The task's facts for a child chat's head (see `frozenHead.taskFacts`). */
+    taskFacts?: string;
   }): Promise<void> {
     const env = buildAgentEnv(this.adapter, this.settings);
     const cwd = this.cwd || process.cwd();
@@ -1236,7 +1241,14 @@ export class AcpClient extends EventEmitter {
             sessionId: resume.sessionId,
             cwd,
             mcpServers,
-            ...(opts?.rewindTo ? { _meta: { rewindTo: opts.rewindTo } } : {}),
+            ...(opts?.rewindTo || opts?.taskFacts
+              ? {
+                  _meta: {
+                    ...(opts?.rewindTo ? { rewindTo: opts.rewindTo } : {}),
+                    ...(opts?.taskFacts ? { taskFacts: opts.taskFacts } : {}),
+                  },
+                }
+              : {}),
           })) as { configOptions?: ConfigOption[]; modes?: unknown };
         } finally {
           this.suppressUpdates = false;
@@ -1250,11 +1262,12 @@ export class AcpClient extends EventEmitter {
           // counter starting at zero is what made the panel hand the reader back
           // what the chat had already spent. Only an in-process agent can read
           // this — a real ACP harness would ignore it, so it is not sent there.
-          ...(this.adapter.createTransport && (opts?.spend || opts?.orchestrator)
+          ...(this.adapter.createTransport && (opts?.spend || opts?.orchestrator || opts?.taskFacts)
             ? {
                 _meta: {
                   ...(opts?.spend ? { spend: opts.spend } : {}),
                   ...(opts?.orchestrator ? { orchestrator: true } : {}),
+                  ...(opts?.taskFacts ? { taskFacts: opts.taskFacts } : {}),
                 },
               }
             : {}),

@@ -65,4 +65,14 @@ describe("orchestrator prompt block", () => {
     // Stable prefix: the flag only appends to the tail of the prompt.
     expect(withOrch.startsWith(plain)).toBe(true);
   });
+
+  it("keeps the task facts in the head, after the rest — a brief loses them on compaction", () => {
+    const plain = base();
+    const facts = "Окружение задачи abcdef: `C:/w/clones/w@abcdef`, порт 8400.";
+    const withFacts = systemPrompt("ru", "auto", "C:/w", { servers: [] }, "", new Set(), false, false, true, "", "", "", false, facts);
+    expect(plain).not.toContain("Факты задачи");
+    expect(withFacts).toContain("Факты задачи (от сервера, верны для этого чата):");
+    expect(withFacts).toContain("Окружение задачи abcdef");
+    expect(withFacts.startsWith(plain)).toBe(true);
+  });
 });

@@ -174,6 +174,14 @@ function carriedOrchestrator(params: Record<string, unknown>): boolean {
   return Boolean(meta && typeof meta === "object" && (meta as Record<string, unknown>).orchestrator === true);
 }
 
+/** The server's facts about the task a child chat works on — written into the
+ *  head's system prompt on turn one (see `frozenHead.taskFacts`). */
+function carriedTaskFacts(params: Record<string, unknown>): string {
+  const meta = params._meta;
+  const raw = meta && typeof meta === "object" ? (meta as Record<string, unknown>).taskFacts : undefined;
+  return typeof raw === "string" ? raw.slice(0, 8000) : "";
+}
+
 /** First text part of a prompt's content blocks — what `/skill` matching sees. */
 /** The session file, or null when the id could not name one. */
 function safeSessionFile(stateDir: string, sessionId: string): string | null {
@@ -409,6 +417,9 @@ export function systemPrompt(
   projectRules = "",
   /** This chat leads a workspace task: the orchestrator's tools and rules. */
   orchestrator = false,
+  /** The server's facts about the task a child chat works on: its env, port,
+   *  manifest, context. In the head, where a compaction cannot eat them. */
+  taskFacts = "",
 ): string {
   // The prompt speaks the UI language: every fixed line below has its Russian
   // twin, so a reader flipping the language reads rules in their own.
@@ -535,6 +546,16 @@ export function systemPrompt(
             "- Change the flow only by draft: `flow_edit(patch, reason)` — a person accepts it. Ask the human with `ask_human` when the decision is theirs.",
             "- Флоу меняется только черновиком: `flow_edit(patch, reason)` — применяет человек. Спрашивай человека через `ask_human`, когда решение его.",
           ),
+        ]
+      : []),
+    // A task's child chat: the facts the server knows and the chat cannot learn
+    // by itself. A brief loses them on the first compaction; the head keeps
+    // them (frozen with the rest — a head property, decided on turn one).
+    ...(taskFacts.trim()
+      ? [
+          "",
+          t("Task facts (from the server, true for this chat):", "Факты задачи (от сервера, верны для этого чата):"),
+          taskFacts.trim(),
         ]
       : []),
     ...(extraInstructions.trim()
@@ -1076,10 +1097,17 @@ export class BuiltinAgent implements InProcessAgentTransport {
     subagents: BuiltinSubagentsSetting;
     /** The chat leads a workspace task — orchestrator tools are declared. */
     orchestrator: boolean;
+    /** The server's facts about the task (env, port, manifest, context) — a
+     *  child chat's head block, written once and sent with every request. */
+    taskFacts: string;
   } | null = null;
   /** Set at `session/new` from `_meta.orchestrator` (a head property, frozen
    *  by `freezeHead` on the first turn and never re-read mid-chat). */
   private orchestratorLive = false;
+  /** Set at `session/new`|`session/load` from `_meta.taskFacts` (a head
+   *  property, frozen with the rest — the brief it used to ride in is eaten by
+   *  a compaction, the head is not). */
+  private taskFactsLive = "";
   /**
    * The MCP declarations this chat's first turn sent, in the order it sent them
    * — the other half of the head, and the one the servers write.
@@ -1328,6 +1356,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
           carriedSpend(params),
           "",
           carriedOrchestrator(params),
+          carriedTaskFacts(params),
         );
       case "session/load": {
         const requested = String(params.sessionId ?? "");
@@ -1346,6 +1375,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
           // of being thrown away with the session (see `openSession`).
           rewindPoint(params),
           carriedOrchestrator(params),
+          carriedTaskFacts(params),
         );
       }
       case "session/prompt":
@@ -1415,6 +1445,8 @@ export class BuiltinAgent implements InProcessAgentTransport {
     rewindTo = "",
     /** The harness opened this chat as a workspace task's orchestrator. */
     orchestrator = false,
+    /** The task's facts from the server (a child chat; see `frozenHead.taskFacts`). */
+    taskFacts = "",
   ) {
     const loaded = restore ? loadBuiltinSession(this.opts.stateDir, sessionId) : undefined;
     const cut = rewindTo ? loaded?.turns?.[rewindTo] : undefined;
@@ -1528,9 +1560,14 @@ export class BuiltinAgent implements InProcessAgentTransport {
     // transport built again mid-chat (a restart, a settings save) must resume on
     // the bytes the provider has cached, not on the settings as they are now.
     this.frozenHead = stored?.promptHead
-      ? { ...stored.promptHead, orchestrator: stored.promptHead.orchestrator === true }
+      ? {
+          ...stored.promptHead,
+          orchestrator: stored.promptHead.orchestrator === true,
+          taskFacts: stored.promptHead.taskFacts ?? "",
+        }
       : null;
     this.orchestratorLive = orchestrator || stored?.promptHead?.orchestrator === true || this.orchestratorLive;
+    this.taskFactsLive = taskFacts || stored?.promptHead?.taskFacts || this.taskFactsLive;
     // …and the declarations themselves, for the same reason: the servers may
     // answer differently on this boot, and the provider's cache holds the ones
     // the chat already sent.
@@ -2911,6 +2948,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
         respectReasoningHistory: live.builtinRespectReasoningHistory !== false,
         subagents: live.builtinSubagents ?? DEFAULT_BUILTIN_SUBAGENTS,
         orchestrator: this.orchestratorLive,
+        taskFacts: this.taskFactsLive,
       };
       this.persist();
     }
@@ -2984,6 +3022,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
       THINKING_INSTRUCTIONS[head.thinking],
       this.frozenRules ?? "",
       head.orchestrator === true,
+      head.taskFacts,
     );
     const tools = {
       ...createBuiltinTools({
