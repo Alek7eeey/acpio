@@ -1677,7 +1677,17 @@ export async function registerRoutes(app: FastifyInstance) {
   });
 
   app.delete("/api/tasks/:id", async (req) => {
-    const ok = await boardWs.deleteTask((req.params as { id: string }).id);
+    const id = (req.params as { id: string }).id;
+    // A deleted task takes its chats' turns with it: an archived chat left
+    // running hangs as a live spinner over a task nobody can open any more.
+    for (const chatId of await boardWs.taskChatIds(id)) {
+      try {
+        await cancelPrompt(chatId);
+      } catch {
+        /* not running — nothing to cancel */
+      }
+    }
+    const ok = await boardWs.deleteTask(id);
     return { ok };
   });
 
