@@ -1799,7 +1799,6 @@
     "originCreated": "Чат создан оркестратором",
     "originStage": "стадия «{{title}}»",
     "originEnv": "окружение {{name}}",
-    "originOpenTask": "открыть задачу",
     "leadsTasks_one": "ведёт {{count}} задачу",
     "leadsTasks_few": "ведёт {{count}} задачи",
     "leadsTasks_many": "ведёт {{count}} задач",

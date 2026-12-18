@@ -4982,6 +4982,14 @@ function ChatThread() {
   });
   const selectSession = useAppStore((s) => s.selectSession);
   const openTaskPane = useAppStore((s) => s.openTaskPane);
+  // The chat that leads this task — what the "◆ Оркестратор" chip jumps to.
+  const orchestratorId =
+    activeSession?.leadSessionId && activeSession.leadSessionId !== activeSession.id
+      ? activeSession.leadSessionId
+      : null;
+  const orchestratorTitle = useAppStore((s) =>
+    orchestratorId ? (s.sessions.find((x) => x.id === orchestratorId)?.title ?? "") : "",
+  );
   const focusMessageId = useAppStore((s) => s.focusMessageId);
   const setFocusMessageId = useAppStore((s) => s.setFocusMessageId);
   const speakingMessageId = useAppStore((s) => s.speakingMessageId);
@@ -8416,8 +8424,9 @@ function ChatThread() {
 
   /**
    * A chat the orchestrator spawned is a guest of the task: one line above the
-   * feed says who made it, what stage it works for and in which clone, and
-   * opens the task card (mock 7.3).
+   * feed says who made it, what stage it works for and in which clone (mock
+   * 7.3). It is a caption only: the card itself opens from the "Карточка"
+   * chip over the composer — a second door up here said the same thing twice.
    */
   const originBanner = useMemo(() => {
     const s = activeSession;
@@ -8428,7 +8437,7 @@ function ChatThread() {
     if (segs.length >= 2 && segs[segs.length - 2] === "clones") {
       parts.push(t("boardWs.originEnv", { name: `clones/${segs[segs.length - 1]}` }));
     }
-    return { text: parts.join(" · "), taskId: s.taskId };
+    return parts.join(" · ");
   }, [activeSession, t]);
 
   return (
@@ -8466,19 +8475,7 @@ function ChatThread() {
         </div>
       ) : (
       <>
-      {originBanner ? (
-        <div className={styles.originBanner}>
-          <span>{originBanner.text}</span>
-          <span className={styles.originGrow} />
-          <button
-            type="button"
-            className={styles.originOpen}
-            onClick={() => openTaskPane(originBanner.taskId)}
-          >
-            {t("boardWs.originOpenTask")}
-          </button>
-        </div>
-      ) : null}
+      {originBanner ? <div className={styles.originBanner}>{originBanner}</div> : null}
       <div
         className={`${styles.thread}${paneScrollLocked ? ` ${styles.threadScrollLocked}` : ""}`}
         ref={threadRef}
@@ -9049,6 +9046,11 @@ function ChatThread() {
                     onOpenChanges: openGitChangesPanel,
                     onAgentCommand: runGitChangesCommand,
                   }
+                : undefined
+            }
+            orchestratorChip={
+              orchestratorId
+                ? { onClick: () => void selectSession(orchestratorId), title: orchestratorTitle }
                 : undefined
             }
             taskCardChip={

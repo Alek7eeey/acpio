@@ -729,21 +729,6 @@
   color: color-mix(in srgb, var(--accent) 65%, var(--text));
 }
 
-.originGrow {
-  flex: 1;
-}
-
-.originOpen {
-  margin-left: auto;
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  font-weight: 600;
-  color: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
 
 .msg.assistant {
   justify-items: stretch;

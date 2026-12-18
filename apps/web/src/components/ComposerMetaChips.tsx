@@ -156,7 +156,7 @@ function ModeIcon() {
   );
 }
 
-type MetaChipId = ChatMetaChipId | "plan" | "taskCard";
+type MetaChipId = ChatMetaChipId | "plan" | "taskCard" | "orchestrator";
 
 type MetaChipItem = {
   id: MetaChipId;
@@ -182,6 +182,7 @@ export function ComposerMetaChips({
   modeLabel,
   planChip,
   gitChip,
+  orchestratorChip,
   taskCardChip,
   trailing,
 }: {
@@ -236,6 +237,11 @@ export function ComposerMetaChips({
     /** Right click on the changes chip sends this straight to the agent. */
     onAgentCommand?: (command: GitChangesAgentCommand) => void;
   };
+  /**
+   * A chat a task's orchestrator spawned: the chip jumps to that chat — the
+   * way back without a trip to the board.
+   */
+  orchestratorChip?: { onClick: () => void; title?: string };
   /**
    * A task chat: the chip above the field opens the task card pane right over
    * the chat (mock 7.2) instead of sending the reader to the board and back.
@@ -613,6 +619,23 @@ export function ComposerMetaChips({
       if (node) items.push({ id, node });
     }
 
+    // The orchestrator chat of this task: one press jumps there.
+    if (orchestratorChip) {
+      items.push({
+        id: "orchestrator",
+        node: (
+          <button
+            type="button"
+            className={styles.metaChip}
+            title={orchestratorChip.title || t("boardWs.leadChip")}
+            onClick={orchestratorChip.onClick}
+          >
+            <span className={styles.metaChipLabel}>{t("boardWs.leadChip")}</span>
+          </button>
+        ),
+      });
+    }
+
     // The task card of this chat: one press opens the pane over the chat.
     if (taskCardChip) {
       items.push({
@@ -662,6 +685,7 @@ export function ComposerMetaChips({
     settings.chatMetaChips,
     settings.consoleChipStyle,
     settings.chatGitBranchPosition,
+    orchestratorChip,
     taskCardChip,
     t,
   ]);

@@ -1769,7 +1769,6 @@
     "originCreated": "Created by the orchestrator",
     "originStage": "stage “{{title}}”",
     "originEnv": "env {{name}}",
-    "originOpenTask": "open task",
     "leadsTasks": "leads {{count}} tasks",
     "workspace": "Workspace",
     "workspaceFor": "Workspace “{{name}}”",
