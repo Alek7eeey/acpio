@@ -210,6 +210,7 @@ export function AppShell() {
   const setSidebarPanel = useAppStore((s) => s.setSidebarPanel);
   const sessions = useAppStore((s) => s.sessions);
   const selectSession = useAppStore((s) => s.selectSession);
+  const openTaskPane = useAppStore((s) => s.openTaskPane);
   const createSession = useAppStore((s) => s.createSession);
   const createBoard = useAppStore((s) => s.createBoard);
   const renameBoard = useAppStore((s) => s.renameBoard);
@@ -303,14 +304,26 @@ export function AppShell() {
     };
   }, [headerListRow, t]);
   /**
-   * The card this chat is: a card's own chat carries `boardId` on its row —
-   * the list row for a card of the board, the detail GET for a chat opened
-   * alone. A stage chat or a child has no boardId of its own (its task names
-   * the board). The chip opens the task card on the board.
+   * The parent chat of a task chat: the orchestrator that spawned it, or the
+   * card chat a stage chat works for. The header shows it as a crumb — one
+   * press goes back, so a child chat is never a dead end.
    */
-  const headerTaskCard = headerListRow?.boardId
-    ? { id: headerListRow.taskId ?? headerListRow.id, boardId: headerListRow.boardId }
-    : null;
+  const headerParent = useMemo(() => {
+    const row = headerListRow;
+    if (!row) return null;
+    const parentId =
+      (row.leadSessionId && row.leadSessionId !== row.id ? row.leadSessionId : null) ??
+      (row.parentSessionId && row.parentSessionId !== row.id ? row.parentSessionId : null);
+    if (!parentId) return null;
+    const parent = sessions.find((s) => s.id === parentId) ?? null;
+    // The card chat is named after the task — the task crumb already says that
+    // title, so the parent crumb reads "◆ Оркестратор" instead of saying it twice.
+    const label =
+      parentId === headerTaskFrame?.taskId
+        ? t("boardWs.leadChip")
+        : `◆ ${parent?.title ?? t("boardWs.leadChip")}`;
+    return { id: parentId, label, title: parent?.title ?? t("boardWs.leadChip") };
+  }, [headerListRow, sessions, headerTaskFrame, t]);
 
   const settingsTree = useMemo(() => getSettingsTree(t), [t]);
   /** Terms of a whole section, so its branch is findable by what it is about. */
@@ -2134,9 +2147,7 @@ export function AppShell() {
                       type="button"
                       className={styles.headerChatTask}
                       title={headerTaskFrame.title}
-                      onClick={() =>
-                        navigate(`/board/${headerTaskFrame.boardId}?task=${headerTaskFrame.taskId}`)
-                      }
+                      onClick={() => openTaskPane(headerTaskFrame.taskId)}
                     >
                       {headerTaskFrame.label}
                     </button>
@@ -2154,23 +2165,26 @@ export function AppShell() {
                     </span>
                   </>
                 ) : null}
+                {headerParent ? (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.headerChatTask}
+                      title={headerParent.title}
+                      onClick={() => void selectSession(headerParent.id)}
+                    >
+                      {headerParent.label}
+                    </button>
+                    <span className={styles.headerChatSep} aria-hidden>
+                      /
+                    </span>
+                  </>
+                ) : null}
                 <span className={styles.headerChatTitle}>{headerTitle}</span>
                 {headerTaskFrame && headerListRow?.stage ? (
                   <span className={styles.headerChatStage} title={t("boardWs.taskStage")}>
                     {headerListRow.stage.title}
                   </span>
-                ) : null}
-                {headerTaskCard ? (
-                  <button
-                    type="button"
-                    className={styles.headerChatCard}
-                    title={t("boardWs.taskCardHint")}
-                    onClick={() =>
-                      navigate(`/board/${headerTaskCard.boardId}?task=${headerTaskCard.id}`)
-                    }
-                  >
-                    ▤ {t("boardWs.taskCardChip")}
-                  </button>
                 ) : null}
                 {headerChatAgent ? (
                   <span

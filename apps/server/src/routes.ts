@@ -1953,7 +1953,10 @@ export async function registerRoutes(app: FastifyInstance) {
         mode: detail.mode,
       });
     }
-    return { ...detail, slashCommands: getSessionSlashCommands(id) };
+    // The chat's task, its stage and the chat that owns it: what the header
+    // needs to lead a child chat back to its parent (mock 7.3).
+    const [enriched] = await enrichTaskChats([detail]);
+    return { ...(enriched ?? detail), slashCommands: getSessionSlashCommands(id) };
   });
 
   /** Download the conversation as Markdown or JSON (?format=md|json). */

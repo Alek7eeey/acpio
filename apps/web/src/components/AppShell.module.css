@@ -352,8 +352,8 @@
   opacity: 0.78;
 }
 
-/* The task a task chat works for: the board frame in the header pill — a
-   click goes back to the board the card stands on. */
+/* The task a task chat works for (and its parent chat): the frame in the
+   header pill — a click opens the task card pane right over the chat. */
 .headerChatTask {
   flex: 0 1 auto;
   min-width: 0;
@@ -388,27 +388,6 @@
   line-height: 1.3;
   color: var(--accent);
   white-space: nowrap;
-}
-
-.headerChatCard {
-  flex: 0 0 auto;
-  align-self: center;
-  margin-left: 0.6em;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: none;
-  font: inherit;
-  font-size: 0.66rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-secondary);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.headerChatCard:hover {
-  color: var(--text);
 }
 
 .headerChatSep {

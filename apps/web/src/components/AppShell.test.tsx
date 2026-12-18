@@ -9,7 +9,9 @@ import { I18nProvider } from "../lib/i18n";
 import { AppShell } from "./AppShell";
 import styles from "./AppShell.module.css";
 
-vi.mock("../lib/api", () => ({ api: { mcpStatus: async () => ({}) } }));
+vi.mock("../lib/api", () => ({
+  api: { mcpStatus: async () => ({}), getSession: () => new Promise<never>(() => {}) },
+}));
 // The shell picks a page from the path; which page it picked is the whole
 // point here, and the pages themselves bring terminals and networks with them.
 vi.mock("../pages/ChatPage", () => ({ ChatPage: () => <div data-testid="chat-page" /> }));
@@ -221,6 +223,29 @@ describe("the brand chip's way home", () => {
 
     expect(window.location.pathname).toBe("/chat");
     expect(screen.getByTestId("chat-page")).toBeTruthy();
+  });
+});
+
+describe("a child chat's way back", () => {
+  // The chat a task's orchestrator spawned is not a dead end: its parent stands
+  // in the header as a crumb, and a press returns there — no trip to the board.
+  it("leads from a child chat back to its parent chat", async () => {
+    const child: SessionDto = {
+      ...chat,
+      id: "s3",
+      title: "init env",
+      parentSessionId: task.id,
+      taskId: task.id,
+      tasks: [{ id: task.id, title: task.title, boardId: board.id }],
+    };
+    seed(child);
+    useAppStore.setState({ sessions: [chat, task, child] });
+
+    renderShell("/chat");
+    const back = await screen.findByRole("button", { name: "◆ Оркестратор" });
+    await userEvent.click(back);
+
+    await waitFor(() => expect(useAppStore.getState().activeSessionId).toBe(task.id));
   });
 });
 

@@ -5056,7 +5056,9 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
 
       {peek ? (
         <BoardTaskPeek
-          task={peek}
+          taskId={peek.taskId ?? peek.id}
+          fallbackTitle={peek.title}
+          fallbackCwd={peek.cwd}
           onOpen={() => {
             const task = peek;
             setPeek(null);

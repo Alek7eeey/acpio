@@ -423,6 +423,14 @@ type AppState = {
    */
   boardFavoritesOnly: Record<string, boolean>;
   setBoardFavoritesOnly: (boardId: string, only: boolean) => void;
+  /**
+   * The task card pane opened over a chat: a task id, or null. The chat keeps
+   * its place — the pane slides in at the right instead of the reader being
+   * thrown to the board and back.
+   */
+  taskPaneId: string | null;
+  openTaskPane: (taskId: string) => void;
+  closeTaskPane: () => void;
   connected: boolean;
   /** Fine-grained socket state for the toolbar chip; `connected` mirrors it. */
   connection: ConnectionState;
@@ -2531,6 +2539,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   openBoardId: null,
   boardFilterCwd: {},
   boardFavoritesOnly: {},
+  taskPaneId: null,
   connected: false,
   connection: "connecting",
   agentAvailable: false,
@@ -4158,6 +4167,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({
       boardFavoritesOnly: { ...state.boardFavoritesOnly, [boardId]: only },
     }));
+  },
+
+  openTaskPane(taskId) {
+    set({ taskPaneId: taskId });
+  },
+
+  closeTaskPane() {
+    set({ taskPaneId: null });
   },
 
   setConnection(connection) {

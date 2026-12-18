@@ -156,7 +156,7 @@ function ModeIcon() {
   );
 }
 
-type MetaChipId = ChatMetaChipId | "plan";
+type MetaChipId = ChatMetaChipId | "plan" | "taskCard";
 
 type MetaChipItem = {
   id: MetaChipId;
@@ -182,6 +182,7 @@ export function ComposerMetaChips({
   modeLabel,
   planChip,
   gitChip,
+  taskCardChip,
   trailing,
 }: {
   renderSkeleton: boolean;
@@ -235,6 +236,11 @@ export function ComposerMetaChips({
     /** Right click on the changes chip sends this straight to the agent. */
     onAgentCommand?: (command: GitChangesAgentCommand) => void;
   };
+  /**
+   * A task chat: the chip above the field opens the task card pane right over
+   * the chat (mock 7.2) instead of sending the reader to the board and back.
+   */
+  taskCardChip?: { onClick: () => void };
   trailing?: ReactNode;
 }) {
   const t = useT();
@@ -607,6 +613,26 @@ export function ComposerMetaChips({
       if (node) items.push({ id, node });
     }
 
+    // The task card of this chat: one press opens the pane over the chat.
+    if (taskCardChip) {
+      items.push({
+        id: "taskCard",
+        node: (
+          <button
+            type="button"
+            className={styles.metaChip}
+            title={t("boardWs.taskCardHint")}
+            aria-label={t("boardWs.taskCardHint")}
+            onClick={taskCardChip.onClick}
+          >
+            <span className={styles.metaChipLabel}>
+              ▤ {t("boardWs.taskCardChip")}
+            </span>
+          </button>
+        ),
+      });
+    }
+
     return items;
   }, [
     activeSession,
@@ -636,6 +662,7 @@ export function ComposerMetaChips({
     settings.chatMetaChips,
     settings.consoleChipStyle,
     settings.chatGitBranchPosition,
+    taskCardChip,
     t,
   ]);
 

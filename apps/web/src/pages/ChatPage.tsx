@@ -122,6 +122,7 @@ import {
 } from "../components/ComposerGitBar";
 import { GitChangesSidePanel } from "../components/GitChangesSidePanel";
 import { ComposerMetaChips } from "../components/ComposerMetaChips";
+import { BoardTaskPeek } from "../components/BoardTaskPeek";
 import {
   coercePlanPayload,
   collectPlanComments,
@@ -4980,6 +4981,7 @@ function ChatThread() {
     return Boolean(id && s.initializingSessionIds[id]);
   });
   const selectSession = useAppStore((s) => s.selectSession);
+  const openTaskPane = useAppStore((s) => s.openTaskPane);
   const focusMessageId = useAppStore((s) => s.focusMessageId);
   const setFocusMessageId = useAppStore((s) => s.setFocusMessageId);
   const speakingMessageId = useAppStore((s) => s.speakingMessageId);
@@ -9019,6 +9021,11 @@ function ChatThread() {
                   }
                 : undefined
             }
+            taskCardChip={
+              activeSession?.taskId
+                ? { onClick: () => openTaskPane(activeSession.taskId!) }
+                : undefined
+            }
           />
           <div
             className={`${styles.pill} ${composerMultiline ? styles.pillMultiline : ""} ${
@@ -9824,6 +9831,14 @@ export function ChatPage() {
   const focusedPaneIndex = useAppStore((s) => s.focusedPaneIndex ?? 0);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const selectSession = useAppStore((s) => s.selectSession);
+  const taskPaneId = useAppStore((s) => s.taskPaneId);
+  const closeTaskPane = useAppStore((s) => s.closeTaskPane);
+  const taskPaneTitle = useAppStore((s) =>
+    s.taskPaneId ? s.activeSession?.tasks?.find((x) => x.id === s.taskPaneId)?.title : undefined,
+  );
+  // The card pane belongs to the chat it was opened over: leaving the page or
+  // switching chats drops it, so the next chat starts as it was.
+  useEffect(() => closeTaskPane, [closeTaskPane, activeSessionId]);
   const setFocusMessageId = useAppStore((s) => s.setFocusMessageId);
   const collapseToSinglePane = useAppStore((s) => s.collapseToSinglePane);
   const slots = desktop && splitSetting && paneIds.length > 1 ? paneIds : [activeSessionId];
@@ -9898,6 +9913,17 @@ export function ChatPage() {
           );
         })}
       </div>
+      {taskPaneId ? (
+        <BoardTaskPeek
+          taskId={taskPaneId}
+          fallbackTitle={taskPaneTitle}
+          onOpen={(chatId) => {
+            closeTaskPane();
+            void selectSession(chatId);
+          }}
+          onClose={closeTaskPane}
+        />
+      ) : null}
     </div>
   );
 }

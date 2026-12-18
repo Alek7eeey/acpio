@@ -50,13 +50,19 @@ function statusText(t: TranslateFn, status: SessionDto["status"]): string {
  * closes it; a chat row opens that chat, "go to chat" opens the task's chat.
  */
 export function BoardTaskPeek({
-  task,
+  taskId,
+  fallbackTitle,
+  fallbackCwd,
   onOpen,
   onClose,
   onTaskChanged,
 }: {
-  task: SessionDto;
-  onOpen: () => void;
+  taskId: string;
+  /** The card's title and folder while the task detail is still on its way. */
+  fallbackTitle?: string;
+  fallbackCwd?: string;
+  /** "Открыть чат": the chat that owns the task — its orchestrator, else the task itself. */
+  onOpen: (chatId: string) => void;
   onClose: () => void;
   /** A stage move from the pane landed: the board re-reads its cards. */
   onTaskChanged?: () => void;
@@ -64,7 +70,6 @@ export function BoardTaskPeek({
   const t = useT();
   const navigate = useNavigate();
   const selectSession = useAppStore((s) => s.selectSession);
-  const taskId = task.taskId ?? task.id;
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -181,6 +186,8 @@ export function BoardTaskPeek({
   const loose = listed.filter((c) => !c.nodeId || !nodes.some((n) => n.id === c.nodeId));
   if (loose.length) groups.push({ key: "__loose", title: t("boardWs.paneLooseChats"), chats: loose });
 
+  const title = detail?.task.title ?? fallbackTitle ?? "";
+  const cwd = detail?.task.cwd ?? fallbackCwd ?? "";
   const files = detail?.context ?? [];
   const env = detail?.env ?? null;
   const ports = detail?.ports ?? [];
@@ -231,11 +238,11 @@ export function BoardTaskPeek({
         className={styles.drawer}
         role="dialog"
         aria-label={t("boardWs.taskCardHint")}
-        data-task-id={task.id}
+        data-task-id={taskId}
       >
         <div className={styles.head}>
-          <span className={styles.title} title={task.title}>
-            {task.title}
+          <span className={styles.title} title={title}>
+            {title}
           </span>
           <button
             type="button"
@@ -278,9 +285,11 @@ export function BoardTaskPeek({
               ) : null}
             </span>
           ) : null}
-          <span className={styles.chip} title={task.cwd}>
-            ◈ {lastSegment(task.cwd)}
-          </span>
+          {cwd ? (
+            <span className={styles.chip} title={cwd}>
+              ◈ {lastSegment(cwd)}
+            </span>
+          ) : null}
           {detail?.task.externalRef ? (
             <span className={styles.chip}>{detail.task.externalRef}</span>
           ) : null}
@@ -463,7 +472,11 @@ export function BoardTaskPeek({
         )}
 
         <div className={styles.foot}>
-          <button type="button" className={styles.open} onClick={onOpen}>
+          <button
+            type="button"
+            className={styles.open}
+            onClick={() => onOpen(lead?.id ?? taskId)}
+          >
             {t("common.goToChat")}
           </button>
         </div>
