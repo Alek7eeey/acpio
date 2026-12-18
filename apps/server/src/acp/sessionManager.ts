@@ -2723,7 +2723,7 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
         path: res.env.path,
         text: res.reused
           ? `Взято окружение из пула: ${res.env.path} (envId ${res.env.id}, состояние ${res.env.state}). Чаты задачи будут запускаться в нём.${leaseText}`
-          : `Создано окружение ${res.env.path} (envId ${res.env.id}) с манифестом .acpio/envs/${res.env.id}.md. Клоны и ветки — за init-чатом по описанию воркспейса (.acpio/workspace.md).${leaseText}`,
+          : `Создано окружение ${res.env.path} (envId ${res.env.id}) — пустая папка, корень будущего клона; манифест — .acpio/envs/${res.env.id}.md в корне воркспейса. Init-чат клонирует репозиторий прямо в эту папку (без подпапки repo/): cwd чатов — корень репо, его AGENTS.md и правила подхватываются сами. Что склонировано и как поднять — пишется в манифест.${leaseText}`,
       };
     }
     case "release_env": {

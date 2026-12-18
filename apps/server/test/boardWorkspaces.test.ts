@@ -197,12 +197,19 @@ describe("board workspaces", () => {
     expect(leased.ok).toBe(true);
     if (!leased.ok) return;
     expect(leased.reused).toBe(false);
-    // The server makes the folder and the manifest stub — it clones nothing.
+    // The server makes an empty folder (the clone root itself) and the manifest
+    // stub in the workspace — it clones nothing.
     expect(leased.env.id).toMatch(/^[a-z2-7]{6}$/);
     expect(leased.env.path).toBe(path.join(wsDir, "clones", `ws@${leased.env.id}`));
     expect(fs.existsSync(leased.env.path)).toBe(true);
-    expect(fs.readdirSync(leased.env.path)).toEqual([".acpio"]);
-    expect(fs.existsSync(path.join(leased.env.path, ".acpio", "envs", `${leased.env.id}.md`))).toBe(true);
+    expect(fs.readdirSync(leased.env.path)).toEqual([]);
+    expect(fs.existsSync(path.join(wsDir, ".acpio", "envs", `${leased.env.id}.md`))).toBe(true);
+    // A clone at that folder: the context link lands at its root and git is
+    // told to ignore it — a local exclude, not a tracked .gitignore.
+    fs.mkdirSync(path.join(leased.env.path, ".git", "info"), { recursive: true });
+    boardWs.linkContextDir(leased.env.path, task.id);
+    expect(fs.existsSync(path.join(leased.env.path, ".acpio", "context", "brief.md"))).toBe(true);
+    expect(fs.readFileSync(path.join(leased.env.path, ".git", "info", "exclude"), "utf8")).toContain(".acpio/");
     // ports: both of the range, unique
     const leases = await boardWs.listTaskLeases(task.id);
     expect(leases.map((l) => l.value).sort()).toEqual(["8400", "8401"]);

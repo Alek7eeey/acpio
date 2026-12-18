@@ -47,7 +47,8 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     description:
       "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; " +
       "wait for it with `chat_wait`. Hand the brief file paths (`.acpio/context/...`, `reports/...`), not retellings. " +
-      "`cwd` may name a subfolder; by default the chat works in the task environment (or the workspace folder).",
+      "`cwd` may name a subfolder; by default the chat works in the task environment — that folder is the repo " +
+      "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder.",
     inputSchema: z.object({
       brief: z.string().describe("The full task for the chat: what to do, where the context is, what to write to reports/."),
       title: z.string().optional().describe("Short chat title shown in the rail."),
@@ -168,10 +169,12 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
 
   const leaseEnv = tool({
     description:
-      "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh folder " +
-      "`clones/<ws>@<code>` (six base32 letters) with ports from the workspace range and a manifest stub `.acpio/envs/<code>.md`. " +
-      "The server clones nothing: an init chat checks out what `.acpio/workspace.md` says, on the branches it picks, " +
-      "and writes that into the manifest. Fails only when the port range has no free ports.",
+      "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh empty folder " +
+      "`clones/<ws>@<code>` (six base32 letters) with ports from the workspace range and a manifest stub " +
+      "`.acpio/envs/<code>.md` in the workspace root. That folder is the clone root itself: the server clones nothing — " +
+      "an init chat checks out the repo straight into it (`git clone <url> .`), no nested `repo/` level, so a chat " +
+      "with cwd there gets AGENTS.md and the repo's rules by default, on the branches it picks, and writes that " +
+      "into the manifest. Fails only when the port range has no free ports.",
     inputSchema: z.object({ taskId: z.string().optional() }),
     execute: async (input) => call({ op: "lease_env", ...input }),
   });

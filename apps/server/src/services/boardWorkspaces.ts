@@ -104,12 +104,14 @@ export async function ensureTaskContext(taskId: string): Promise<string> {
   return dir;
 }
 
-/** Point `<cwd>/.acpio/context` at the task's context folder. */
+/** Point `<cwd>/.acpio/context` at the task's context folder. In a clone (the
+ *  env folder is the repo root) the link is kept out of git. */
 export function linkContextDir(cwd: string, taskId: string): void {
   if (!cwd) return;
   const dir = contextDirFor(taskId);
   fs.mkdirSync(path.join(dir, "reports"), { recursive: true });
   linkDir(dir, path.join(cwd, ".acpio", "context"));
+  excludeAcpioFromGit(cwd);
 }
 
 /** An orchestrator's link to a task it leads: `<orch cwd>/.acpio/tasks/<taskId>`. */
@@ -958,9 +960,11 @@ async function uniqueEnvCode(cwd: string, base: string): Promise<string> {
   throw new Error("не удалось подобрать код окружения");
 }
 
-/** The manifest of an env — `.acpio/envs/<envId>.md` inside the env folder.
- *  The server writes only who/where: what was cloned and how to bring it up is
- *  written by whoever holds the env, not by the server. */
+/** The manifest of an env — `.acpio/envs/<envId>.md` in the workspace root.
+ *  Not inside the env folder: that folder is the repository clone itself, and
+ *  a stray `.acpio` at its root would only dirty the working tree. The server
+ *  writes only who/where: what was cloned and how to bring it up is written
+ *  by whoever holds the env, not by the server. */
 function renderEnvManifest(input: { envId: string; workspace: string; taskId: string }): string {
   return [
     `# Окружение ${input.envId}`,
@@ -973,18 +977,46 @@ function renderEnvManifest(input: { envId: string; workspace: string; taskId: st
   ].join("\n");
 }
 
-function writeEnvManifest(envPath: string, fileName: string, manifest: string): void {
-  const dir = path.join(envPath, ".acpio", "envs");
+function writeEnvManifest(wsCwd: string, fileName: string, manifest: string): void {
+  const dir = path.join(wsCwd, ".acpio", "envs");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, fileName), manifest, "utf8");
 }
 
+/** Keep `.acpio/` out of git in a clone: the env folder is the repo root, and
+ *  the context link sits right there. Local exclude only — the tracked
+ *  `.gitignore` belongs to the repository, not to us. */
+function excludeAcpioFromGit(dir: string): void {
+  const git = path.join(dir, ".git");
+  let exclude: string;
+  try {
+    if (!fs.statSync(git).isDirectory()) return;
+  } catch {
+    return;
+  }
+  exclude = path.join(git, "info", "exclude");
+  try {
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    const cur = fs.existsSync(exclude) ? fs.readFileSync(exclude, "utf8") : "";
+    if (cur.split(/\r?\n/).some((line) => line.trim().replace(/^\//, "").replace(/\/$/, "") === ".acpio")) return;
+    fs.writeFileSync(
+      exclude,
+      `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}.acpio/\n`,
+      "utf8",
+    );
+  } catch {
+    /* best-effort: a folder without git is a plain folder */
+  }
+}
+
 /**
  * Hand the task its environment: a free one from the pool (`ready`/`used`), or
- * a fresh folder `clones/<ws>@<code>` (six base32 letters) with ports from the
- * workspace range and a manifest stub `.acpio/envs/<code>.md`. The server clones nothing:
- * the init chat reads `.acpio/workspace.md` and checks out what the workspace
- * needs on the branches it picks. `ok:false` only when there are no free ports.
+ * a fresh empty folder `clones/<ws>@<code>` (six base32 letters) with ports
+ * from the workspace range and a manifest stub `.acpio/envs/<code>.md` in the
+ * workspace root. The folder is the clone root itself: the server clones
+ * nothing — the init chat reads `.acpio/workspace.md` and checks the repo out
+ * straight into that folder, on the branches it picks. `ok:false` only when
+ * there are no free ports.
  */
 export async function leaseEnv(
   taskId: string,
@@ -1014,6 +1046,8 @@ export async function leaseEnv(
   const base = path.basename(cwd) || "workspace";
   const envId = await uniqueEnvCode(cwd, base);
   const envPath = path.join(cwd, "clones", `${base}@${envId}`);
+  // An empty folder is the point: the init chat clones the repo straight into
+  // it, so a chat with this cwd stands at the repo root (AGENTS.md and all).
   fs.mkdirSync(envPath, { recursive: true });
   let leases: Array<{ kind: string; value: string }>;
   try {
@@ -1027,7 +1061,7 @@ export async function leaseEnv(
     .insert(workspaceEnvs)
     .values({ id: envId, cwd, path: envPath, state: "new", taskId })
     .returning();
-  writeEnvManifest(envPath, `${envId}.md`, renderEnvManifest({ envId, workspace: cwd, taskId }));
+  writeEnvManifest(cwd, `${envId}.md`, renderEnvManifest({ envId, workspace: cwd, taskId }));
   return { ok: true, env: mapEnv(envRow), reused: false, leases };
 }
 
