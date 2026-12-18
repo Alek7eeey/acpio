@@ -714,6 +714,37 @@
   white-space: nowrap;
 }
 
+/* The banner over a chat the orchestrator spawned (mock 7.3). */
+.originBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 14px 0;
+  padding: 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-secondary));
+  font-size: 0.72rem;
+  color: color-mix(in srgb, var(--accent) 65%, var(--text));
+}
+
+.originGrow {
+  flex: 1;
+}
+
+.originOpen {
+  margin-left: auto;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .msg.assistant {
   justify-items: stretch;
 }

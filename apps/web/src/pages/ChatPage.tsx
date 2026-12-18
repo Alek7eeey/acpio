@@ -8414,6 +8414,23 @@ function ChatThread() {
           ? "git"
           : null;
 
+  /**
+   * A chat the orchestrator spawned is a guest of the task: one line above the
+   * feed says who made it, what stage it works for and in which clone, and
+   * opens the task card (mock 7.3).
+   */
+  const originBanner = useMemo(() => {
+    const s = activeSession;
+    if (!s?.taskId || !s.leadSessionId || s.leadSessionId === s.id) return null;
+    const parts = [t("boardWs.originCreated")];
+    if (s.stage?.title) parts.push(t("boardWs.originStage", { title: s.stage.title }));
+    const segs = s.cwd.split(/[\\/]+/).filter(Boolean);
+    if (segs.length >= 2 && segs[segs.length - 2] === "clones") {
+      parts.push(t("boardWs.originEnv", { name: `clones/${segs[segs.length - 1]}` }));
+    }
+    return { text: parts.join(" · "), taskId: s.taskId };
+  }, [activeSession, t]);
+
   return (
     <div
       ref={pageRef}
@@ -8449,6 +8466,19 @@ function ChatThread() {
         </div>
       ) : (
       <>
+      {originBanner ? (
+        <div className={styles.originBanner}>
+          <span>{originBanner.text}</span>
+          <span className={styles.originGrow} />
+          <button
+            type="button"
+            className={styles.originOpen}
+            onClick={() => openTaskPane(originBanner.taskId)}
+          >
+            {t("boardWs.originOpenTask")}
+          </button>
+        </div>
+      ) : null}
       <div
         className={`${styles.thread}${paneScrollLocked ? ` ${styles.threadScrollLocked}` : ""}`}
         ref={threadRef}
