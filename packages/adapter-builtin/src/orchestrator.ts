@@ -169,7 +169,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   const leaseEnv = tool({
     description:
       "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh folder " +
-      "`clones/<ws>@<task>-<n>` with ports from the workspace range and a manifest stub `.acpio/envs/<envId>.md`. " +
+      "`clones/<ws>@<code>` (six base32 letters) with ports from the workspace range and a manifest stub `.acpio/envs/<code>.md`. " +
       "The server clones nothing: an init chat checks out what `.acpio/workspace.md` says, on the branches it picks, " +
       "and writes that into the manifest. Fails only when the port range has no free ports.",
     inputSchema: z.object({ taskId: z.string().optional() }),

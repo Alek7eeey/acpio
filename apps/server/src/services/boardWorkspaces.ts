@@ -9,7 +9,7 @@
  * Experiments live on an isolated DB (`scripts/dev-db.mjs`), so paths under
  * DATA_DIR follow the DB the way attachments already do.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
@@ -871,18 +871,29 @@ export async function taskEnv(taskId: string): Promise<WorkspaceEnvDto | null> {
   return row ? mapEnv(row) : null;
 }
 
-function nextEnvIndex(cwd: string, base: string, taskId: string): number {
-  const clonesDir = path.join(cwd, "clones");
-  let n = 1;
-  try {
-    for (const name of fs.readdirSync(clonesDir)) {
-      const m = name.match(new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@${taskId}-(\\d+)$`));
-      if (m) n = Math.max(n, Number(m[1]) + 1);
-    }
-  } catch {
-    /* no clones yet */
+/** The env's short code: six base32 letters (a–z, 2–7) — the folder is
+ *  `clones/<ws>@<code>` and the manifest `.acpio/envs/<code>.md`. */
+function envCode(): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+  let out = "";
+  for (const b of randomBytes(6)) out += alphabet[b % 32];
+  return out;
+}
+
+/** A code no other env holds — the row id and the folder name are the same code. */
+async function uniqueEnvCode(cwd: string, base: string): Promise<string> {
+  for (let i = 0; i < 32; i++) {
+    const code = envCode();
+    const [taken] = await db
+      .select({ id: workspaceEnvs.id })
+      .from(workspaceEnvs)
+      .where(eq(workspaceEnvs.id, code))
+      .limit(1);
+    if (taken) continue;
+    if (fs.existsSync(path.join(cwd, "clones", `${base}@${code}`))) continue;
+    return code;
   }
-  return n;
+  throw new Error("не удалось подобрать код окружения");
 }
 
 /** The manifest of an env — `.acpio/envs/<envId>.md` inside the env folder.
@@ -908,8 +919,8 @@ function writeEnvManifest(envPath: string, fileName: string, manifest: string): 
 
 /**
  * Hand the task its environment: a free one from the pool (`ready`/`used`), or
- * a fresh folder `clones/<ws>@<task>-<n>` with ports from the workspace range
- * and a manifest stub `.acpio/envs/<envId>.md`. The server clones nothing:
+ * a fresh folder `clones/<ws>@<code>` (six base32 letters) with ports from the
+ * workspace range and a manifest stub `.acpio/envs/<code>.md`. The server clones nothing:
  * the init chat reads `.acpio/workspace.md` and checks out what the workspace
  * needs on the branches it picks. `ok:false` only when there are no free ports.
  */
@@ -939,9 +950,8 @@ export async function leaseEnv(
     return { ok: true, env: mapEnv(row), reused: true, leases };
   }
   const base = path.basename(cwd) || "workspace";
-  const n = nextEnvIndex(cwd, base, taskId);
-  const envPath = path.join(cwd, "clones", `${base}@${taskId}-${n}`);
-  const envId = randomUUID();
+  const envId = await uniqueEnvCode(cwd, base);
+  const envPath = path.join(cwd, "clones", `${base}@${envId}`);
   fs.mkdirSync(envPath, { recursive: true });
   let leases: Array<{ kind: string; value: string }>;
   try {

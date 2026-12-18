@@ -198,7 +198,8 @@ describe("board workspaces", () => {
     if (!leased.ok) return;
     expect(leased.reused).toBe(false);
     // The server makes the folder and the manifest stub — it clones nothing.
-    expect(leased.env.path).toBe(path.join(wsDir, "clones", `ws@${task.id}-1`));
+    expect(leased.env.id).toMatch(/^[a-z2-7]{6}$/);
+    expect(leased.env.path).toBe(path.join(wsDir, "clones", `ws@${leased.env.id}`));
     expect(fs.existsSync(leased.env.path)).toBe(true);
     expect(fs.readdirSync(leased.env.path)).toEqual([".acpio"]);
     expect(fs.existsSync(path.join(leased.env.path, ".acpio", "envs", `${leased.env.id}.md`))).toBe(true);
