@@ -1814,8 +1814,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   );
   const [taskMenuPos, setTaskMenuPos] = useState<{ x: number; y: number } | null>(null);
   const { tip: shareTip, shareLink } = useShareLinkTip();
-  /** The task whose chat is being peeked at, and where its menu stood. */
-  const [peek, setPeek] = useState<{ task: SessionDto; x: number; y: number } | null>(null);
+  /** The task whose card pane is open. */
+  const [peek, setPeek] = useState<SessionDto | null>(null);
   // `/board/<id>?task=<taskId>` is the door from a task's chat: the board opens
   // that card's pane (stage, env, chats) and drops the param, so a reload does
   // not open it again.
@@ -1827,7 +1827,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     const next = new URLSearchParams(searchParams);
     next.delete("task");
     setSearchParams(next, { replace: true });
-    setPeek({ task: card, x: Math.round(window.innerWidth * 0.56), y: 96 });
+    setPeek(card);
   }, [tasks, searchParams, setSearchParams]);
   /** A folder's context menu (rail row, board lane head, folders dialog row). */
   const [folderMenu, setFolderMenu] = useState<
@@ -3231,10 +3231,9 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
    * the floating peek, hung by the place the menu stood — the same press the
    * board reads as "what is this task doing" stays on the board.
    */
-  const openTaskPeek = (task: SessionDto, at?: { x: number; y: number }) => {
-    const pos = at ?? taskMenuPos ?? { x: taskMenu?.x ?? 12, y: taskMenu?.y ?? 12 };
+  const openTaskPeek = (task: SessionDto) => {
     setTaskMenu(null);
-    setPeek({ task, x: pos.x, y: pos.y });
+    setPeek(task);
   };
 
   /**
@@ -3609,37 +3608,39 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               </span>
             ) : null}
             {/* A card led by another chat, or a card whose own chat is the
-                workspace task's orchestrator: the chip opens that chat. */}
+                workspace task's orchestrator: the chip opens that chat, and the
+                ▤ beside it opens the task card pane. A card of a plain folder
+                has neither — its chat is the whole story. */}
             {task.orchestrator || (task.leadSessionId && task.leadSessionId !== task.id) ? (
-              <button
-                type="button"
-                className={styles.leadChip}
-                title={t("boardWs.leadChipHint")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const lead = task.leadSessionId && task.leadSessionId !== task.id ? task.leadSessionId : task.id;
-                  if (boardId) boardOriginByBoard[boardId] = task.id;
-                  navigate("/chat");
-                  void selectSession(lead);
-                }}
-              >
-                {t("boardWs.leadChip")}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={styles.leadChip}
+                  title={t("boardWs.leadChipHint")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const lead = task.leadSessionId && task.leadSessionId !== task.id ? task.leadSessionId : task.id;
+                    if (boardId) boardOriginByBoard[boardId] = task.id;
+                    navigate("/chat");
+                    void selectSession(lead);
+                  }}
+                >
+                  {t("boardWs.leadChip")}
+                </button>
+                <button
+                  type="button"
+                  className={styles.cardTaskBtn}
+                  title={t("boardWs.taskCardHint")}
+                  aria-label={t("boardWs.taskCardHint")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openTaskPeek(task);
+                  }}
+                >
+                  ▤
+                </button>
+              </>
             ) : null}
-            {/* The task behind the card: its stage moves, its env, its chats
-                and the journal — the pane the card's menu peek opens too. */}
-            <button
-              type="button"
-              className={styles.cardTaskBtn}
-              title={t("boardWs.taskCardHint")}
-              aria-label={t("boardWs.taskCardHint")}
-              onClick={(e) => {
-                e.stopPropagation();
-                openTaskPeek(task, { x: e.clientX, y: e.clientY });
-              }}
-            >
-              ▤
-            </button>
             {/* A starred card says so with a small heart and nothing else —
                 the mark is read at a glance, not pressed: the card's menu is
                 where the star is set and dropped. */}
@@ -5055,10 +5056,9 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
 
       {peek ? (
         <BoardTaskPeek
-          task={peek.task}
-          anchor={{ x: peek.x, y: peek.y }}
+          task={peek}
           onOpen={() => {
-            const task = peek.task;
+            const task = peek;
             setPeek(null);
             void openTask(task);
           }}

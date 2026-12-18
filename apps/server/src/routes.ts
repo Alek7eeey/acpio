@@ -1621,6 +1621,7 @@ export async function registerRoutes(app: FastifyInstance) {
       flow,
       stage: task.nodeId ? { id: task.nodeId, title: node?.title ?? task.nodeId } : null,
       fromTasks: boardWs.listTaskFrom(id),
+      context: boardWs.listContextFiles(id),
       workspace,
     };
   });

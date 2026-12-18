@@ -9,6 +9,7 @@ import {
   type BoardColumnDto,
   type BoardDto,
   type SessionDto,
+  type TaskDetailDto,
 } from "@acpio/shared";
 import { useAppStore } from "../lib/store";
 import { composerDraftSnapshot, forgetComposerDraft } from "../lib/composerDrafts";
@@ -2461,36 +2462,40 @@ describe("BoardPage card chat peek", () => {
     ...task,
     startedAt: "2026-09-20T11:00:00.000Z",
   };
-  const part = (id: string, messageId: string, text: string) => ({
-    id,
-    messageId,
-    type: "text" as const,
-    order: 0,
-    payload: { text },
-    createdAt: "2026-09-20T11:01:00.000Z",
-  });
-  const detailWith = (messages: Array<{ id: string; role: "user" | "assistant"; text: string }>) => ({
-    ...ran,
-    messages: messages.map((m) => ({
-      id: m.id,
-      sessionId: ran.id,
-      role: m.role,
-      createdAt: "2026-09-20T11:01:00.000Z",
-      parts: [part(`${m.id}-p`, m.id, m.text)],
-    })),
-  });
+  const detail: TaskDetailDto = {
+    task: {
+      id: "t1",
+      boardId: "b1",
+      cwd: "/projects/app",
+      title: "Fix the login bug",
+      description: "",
+      flowVersion: 1,
+      nodeId: null,
+      leadSessionId: null,
+      createdBySessionId: null,
+      sourceTaskId: null,
+      contextDir: "",
+      externalRef: null,
+      state: "open",
+      createdAt: "2026-09-20T11:00:00.000Z",
+      updatedAt: "2026-09-20T11:00:00.000Z",
+    },
+    chats: [{ ...ran, nodeId: null }],
+    events: [],
+    env: null,
+    flow: null,
+    stage: null,
+    fromTasks: [],
+    context: [{ path: "reports/analyze.md", size: 2048, link: false }],
+    workspace: null,
+  };
 
-  // The report: reading what a running or finished task actually said meant
-  // leaving the board for its chat. The card's menu now hands the last turns
-  // over to a floating peek, and the board stays where it was.
-  it("shows the last turns of a started task without leaving the board", async () => {
+  // The report: reading what a task is made of meant leaving the board. The
+  // card's menu opens the task card pane — a right drawer over the board —
+  // and the board stays where it was.
+  it("opens the task card pane without leaving the board", async () => {
     useAppStore.setState({ boardSessions: [ran] });
-    apiMock.getSession.mockResolvedValue(
-      detailWith([
-        { id: "m1", role: "user", text: "Fix the login form" },
-        { id: "m2", role: "assistant", text: "Patched the validator" },
-      ]),
-    );
+    apiMock.getTask.mockResolvedValueOnce(detail);
     renderBoard();
 
     fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
@@ -2498,16 +2503,16 @@ describe("BoardPage card chat peek", () => {
       within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
     );
 
-    const peek = await screen.findByRole("dialog", { name: "Peek at the chat" });
-    await waitFor(() => expect(within(peek).getByText("Patched the validator")).toBeTruthy());
-    expect(within(peek).getByText("Fix the login form")).toBeTruthy();
-    // The chat was read behind the board, not opened on it.
-    expect(apiMock.getSession).toHaveBeenCalledWith("t1");
+    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
+    await waitFor(() => expect(within(pane).getByText("reports/analyze.md")).toBeTruthy());
+    expect(within(pane).getByText(/2\.0 KB/)).toBeTruthy();
+    // The pane was filled behind the board, not opened on it.
+    expect(apiMock.getTask).toHaveBeenCalledWith("t1");
     expect(screen.queryByRole("menu")).toBeNull();
     expect(useAppStore.getState().activeSessionId).toBeNull();
   });
 
-  // A card that has not started has no dialogue to look at.
+  // A card that has not started has nothing to peek at.
   it("offers no peek for a task still in Todo", async () => {
     renderBoard();
 
@@ -2518,20 +2523,20 @@ describe("BoardPage card chat peek", () => {
     ).toBeNull();
   });
 
-  it("dismisses the peek on a press outside it", async () => {
+  it("dismisses the pane on a press outside it", async () => {
     useAppStore.setState({ boardSessions: [ran] });
-    apiMock.getSession.mockResolvedValue(detailWith([]));
+    apiMock.getTask.mockResolvedValueOnce(detail);
     renderBoard();
 
     fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
     await userEvent.click(
       within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
     );
-    await screen.findByRole("dialog", { name: "Peek at the chat" });
+    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
 
-    fireEvent.mouseDown(document.body);
+    fireEvent.mouseDown(pane.parentElement as HTMLElement);
 
-    expect(screen.queryByRole("dialog", { name: "Peek at the chat" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Task card: stage, env, chats" })).toBeNull();
   });
 });
 

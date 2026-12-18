@@ -3909,8 +3909,18 @@ export interface TaskDetailDto {
   stage: { id: string; title: string } | null;
   /** Tasks this one reads from (`from/<id>` junctions). */
   fromTasks: string[];
+  /** Files of the task's context folder (`data/task-context/<id>`). */
+  context: TaskContextFileDto[];
   /** Children spawned by the task's orchestrator (`parentSessionId` chats). */
   workspace: WorkspaceDto | null;
+}
+
+/** One entry of a task's context folder: a file, or a `from/<id>` junction. */
+export interface TaskContextFileDto {
+  /** Path relative to the context folder, `/`-separated; a junction ends with `/`. */
+  path: string;
+  size: number;
+  link: boolean;
 }
 
 export type WsServerEvent =

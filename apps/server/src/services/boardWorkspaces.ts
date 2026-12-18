@@ -149,6 +149,43 @@ export function listTaskFrom(taskId: string): string[] {
   return listJunctionIds(path.join(contextDirFor(taskId), "from"));
 }
 
+/** The task's context folder as a flat list: a file per row, a junction
+ *  (`from/<id>`) with `link: true`. The card pane reads it; nothing here writes. */
+export function listContextFiles(
+  taskId: string,
+  maxDepth = 4,
+): Array<{ path: string; size: number; link: boolean }> {
+  const out: Array<{ path: string; size: number; link: boolean }> = [];
+  const walk = (dir: string, rel: string, depth: number): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+      let stat: fs.Stats;
+      try {
+        stat = fs.lstatSync(abs);
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink()) {
+        out.push({ path: `${relPath}/`, size: 0, link: true });
+      } else if (stat.isDirectory()) {
+        if (depth < maxDepth) walk(abs, relPath, depth + 1);
+      } else {
+        out.push({ path: relPath, size: stat.size, link: false });
+      }
+    }
+  };
+  walk(contextDirFor(taskId), "", 0);
+  out.sort((a, b) => a.path.localeCompare(b.path));
+  return out;
+}
+
 /** Whether following `from` from `start` can reach `needle`. */
 function fromReaches(start: string, needle: string): boolean {
   const seen = new Set<string>();

@@ -1,77 +1,65 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import type { MessageDto, SessionDto } from "@acpio/shared";
+import type { SessionDto, TaskDetailDto } from "@acpio/shared";
 import { api } from "../lib/api";
-import { finalAnswerPart } from "../lib/assistantTurnTimeline";
 import { useT } from "../lib/i18n";
-import { messagePlainText } from "../lib/messageText";
 import { useAppStore } from "../lib/store";
-import { TaskDetailPanel } from "./TaskDetailPanel";
 import styles from "./BoardTaskPeek.module.css";
 
-/** How much of a chat the peek shows: the last turns, not the whole log. */
-const PEEK_MESSAGES = 8;
-
-/**
- * What one message reads as here. An assistant message holds the whole turn:
- * the narration it wrote before its tool calls, then the answer. That lead-in
- * is no answer of its own — the chat page keeps it inside the steps block —
- * and quoting it would show the beginning of the turn where the peek was
- * opened for what the agent said.
- */
-function peekText(message: MessageDto): string {
-  if (message.role !== "assistant") return messagePlainText(message);
-  const answer = finalAnswerPart(message.parts);
-  return String(answer?.payload.text ?? "").trim();
+/** Basename of a path, either separator. */
+function lastSegment(p: string): string {
+  return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 }
 
-/** i18n key of each role's label in the peek — the exporter's own names. */
-const ROLE_LABEL_KEY = {
-  user: "export.user",
-  assistant: "export.assistant",
-  system: "export.system",
-} as const;
+/** A context file's size the way the pane prints it. */
+function fmtSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+/** HH:MM of a journal entry. */
+function fmtTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
 /**
- * A task's chat, read without leaving the board: a small floating peek hung by
- * the place the card's menu was opened from, holding the last turns of the
- * dialogue. It reads the chat over the same door the chat page does — nothing
- * is selected, so the board stays where it is — and goes away on Escape, on a
- * press outside it, or through its own "go to chat", which opens the task.
+ * The task card pane: a right-hand drawer (410px) over the dimmed board —
+ * the task's orchestrator, the stage moves, chats grouped by flow node, the
+ * context folder, the environment and the journal. A press outside or Escape
+ * closes it; a chat row opens that chat, "go to chat" opens the task's chat.
  */
 export function BoardTaskPeek({
   task,
-  anchor,
   onOpen,
   onClose,
   onTaskChanged,
 }: {
   task: SessionDto;
-  /** Where the card's menu stood: the peek hangs there, clamped into view. */
-  anchor: { x: number; y: number };
   onOpen: () => void;
   onClose: () => void;
-  /** A stage move from the inspector landed: the board re-reads its cards. */
+  /** A stage move from the pane landed: the board re-reads its cards. */
   onTaskChanged?: () => void;
 }) {
   const t = useT();
   const navigate = useNavigate();
   const selectSession = useAppStore((s) => s.selectSession);
-  /** Null while the chat is on its way; the failed flag replaces it. */
-  const [messages, setMessages] = useState<MessageDto[] | null>(null);
+  const taskId = task.taskId ?? task.id;
+  const [detail, setDetail] = useState<TaskDetailDto | null>(null);
   const [failed, setFailed] = useState(false);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     let dropped = false;
-    setMessages(null);
-    setFailed(false);
-    api.getSession(task.id).then(
-      (detail) => {
-        if (!dropped) setMessages(detail.messages);
+    api.getTask(taskId).then(
+      (d) => {
+        if (!dropped) {
+          setDetail(d);
+          setFailed(false);
+        }
       },
       () => {
         if (!dropped) setFailed(true);
@@ -80,115 +68,243 @@ export function BoardTaskPeek({
     return () => {
       dropped = true;
     };
-  }, [task.id]);
+  }, [taskId]);
 
-  // A chat reads bottom-up: the peek opens on the last turn, and only the
-  // turns that carry text are shown — a tool call is nothing to read here.
-  const turns = (messages ?? [])
-    .map((message) => ({ message, text: peekText(message) }))
-    .filter((entry) => entry.text)
-    .slice(-PEEK_MESSAGES);
+  useEffect(() => load(), [load]);
 
+  // Escape dismisses the pane; a press on the backdrop does the same.
   useEffect(() => {
-    const el = bodyRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages]);
-
-  // Measure → clamp into the viewport, before paint (no wrong-spot flash).
-  useLayoutEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const width = el.offsetWidth;
-    const height = el.offsetHeight;
-    const x = Math.min(
-      Math.max(12, anchor.x),
-      Math.max(12, window.innerWidth - width - 12),
-    );
-    const y = Math.min(
-      Math.max(12, anchor.y),
-      Math.max(12, window.innerHeight - height - 12),
-    );
-    setPos((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y }));
-  });
-
-  // Escape and a press outside dismiss it, exactly like the card's own menu.
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (boxRef.current?.contains(e.target as Node)) return;
-      onClose();
-    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  const openChat = (chatId: string) => {
+    onClose();
+    navigate("/chat");
+    void selectSession(chatId);
+  };
+
+  const move = async (to: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.moveTaskStage(taskId, to);
+      if (!res.ok) setError(t("common.error"));
+      setDetail(await api.getTask(taskId));
+      onTaskChanged?.();
+    } catch (err) {
+      setError(String((err as { message?: string })?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const nodes = detail?.flow?.body.nodes ?? [];
+  const nodeTitle = (id: string | null) =>
+    id ? (nodes.find((n) => n.id === id)?.title ?? id) : "—";
+  const chats = detail?.chats ?? [];
+  const lead = detail?.task.leadSessionId
+    ? chats.find((c) => c.id === detail.task.leadSessionId) ?? null
+    : null;
+  const entries = detail?.task.nodeId
+    ? (detail?.flow?.body.edges ?? []).filter((e) => e.from === detail?.task.nodeId)
+    : nodes.map((n) => ({ from: "", to: n.id, gate: "auto" as const }));
+
+  // Chats under their flow node, in the flow's order; a chat without a node
+  // (or of a node the flow no longer has) is one more group — "off the flow".
+  const groups: Array<{ key: string; title: string; chats: SessionDto[] }> = [];
+  for (const n of nodes) {
+    const list = chats.filter((c) => c.nodeId === n.id);
+    if (list.length) groups.push({ key: n.id, title: n.title, chats: list });
+  }
+  const loose = chats.filter((c) => !c.nodeId || !nodes.some((n) => n.id === c.nodeId));
+  if (loose.length) groups.push({ key: "__loose", title: t("boardWs.paneLooseChats"), chats: loose });
+
+  const files = detail?.context ?? [];
+  const env = detail?.env ?? null;
+  const events = detail?.events ?? [];
 
   return createPortal(
     <div
-      ref={boxRef}
-      className={styles.peek}
-      role="dialog"
-      aria-label={t("chat.boardPeekCard")}
-      data-task-id={task.id}
-      style={{
-        left: pos?.x ?? anchor.x,
-        top: pos?.y ?? anchor.y,
-        visibility: pos ? "visible" : "hidden",
+      className={styles.backdrop}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={styles.head}>
-        <span className={styles.title} title={task.title}>
-          {task.title}
-        </span>
-        <button
-          type="button"
-          className={styles.close}
-          title={t("common.close")}
-          aria-label={t("common.close")}
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </div>
-      <div ref={bodyRef} className={styles.body}>
+      <aside
+        className={styles.drawer}
+        role="dialog"
+        aria-label={t("boardWs.taskCardHint")}
+        data-task-id={task.id}
+      >
+        <div className={styles.head}>
+          <span className={styles.title} title={task.title}>
+            {task.title}
+          </span>
+          <button
+            type="button"
+            className={styles.close}
+            title={t("common.close")}
+            aria-label={t("common.close")}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+        <div className={styles.sub}>
+          {detail?.stage ? <span className={styles.stage}>{detail.stage.title}</span> : null}
+          <span className={styles.chip} title={task.cwd}>
+            {lastSegment(task.cwd)}
+          </span>
+        </div>
+
         {failed ? (
           <p className={styles.note}>{t("chat.boardPeekFailed")}</p>
-        ) : messages === null ? (
+        ) : !detail ? (
           <p className={styles.note}>{t("common.loading")}</p>
-        ) : turns.length === 0 ? (
-          <p className={styles.note}>{t("chat.boardPeekEmpty")}</p>
         ) : (
-          turns.map(({ message, text }) => (
-            <div key={message.id} className={styles.turn} data-role={message.role}>
-              <span className={styles.role}>{t(ROLE_LABEL_KEY[message.role])}</span>
-              <p className={styles.text}>{text}</p>
-            </div>
-          ))
+          <div className={styles.scroll}>
+            {lead ? (
+              <section className={styles.sec}>
+                <h4>{t("boardWs.paneOrchestrators")}</h4>
+                <div className={styles.row}>
+                  <span className={styles.grow} title={lead.title}>
+                    ◆ {lead.title}
+                  </span>
+                  <span className={styles.meta}>{lead.status}</span>
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    onClick={() => openChat(lead.id)}
+                  >
+                    {t("boardWs.paneOpen")}
+                  </button>
+                </div>
+              </section>
+            ) : null}
+
+            <section className={styles.sec}>
+              <h4>
+                {t("boardWs.stage")}
+                {detail.stage ? <span>{detail.stage.title}</span> : null}
+              </h4>
+              {entries.length > 0 ? (
+                <div className={styles.moves}>
+                  {entries.map((e) => (
+                    <button
+                      key={`${e.from}-${e.to}`}
+                      type="button"
+                      className={styles.btn}
+                      disabled={busy}
+                      title={e.gate === "human" ? t("boardWs.flowGateHuman") : t("boardWs.flowGateAuto")}
+                      onClick={() => void move(e.to)}
+                    >
+                      {t("boardWs.taskMove")} → {nodeTitle(e.to)}
+                      {e.gate === "human" ? " · 👤" : ""}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className={styles.note}>{t("boardWs.taskNoMove")}</p>
+              )}
+              {error ? <p className={styles.error}>{error}</p> : null}
+            </section>
+
+            {chats.length > 0 ? (
+              <section className={styles.sec}>
+                <h4>
+                  {t("boardWs.paneChats")}
+                  <span>{chats.length}</span>
+                </h4>
+                {groups.map((g) => (
+                  <div key={g.key} className={styles.group}>
+                    <div className={styles.groupHead}>
+                      <span>{g.title}</span>
+                      {g.chats.length}
+                    </div>
+                    {g.chats.map((c) => (
+                      <div key={c.id} className={styles.row}>
+                        <span className={styles.dot} data-status={c.status} />
+                        <button
+                          type="button"
+                          className={styles.link}
+                          title={t("boardWs.taskChatOpen")}
+                          onClick={() => openChat(c.id)}
+                        >
+                          {c.title}
+                        </button>
+                        <span className={styles.meta}>{c.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </section>
+            ) : null}
+
+            {files.length > 0 ? (
+              <section className={styles.sec}>
+                <h4>
+                  {t("boardWs.paneContext")}
+                  <span>.acpio/context · {files.length}</span>
+                </h4>
+                {files.map((f) => (
+                  <div key={f.path} className={styles.frow}>
+                    <b className={styles.fname}>{f.path}</b>
+                    <span className={styles.meta}>{f.link ? "→ from" : fmtSize(f.size)}</span>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+
+            <section className={styles.sec}>
+              <h4>{t("boardWs.taskEnv")}</h4>
+              {env ? (
+                <div className={styles.env} title={env.path}>
+                  <code>{lastSegment(env.path)}</code> · {env.state}
+                </div>
+              ) : (
+                <p className={styles.note}>{t("boardWs.noEnv")}</p>
+              )}
+            </section>
+
+            {events.length > 0 ? (
+              <section className={styles.sec}>
+                <h4>
+                  {t("boardWs.paneJournal")}
+                  <span>{events.length}</span>
+                </h4>
+                {events
+                  .slice(-30)
+                  .reverse()
+                  .map((ev) => (
+                    <div key={ev.id} className={styles.logrow}>
+                      <span className={styles.time}>{fmtTime(ev.at)}</span>
+                      <span className={styles.grow}>
+                        <b>
+                          {ev.kind === "move"
+                            ? `${nodeTitle(ev.fromNode)} → ${nodeTitle(ev.toNode)}`
+                            : `${ev.kind}${ev.toNode ? ` → ${nodeTitle(ev.toNode)}` : ""}`}
+                        </b>
+                        {" · "}
+                        {ev.by === "human" ? "human" : ev.by.slice(0, 8)}
+                        {ev.note ? ` · ${ev.note}` : ""}
+                      </span>
+                    </div>
+                  ))}
+              </section>
+            ) : null}
+          </div>
         )}
-      </div>
-      {/* The task itself: its stage and the moves the flow allows, its env,
-          its chats and the journal (an old card without a task shows nothing). */}
-      <div className={styles.detail}>
-        <TaskDetailPanel
-          taskId={task.taskId ?? task.id}
-          onChanged={onTaskChanged}
-          onOpenChat={(chatId) => {
-            onClose();
-            navigate("/chat");
-            void selectSession(chatId);
-          }}
-        />
-      </div>
-      <div className={styles.foot}>
-        <button type="button" className={styles.open} onClick={onOpen}>
-          {t("common.goToChat")}
-        </button>
-      </div>
+
+        <div className={styles.foot}>
+          <button type="button" className={styles.open} onClick={onOpen}>
+            {t("common.goToChat")}
+          </button>
+        </div>
+      </aside>
     </div>,
     document.body,
   );
