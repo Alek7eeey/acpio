@@ -1116,6 +1116,27 @@ export async function listEnvs(cwd: string): Promise<WorkspaceEnvItemDto[]> {
   }));
 }
 
+/** Remove a folder tree, clearing read-only bits first (Windows refuses those). */
+function removeDir(dir: string): void {
+  const stack = [dir];
+  while (stack.length) {
+    const p = stack.pop()!;
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(p);
+    } catch {
+      continue;
+    }
+    try {
+      fs.chmodSync(p, 0o666);
+    } catch {
+      /* a junction or a system file may refuse — rmSync reports it */
+    }
+    if (st.isDirectory()) for (const name of fs.readdirSync(p)) stack.push(path.join(p, name));
+  }
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+}
+
 /** Delete an env for good: its folder, its leases and its row. A busy env is
  *  refused — it belongs to a task; return it to the pool first. Only a folder
  *  under the workspace's `clones/` is removed: `register_env` may bind a
@@ -1125,12 +1146,26 @@ export async function deleteEnv(envId: string): Promise<{ ok: true } | { ok: fal
   if (!row) return { ok: false, error: "окружения нет" };
   if (row.taskId) return { ok: false, error: "окружение занято задачей — сначала верни его в пул" };
   const rel = path.relative(path.join(row.cwd, "clones"), row.path);
-  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && fs.existsSync(row.path)) {
+    unlinkContextDir(row.path);
+    // Rename first: Windows refuses to rename a tree a process holds (a server
+    // started inside the clone, a chat's cwd), and the refused rename leaves
+    // the folder whole — rmSync there deleted `.git` and died half-way (EPERM
+    // on `clones/acpio@qxxbsm`, the running stand on port 8400 held it).
+    const doomed = `${row.path}.deleting-${Date.now()}`;
     try {
-      unlinkContextDir(row.path);
-      fs.rmSync(row.path, { recursive: true, force: true });
+      fs.renameSync(row.path, doomed);
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      const code = (err as NodeJS.ErrnoException).code ?? "?";
+      return {
+        ok: false,
+        error: `папка занята (${code}) — её держит процесс или открытый файл; останови его и повтори`,
+      };
+    }
+    try {
+      removeDir(doomed);
+    } catch (err) {
+      console.warn("[board] env folder left as", doomed, err);
     }
   }
   await db.delete(resourceLeases).where(eq(resourceLeases.envId, envId));
