@@ -8422,24 +8422,6 @@ function ChatThread() {
           ? "git"
           : null;
 
-  /**
-   * A chat the orchestrator spawned is a guest of the task: one line above the
-   * feed says who made it, what stage it works for and in which clone (mock
-   * 7.3). It is a caption only: the card itself opens from the "Карточка"
-   * chip over the composer — a second door up here said the same thing twice.
-   */
-  const originBanner = useMemo(() => {
-    const s = activeSession;
-    if (!s?.taskId || !s.leadSessionId || s.leadSessionId === s.id) return null;
-    const parts = [t("boardWs.originCreated")];
-    if (s.stage?.title) parts.push(t("boardWs.originStage", { title: s.stage.title }));
-    const segs = s.cwd.split(/[\\/]+/).filter(Boolean);
-    if (segs.length >= 2 && segs[segs.length - 2] === "clones") {
-      parts.push(t("boardWs.originEnv", { name: `clones/${segs[segs.length - 1]}` }));
-    }
-    return parts.join(" · ");
-  }, [activeSession, t]);
-
   return (
     <div
       ref={pageRef}
@@ -8475,7 +8457,6 @@ function ChatThread() {
         </div>
       ) : (
       <>
-      {originBanner ? <div className={styles.originBanner}>{originBanner}</div> : null}
       <div
         className={`${styles.thread}${paneScrollLocked ? ` ${styles.threadScrollLocked}` : ""}`}
         ref={threadRef}
