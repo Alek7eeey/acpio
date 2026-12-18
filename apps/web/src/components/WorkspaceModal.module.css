@@ -232,6 +232,222 @@
   padding: 3px 4px;
 }
 
+/* The flow tab is the widest: the node list, the graph and the inspector sit
+   side by side, so the dialog takes the room of a page. */
+.modal[data-tab="flow"] {
+  width: min(1060px, 100%);
+}
+
+.flowBar {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.flowVer {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.flowSub {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.graph {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 300px;
+}
+
+.glist {
+  flex: 0 0 132px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.lh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 2px 0 4px;
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.gitem {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+
+.gitem[data-sel] {
+  background: var(--bg-tertiary);
+}
+
+.gitemBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gitemName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk {
+  flex-shrink: 0;
+  font-size: 0.62rem;
+  color: var(--text-secondary);
+}
+
+.gitemDel {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gitemDel:hover {
+  background: var(--bg-tertiary);
+  color: var(--text);
+}
+
+.ginsp {
+  flex: 0 0 232px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.ih {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-top: 2px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.field input,
+.field textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.field textarea {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  resize: vertical;
+}
+
+.seg {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.seg button {
+  padding: 4px 10px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.seg button[data-on] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.erow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.erow select {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.72rem;
+}
+
+.gfoot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gfoot .wide {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.ok {
+  flex: 1 1 100%;
+  font-size: 0.72rem;
+  color: #6fbf73;
+}
+
+.err {
+  flex: 1 1 100%;
+  font-size: 0.72rem;
+  color: var(--danger, #d33);
+}
+
 .note {
   margin: 0;
   color: var(--text-secondary);

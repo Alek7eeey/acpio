@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { FlowBody, FlowDraftDto, FlowVersionDto, WorkspaceDto } from "@acpio/shared";
 import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
+import { flowProblems, FlowGraph } from "./FlowGraph";
 import styles from "./WorkspaceModal.module.css";
 
 type Tab = "general" | "flow";
@@ -69,7 +70,7 @@ export function WorkspaceModal({
 
   return createPortal(
     <div className={styles.overlay} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={styles.modal} role="dialog" aria-label={cwd}>
+      <div className={styles.modal} data-tab={tab} role="dialog" aria-label={cwd}>
         <div className={styles.head}>
           <span className={styles.title} title={cwd}>
             {t("boardWs.workspace")} · {cwd.split(/[\\/]/).filter(Boolean).pop()}
@@ -202,6 +203,7 @@ function FlowTab({ cwd }: { cwd: string }) {
   const [body, setBody] = useState<FlowBody>({ nodes: [], edges: [] });
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const g = await api.getFlow(cwd);
@@ -214,32 +216,39 @@ function FlowTab({ cwd }: { cwd: string }) {
     void load();
   }, [load]);
 
-  const patchNode = (i: number, patch: Partial<FlowBody["nodes"][number]>) =>
-    setBody((b) => ({ ...b, nodes: b.nodes.map((n, idx) => (idx === i ? { ...n, ...patch } : n)) }));
-  const removeNode = (i: number) =>
+  const patchNode = (id: string, patch: Partial<FlowBody["nodes"][number]>) =>
+    setBody((b) => ({ ...b, nodes: b.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }));
+  const removeNode = (id: string) => {
+    setBody((b) => ({
+      nodes: b.nodes.filter((n) => n.id !== id),
+      edges: b.edges.filter((e) => e.from !== id && e.to !== id),
+    }));
+    setSelected((cur) => (cur === id ? null : cur));
+  };
+  const addNode = () => {
+    let n = body.nodes.length + 1;
+    while (body.nodes.some((x) => x.id === `n${n}`)) n++;
+    const id = `n${n}`;
+    setBody((b) => ({
+      ...b,
+      nodes: [...b.nodes, { id, title: `Стадия ${n}`, kind: "chat", instructions: "" }],
+    }));
+    setSelected(id);
+  };
+  const patchEdge = (from: string, to: string, patch: Partial<FlowBody["edges"][number]>) =>
+    setBody((b) => ({
+      ...b,
+      edges: b.edges.map((e) => (e.from === from && e.to === to ? { ...e, ...patch } : e)),
+    }));
+  const removeEdge = (from: string, to: string) =>
+    setBody((b) => ({ ...b, edges: b.edges.filter((e) => !(e.from === from && e.to === to)) }));
+  const addEdge = (from: string) => {
+    const to = body.nodes.find((n) => n.id !== from)?.id ?? from;
     setBody((b) => {
-      const id = b.nodes[i]?.id;
-      return {
-        nodes: b.nodes.filter((_, idx) => idx !== i),
-        edges: b.edges.filter((e) => e.from !== id && e.to !== id),
-      };
-    });
-  const addNode = () =>
-    setBody((b) => {
-      let n = b.nodes.length + 1;
-      while (b.nodes.some((x) => x.id === `n${n}`)) n++;
-      return { ...b, nodes: [...b.nodes, { id: `n${n}`, title: `Стадия ${n}`, kind: "chat", instructions: "" }] };
-    });
-  const patchEdge = (i: number, patch: Partial<FlowBody["edges"][number]>) =>
-    setBody((b) => ({ ...b, edges: b.edges.map((e, idx) => (idx === i ? { ...e, ...patch } : e)) }));
-  const removeEdge = (i: number) =>
-    setBody((b) => ({ ...b, edges: b.edges.filter((_, idx) => idx !== i) }));
-  const addEdge = () =>
-    setBody((b) => {
-      const from = b.nodes[0]?.id ?? "";
-      const to = b.nodes[1]?.id ?? b.nodes[0]?.id ?? "";
+      if (b.edges.some((e) => e.from === from && e.to === to)) return b;
       return { ...b, edges: [...b.edges, { from, to, gate: "auto" }] };
     });
+  };
 
   const save = async () => {
     setMessage(null);
@@ -264,11 +273,39 @@ function FlowTab({ cwd }: { cwd: string }) {
     }
   };
 
+  const sel = body.nodes.find((n) => n.id === selected) ?? null;
+  const problems = flowProblems(body);
+  const blocking = problems.nodes === 0 || problems.missing.length > 0 || problems.dups.length > 0;
+  const checks: string[] = [];
+  if (problems.nodes === 0) checks.push(t("boardWs.flowCheckNoNodes"));
+  if (problems.missing.length) checks.push(t("boardWs.flowCheckMissing", { list: problems.missing.join(", ") }));
+  if (problems.dups.length) checks.push(t("boardWs.flowCheckDupEdge", { list: problems.dups.join(", ") }));
+  if (problems.selfLoops.length) checks.push(t("boardWs.flowCheckSelfLoop", { list: problems.selfLoops.join(", ") }));
+  if (problems.nodes > 0 && !problems.start) checks.push(t("boardWs.flowCheckNoStart"));
+  else if (problems.unreachable.length) checks.push(t("boardWs.flowCheckUnreachable", { list: problems.unreachable.join(", ") }));
+  const okText = t("boardWs.flowCheckOk", {
+    nodes: problems.nodes,
+    edges: problems.edges,
+    gates: problems.gates,
+  });
+  const last = versions[versions.length - 1] ?? null;
+  const incoming = sel
+    ? body.edges
+        .filter((e) => e.to === sel.id)
+        .map((e) => body.nodes.find((n) => n.id === e.from)?.title || e.from)
+    : [];
+  const outEdges = sel ? body.edges.filter((e) => e.from === sel.id) : [];
+
   return (
     <div className={styles.col}>
-      <p className={styles.note}>
-        {t("boardWs.flowVersion", { n: versions[versions.length - 1]?.version ?? 0 })}
-      </p>
+      <div className={styles.flowBar}>
+        <span className={styles.flowVer}>{t("boardWs.flowVersion", { n: last?.version ?? 0 })}</span>
+        {last ? (
+          <span className={styles.flowSub}>
+            {last.author} · {new Date(last.createdAt).toLocaleDateString()} · {last.reason}
+          </span>
+        ) : null}
+      </div>
       {drafts.filter((d) => d.status === "draft").length > 0 && (
         <div className={styles.col}>
           <b>{t("boardWs.flowDrafts")}</b>
@@ -295,71 +332,139 @@ function FlowTab({ cwd }: { cwd: string }) {
           ))}
         </div>
       )}
-      <b>{t("boardWs.flowNode")}</b>
-      {body.nodes.map((n, i) => (
-        <div key={i} className={styles.nodeRow}>
-          <input className={styles.small} value={n.id} onChange={(e) => patchNode(i, { id: e.target.value })} />
-          <input value={n.title} onChange={(e) => patchNode(i, { title: e.target.value })} />
-          <select value={n.kind} onChange={(e) => patchNode(i, { kind: e.target.value as "chat" | "decision" })}>
-            <option value="chat">{t("boardWs.flowKindChat")}</option>
-            <option value="decision">{t("boardWs.flowKindDecision")}</option>
-          </select>
-          <input
-            className={styles.wide}
-            placeholder={t("boardWs.flowInstructions")}
-            value={n.instructions}
-            onChange={(e) => patchNode(i, { instructions: e.target.value })}
-          />
-          <button type="button" className={styles.linkBtn} onClick={() => removeNode(i)} title={t("common.delete")}>
-            ×
-          </button>
-        </div>
-      ))}
-      <div className={styles.row}>
-        <button type="button" className={styles.linkBtn} onClick={addNode}>
-          + {t("boardWs.flowAddNode")}
-        </button>
+      <div className={styles.graph}>
+        <aside className={styles.glist}>
+          <div className={styles.lh}>
+            <span>{t("boardWs.flowNodesTitle")}</span>
+            <button type="button" className={styles.linkBtn} onClick={addNode}>
+              {t("boardWs.flowAddNodeShort")}
+            </button>
+          </div>
+          {body.nodes.map((n) => (
+            <div key={n.id} className={styles.gitem} data-sel={selected === n.id || undefined}>
+              <button type="button" className={styles.gitemBtn} onClick={() => setSelected(n.id)}>
+                <span className={styles.gitemName}>{n.title || n.id}</span>
+                <span className={styles.gk}>
+                  {n.kind === "decision" ? t("boardWs.flowKindDecision") : t("boardWs.flowKindChat")}
+                </span>
+              </button>
+              <button
+                type="button"
+                className={styles.gitemDel}
+                title={t("common.delete")}
+                aria-label={t("common.delete")}
+                onClick={() => removeNode(n.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </aside>
+        <FlowGraph body={body} selected={selected} onSelect={setSelected} />
+        <aside className={styles.ginsp}>
+          {sel ? (
+            <>
+              <div className={styles.ih}>{t("boardWs.flowNodeInspector", { title: sel.title || sel.id })}</div>
+              <label className={styles.field}>
+                {t("boardWs.flowNodeTitle")}
+                <input value={sel.title} onChange={(e) => patchNode(sel.id, { title: e.target.value })} />
+              </label>
+              <div className={styles.field}>
+                <span>{t("boardWs.flowKind")}</span>
+                <span className={styles.seg}>
+                  <button
+                    type="button"
+                    data-on={sel.kind === "chat" || undefined}
+                    onClick={() => patchNode(sel.id, { kind: "chat" })}
+                  >
+                    {t("boardWs.flowKindChat")}
+                  </button>
+                  <button
+                    type="button"
+                    data-on={sel.kind === "decision" || undefined}
+                    onClick={() => patchNode(sel.id, { kind: "decision" })}
+                  >
+                    {t("boardWs.flowKindDecision")}
+                  </button>
+                </span>
+              </div>
+              <label className={styles.field}>
+                {t("boardWs.flowAgent")}
+                <input
+                  value={sel.agent ?? ""}
+                  onChange={(e) => patchNode(sel.id, { agent: e.target.value || undefined })}
+                />
+              </label>
+              <label className={styles.field}>
+                {t("boardWs.flowModel")}
+                <input
+                  value={sel.model ?? ""}
+                  onChange={(e) => patchNode(sel.id, { model: e.target.value || undefined })}
+                />
+              </label>
+              <label className={styles.field}>
+                {t("boardWs.flowInstructions")}
+                <textarea
+                  rows={4}
+                  value={sel.instructions}
+                  onChange={(e) => patchNode(sel.id, { instructions: e.target.value })}
+                />
+              </label>
+              <div className={styles.ih}>
+                <span>{t("boardWs.flowEdgesOut")}</span>
+                <button type="button" className={styles.linkBtn} onClick={() => addEdge(sel.id)}>
+                  {t("boardWs.flowAddEdgeShort")}
+                </button>
+              </div>
+              {outEdges.map((e) => (
+                <div key={`${e.from}-${e.to}`} className={styles.erow}>
+                  <span>→</span>
+                  <select value={e.to} onChange={(ev) => patchEdge(e.from, e.to, { to: ev.target.value })}>
+                    {body.nodes
+                      .filter((n) => n.id !== e.from)
+                      .map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.title || n.id}
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    value={e.gate}
+                    onChange={(ev) => patchEdge(e.from, e.to, { gate: ev.target.value as "auto" | "human" })}
+                  >
+                    <option value="auto">{t("boardWs.flowGateAuto")}</option>
+                    <option value="human">{t("boardWs.flowGateHuman")}</option>
+                  </select>
+                  <button
+                    type="button"
+                    className={styles.linkBtn}
+                    title={t("common.delete")}
+                    onClick={() => removeEdge(e.from, e.to)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              {incoming.length > 0 && (
+                <p className={styles.note}>{t("boardWs.flowIncoming", { list: incoming.join(" · ") })}</p>
+              )}
+            </>
+          ) : (
+            <p className={styles.note}>{t("boardWs.flowPickNode")}</p>
+          )}
+        </aside>
       </div>
-      <b>{t("boardWs.flowEdge")}</b>
-      {body.edges.map((e, i) => (
-        <div key={i} className={styles.nodeRow}>
-          <select value={e.from} onChange={(ev) => patchEdge(i, { from: ev.target.value })}>
-            {body.nodes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.id}
-              </option>
-            ))}
-          </select>
-          <span>→</span>
-          <select value={e.to} onChange={(ev) => patchEdge(i, { to: ev.target.value })}>
-            {body.nodes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.id}
-              </option>
-            ))}
-          </select>
-          <select value={e.gate} onChange={(ev) => patchEdge(i, { gate: ev.target.value as "auto" | "human" })}>
-            <option value="auto">{t("boardWs.flowGateAuto")}</option>
-            <option value="human">{t("boardWs.flowGateHuman")}</option>
-          </select>
-          <button type="button" className={styles.linkBtn} onClick={() => removeEdge(i)} title={t("common.delete")}>
-            ×
-          </button>
-        </div>
-      ))}
-      <div className={styles.row}>
-        <button type="button" className={styles.linkBtn} onClick={addEdge}>
-          + {t("boardWs.flowAddEdge")}
-        </button>
-      </div>
-      <div className={styles.row}>
+      <div className={styles.gfoot}>
+        <span className={blocking || checks.length ? styles.err : styles.ok}>
+          {checks.length ? checks.join(" · ") : `✓ ${okText}`}
+        </span>
         <input
           className={styles.wide}
           placeholder={t("boardWs.flowReason")}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-        <button type="button" className={styles.primary} onClick={() => void save()}>
+        <button type="button" className={styles.primary} disabled={blocking} onClick={() => void save()}>
           {t("boardWs.flowSave")}
         </button>
       </div>
