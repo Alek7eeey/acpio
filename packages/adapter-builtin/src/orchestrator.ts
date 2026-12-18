@@ -173,10 +173,10 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     description:
       "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh empty folder " +
       "`clones/<ws>@<code>` (six base32 letters) with ports from the workspace range and a manifest stub " +
-      "`.acpio/envs/<code>.md` in the workspace root. That folder is the clone root itself: the server clones nothing — " +
-      "you do, `git clone <url> .` straight into it (no nested `repo/` level) from the links in `.acpio/workspace.md`, " +
-      "and only then `spawn_chat`. With cwd there a chat gets AGENTS.md and the repo's rules by default, on the " +
-      "branch you checked out; write what was cloned into the manifest. Fails only when the port range has no free ports.",
+      "`.acpio/envs/<code>.md` in the workspace root. That folder is the clone root itself: the server makes the " +
+      "folder, and you clone the repo into it — `git clone <url> .` right in the folder root, from the links in " +
+      "`.acpio/workspace.md` — then `spawn_chat`. With cwd there a chat gets AGENTS.md and the repo's rules by " +
+      "default, on the branch you checked out; write what was cloned into the manifest. Fails only when the port range has no free ports.",
     inputSchema: z.object({ taskId: z.string().optional() }),
     execute: async (input) => call({ op: "lease_env", ...input }),
   });
@@ -210,7 +210,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
       "Move a task along its flow: `to` is a node id. The server checks that an edge exists from the current node; " +
       "an edge with gate `human` refuses an agent — ask with `ask_human` and let the person take it. A `chat` node " +
       "opens its chat and starts it; the node's instruction and the task facts are in that chat's system prompt. " +
-      "A `decision` node opens no chat.",
+      "A `decision` node is a pure choice point: the transition is the whole step.",
     inputSchema: z.object({
       taskId: z.string().optional(),
       to: z.string(),
