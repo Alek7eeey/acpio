@@ -2566,7 +2566,25 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       } catch (err) {
         console.warn(`[board] linkContextDir ${cwd}:`, err);
       }
-      startChat(child.id, brief, { provider: self.provider, cwd, mode: self.mode, model: self.model ?? undefined, modelParams: self.modelParams ?? undefined }, `chat:${sessionId}`);
+      // The brief stays one sentence: the facts a chat cannot learn by itself
+      // (its env, the port, the manifest, the task context) are the server's
+      // to state — the orchestrator only says what to do.
+      const facts: string[] = [];
+      const env = await boardWs.taskEnv(t.id);
+      if (env) {
+        const ports = await boardWs.taskPorts(t.id);
+        facts.push(
+          `Окружение задачи ${env.id}: \`${env.path}\`${ports.length ? `, ${ports.length > 1 ? "порты" : "порт"} ${ports.join(", ")}` : ""}.`,
+        );
+        facts.push(`Манифест окружения — \`${path.join(t.cwd, ".acpio", "envs", `${env.id}.md`)}\`.`);
+      }
+      facts.push("Контекст задачи — `.acpio/context` (brief.md, reports/); результат — файлом в `.acpio/context/reports/`.");
+      startChat(
+        child.id,
+        `${facts.join("\n")}\n\n${brief}`,
+        { provider: self.provider, cwd, mode: self.mode, model: self.model ?? undefined, modelParams: self.modelParams ?? undefined },
+        `chat:${sessionId}`,
+      );
       return { chatId: child.id, text: `Чат ${child.id} запущен в ${cwd}: «${title}». Дождись хода через chat_wait.` };
     }
     case "chat_send": {
