@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { useAppStore } from "../lib/store";
 import styles from "./BoardTaskPeek.module.css";
+import { FileViewer } from "./FileViewer";
 
 /** Basename of a path, either separator. */
 function lastSegment(p: string): string {
@@ -75,6 +76,7 @@ export function BoardTaskPeek({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [movesOpen, setMovesOpen] = useState(false);
+  const [viewing, setViewing] = useState<{ name: string; url: string; size: number } | null>(null);
 
   const load = useCallback(() => {
     let dropped = false;
@@ -401,18 +403,35 @@ export function BoardTaskPeek({
                   {t("boardWs.paneContext")}
                   <span>.acpio/context · {t("boardWs.paneFiles", { count: files.length })}</span>
                 </h4>
-                {files.map((f) => (
-                  <div key={f.path} className={styles.frow}>
-                    <b className={styles.fname}>{f.path}</b>
-                    <span className={styles.meta}>
-                      {f.link
-                        ? f.title
+                {files.map((f) =>
+                  f.link ? (
+                    <div key={f.path} className={styles.frow}>
+                      <b className={styles.fname}>{f.path}</b>
+                      <span className={styles.meta}>
+                        {f.title
                           ? t("boardWs.paneJunctionTo", { title: f.title })
-                          : `→ ${t("boardWs.paneJunction")}`
-                        : fmtSize(f.size)}
-                    </span>
-                  </div>
-                ))}
+                          : `→ ${t("boardWs.paneJunction")}`}
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      key={f.path}
+                      type="button"
+                      className={`${styles.frow} ${styles.frowOpen}`}
+                      title={t("boardWs.paneOpenFile")}
+                      onClick={() =>
+                        setViewing({
+                          name: f.path,
+                          url: `/api/tasks/${encodeURIComponent(taskId)}/context-file?path=${encodeURIComponent(f.path)}`,
+                          size: f.size,
+                        })
+                      }
+                    >
+                      <b className={styles.fname}>{f.path}</b>
+                      <span className={styles.meta}>{fmtSize(f.size)}</span>
+                    </button>
+                  ),
+                )}
               </section>
             ) : null}
 
@@ -481,6 +500,7 @@ export function BoardTaskPeek({
           </button>
         </div>
       </aside>
+      {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
     </div>,
     document.body,
   );

@@ -330,6 +330,20 @@
   padding: 2px 0;
 }
 
+.frowOpen {
+  width: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.frowOpen:hover {
+  background: var(--bg-secondary);
+}
+
 .fname {
   flex: 1;
   min-width: 0;

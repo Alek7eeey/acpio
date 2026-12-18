@@ -1749,6 +1749,7 @@
     "paneEnvBack": "on return: state",
     "paneEnvRelease": "return to the pool",
     "paneJunction": "live junction",
+    "paneOpenFile": "Open file",
     "paneJunctionTo": "→ «{{title}}» · live junction",
     "paneJournalAll": "all history",
     "paneFiles_one": "{{count}} file",

@@ -1778,6 +1778,7 @@
     "paneEnvBack": "при возврате: состояние",
     "paneEnvRelease": "вернуть в пул",
     "paneJunction": "живой junction",
+    "paneOpenFile": "Открыть файл",
     "paneJunctionTo": "→ «{{title}}» · живой junction",
     "paneJournalAll": "вся история",
     "paneFiles_one": "{{count}} файл",

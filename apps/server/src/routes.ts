@@ -1629,6 +1629,30 @@ export async function registerRoutes(app: FastifyInstance) {
     };
   });
 
+  // A context file of a task, opened from its card. The task's context folder
+  // is the only tree it reads — a path cannot walk out of it (a junction
+  // inside, `from/<id>/`, is still inside). A text file goes as text/plain so
+  // the viewer reads it; media keep their own type.
+  app.get("/api/tasks/:id/context-file", async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const raw = ((req.query as { path?: string }).path ?? "").trim();
+    if (!raw || raw.length > 4096) return reply.code(400).send({ error: "Invalid path" });
+    if (!(await boardWs.getTask(id))) return reply.code(404).send({ error: "Not found" });
+    const root = boardWs.contextDirFor(id);
+    const filePath = path.resolve(root, raw);
+    const rel = path.relative(root, filePath);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+      return reply.code(400).send({ error: "Invalid path" });
+    }
+    try {
+      if (!(await fsp.stat(filePath)).isFile()) throw new Error("not a file");
+    } catch {
+      return reply.code(404).send({ error: "Not found" });
+    }
+    reply.header("Cache-Control", "no-store");
+    return reply.type(previewMime(filePath) ?? "text/plain; charset=utf-8").send(await fsp.readFile(filePath));
+  });
+
   // A person taking a stage: the move is theirs (a `human` gate lets a person
   // through), and a `chat` node opens its chat right away.
   app.post("/api/tasks/:id/stage", async (req, reply) => {

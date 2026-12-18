@@ -83,6 +83,16 @@ describe("board workspaces", () => {
     expect(fs.existsSync(path.join(cwd, ".acpio", "context", "brief.md"))).toBe(true);
     expect(fs.existsSync(path.join(cwd, ".acpio", "context", "flow.md"))).toBe(true);
 
+    // A context file opens from the task card by its relative path; the task's
+    // context folder is the border it cannot cross.
+    const brief = await app.inject({ method: "GET", url: `/api/tasks/${card.id}/context-file?path=brief.md` });
+    expect(brief.statusCode).toBe(200);
+    expect(brief.body).toContain("Первая");
+    const escape = await app.inject({ method: "GET", url: `/api/tasks/${card.id}/context-file?path=../../outside.txt` });
+    expect(escape.statusCode).toBe(400);
+    const missing = await app.inject({ method: "GET", url: `/api/tasks/${card.id}/context-file?path=nope.md` });
+    expect(missing.statusCode).toBe(404);
+
     // The board list carries the task link and the lead for the card.
     const list = await app.inject({ method: "GET", url: `/api/sessions?boardId=${boardId}` });
     const cards = list.json() as SessionDto[];
