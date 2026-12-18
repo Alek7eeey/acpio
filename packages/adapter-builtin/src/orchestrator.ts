@@ -46,7 +46,8 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   const spawnChat = tool({
     description:
       "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; " +
-      "wait for it with `chat_wait`. Hand the brief file paths (`.acpio/context/...`, `reports/...`), not retellings. " +
+      "wait for it with `chat_wait`. Brief it as you would a person: what to do, not where things are — the chat's " +
+      "system prompt names its env, `.acpio/context` and where the report goes. " +
       "`cwd` may name a subfolder; by default the chat works in the task environment — that folder is the repo " +
       "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder. Clone the repo " +
       "into the env folder first: a chat in an empty env folder is refused.",
@@ -208,11 +209,12 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     description:
       "Move a task along its flow: `to` is a node id. The server checks that an edge exists from the current node; " +
       "an edge with gate `human` refuses an agent — ask with `ask_human` and let the person take it. A `chat` node " +
-      "opens its chat and starts it with the node's instruction; a `decision` node opens no chat.",
+      "opens its chat and starts it; the node's instruction and the task facts are in that chat's system prompt. " +
+      "A `decision` node opens no chat.",
     inputSchema: z.object({
       taskId: z.string().optional(),
       to: z.string(),
-      note: z.string().optional().describe("What the node's chat should know (usually the path to the last report)."),
+      note: z.string().optional().describe("What the node's chat should know, as a person would say it — omit to just start it."),
     }),
     execute: async (input) => call({ op: "stage_move", ...input }),
   });

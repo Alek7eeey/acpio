@@ -1083,7 +1083,7 @@ async function bootAcp(
   // its own block.
   const taskFacts =
     !orchestrator && detail?.taskId && (detail.parentSessionId || detail.nodeId)
-      ? await boardWs.taskFacts(detail.taskId)
+      ? await boardWs.taskFacts(detail.taskId, detail.nodeId ?? undefined)
       : "";
   const bootModel =
     boot?.model ??
@@ -2503,7 +2503,7 @@ export async function openStageChat(
     console.warn(`[board] linkContextDir ${cwd}:`, err);
   }
   await boardWs.appendEvent({ taskId, kind: "node_chat", toNode: node.id, by, note: note ?? "", payload: { chatId: chat.id } });
-  void runPrompt(chat.id, boardWs.nodeBrief(node, taskId, note), {
+  void runPrompt(chat.id, boardWs.nodeBrief(node, note), {
     provider,
     cwd,
     mode: "agent",

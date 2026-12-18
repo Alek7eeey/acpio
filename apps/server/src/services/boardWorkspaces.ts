@@ -921,22 +921,23 @@ export async function moveTaskStage(
 /** Brief handed to the chat a `chat`-node opens: node instruction + note. The
  *  task's own facts (env, port, manifest, context) are not here — they ride in
  *  the chat's head (see `taskFacts`), which survives compaction. */
-export function nodeBrief(node: FlowNode, taskId: string, note?: string): string {
-  const lines: string[] = [];
-  lines.push(node.instructions?.trim() || `Стадия «${node.title}».`);
-  if (note?.trim()) lines.push("", `От оркестратора: ${note.trim()}`);
-  lines.push("", `Задача: ${taskId}.`);
-  return lines.join("\n");
+export function nodeBrief(node: FlowNode, note?: string): string {
+  // As a person would put it: the orchestrator's note, no form lines. The
+  // stage's instruction and the task facts ride in the chat's head (see
+  // `taskFacts`) — repeating them in the message read like a form the server
+  // fills for the chat.
+  const text = note?.trim();
+  return text || `Приступай к стадии «${node.title}».`;
 }
 
 /** The server's facts about a task for a child chat's head: where the env is,
  *  its port, the manifest, the task context. They used to be the top of the
  *  brief — a compaction ate them; the head is frozen at the first turn and is
  *  sent on every request. */
-export async function taskFacts(taskId: string): Promise<string> {
+export async function taskFacts(taskId: string, nodeId?: string): Promise<string> {
   const task = await taskRow(taskId);
   if (!task) return "";
-  const facts: string[] = [];
+  const facts: string[] = [`Задача ${taskId}.`];
   const env = await taskEnv(taskId);
   if (env) {
     const ports = await taskPorts(taskId);
@@ -946,6 +947,11 @@ export async function taskFacts(taskId: string): Promise<string> {
     facts.push(`Манифест окружения — \`${path.join(task.cwd, ".acpio", "envs", `${env.id}.md`)}\`.`);
   }
   facts.push("Контекст задачи — `.acpio/context` (brief.md, reports/); результат — файлом в `.acpio/context/reports/`.");
+  if (nodeId) {
+    const flow = await latestFlow(task.cwd);
+    const node = flow?.body.nodes.find((n) => n.id === nodeId);
+    if (node?.instructions?.trim()) facts.push(`Стадия «${node.title}»: ${node.instructions.trim()}`);
+  }
   return facts.join("\n");
 }
 

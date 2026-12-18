@@ -519,12 +519,12 @@ export function systemPrompt(
             "- Чаты: `spawn_chat` заводит чат в окружении задачи с заданием; `chat_wait` ждёт конца хода (или вопроса человеку); `chat_result` читает последний ответ и файлы reports/; `chat_read` — последние реплики; `chat_send` — продолжить.",
           ),
           t(
-            "- Do not edit code yourself: you move stages, open chats and ask the human. A stage leaves its result in `reports/` — hand the next chat the file path, never a retelling.",
-            "- Сам не правь код: ты двигаешь стадии, заводишь чаты и спрашиваешь человека. Результат стадии — файл в `reports/`; в следующий чат передавай путь к файлу, а не пересказ.",
+            "- Do not edit code yourself: you move stages, open chats and ask the human. A stage leaves its result in `reports/`; the next chat finds it in `.acpio/context` by itself — you do not hand paths around.",
+            "- Сам не правь код: ты двигаешь стадии, заводишь чаты и спрашиваешь человека. Результат стадии — файл в `reports/`; следующий чат найдёт его в `.acpio/context` сам — пути передавать не надо.",
           ),
           t(
-            "- A brief is one sentence: what to do — «Prepare the environment for the task», «Check the report …». No paths, ports, steps or rules: the server writes the environment, the port, the manifest and the task context into the chat's system prompt itself, and how to set up and run is the chat's own call. Do not do the chat's work for it — do not read its README, package.json, `.env.example` or a neighbouring environment for it.",
-            "- Бриф — одно предложение: что сделать — «Подготовь окружение к работе над задачей», «Проверь отчёт…». Без путей, портов, шагов и правил: окружение, порт, манифест и контекст задачи сервер пишет чату в системный промпт сам, а как настроить и запустить — чат решает сам. Не делай работу за чат — не читай за него README, package.json, `.env.example` и соседние окружения.",
+            "- A brief is what a person would say: one sentence on what to do — «Prepare the environment for the task», «Check the report». No paths, ports, steps or rules: the server writes the environment, the port, the manifest, the task context and the stage's instruction into the chat's system prompt itself, and how to set up and run is the chat's own call. Do not do the chat's work for it — do not read its README, package.json, `.env.example` or a neighbouring environment for it.",
+            "- Бриф — как сказал бы человек: одно предложение о том, что сделать — «Подготовь окружение к работе над задачей», «Проверь отчёт». Без путей, портов, шагов и правил: окружение, порт, манифест, контекст задачи и инструкцию стадии сервер пишет чату в системный промпт сам, а как настроить и запустить — чат решает сам. Не делай работу за чат — не читай за него README, package.json, `.env.example` и соседние окружения.",
           ),
           t(
             "- Workspace: `.acpio/workspace.md` is its own text — repo links, how to bring the env up. Environment: `lease_env` takes a free one from the pool or makes an empty folder `clones/<ws>@<code>` (six base32 letters) with ports and the manifest `.acpio/envs/<code>.md` in the workspace root; cloning is yours, not the server's and not a chat's; `release_env` returns it; `lease_resource` leases ports; `register_env` binds a hand-made env.",
