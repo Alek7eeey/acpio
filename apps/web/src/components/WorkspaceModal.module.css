@@ -230,6 +230,11 @@
   font-size: 0.78rem;
   cursor: pointer;
   padding: 3px 4px;
+  white-space: nowrap;
+}
+
+.linkBtn.linkDanger {
+  color: var(--danger, #d33);
 }
 
 /* The flow tab is the widest: the node list, the graph and the inspector sit

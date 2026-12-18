@@ -484,6 +484,8 @@ function EnvsTab({ cwd }: { cwd: string }) {
   const [envs, setEnvs] = useState<WorkspaceEnvItemDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Inline yes/no instead of a browser confirm: the button turns into the pair.
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -512,8 +514,7 @@ function EnvsTab({ cwd }: { cwd: string }) {
   };
 
   const remove = async (env: WorkspaceEnvItemDto) => {
-    const name = env.path.split(/[\\/]/).filter(Boolean).pop() ?? env.id;
-    if (!window.confirm(t("boardWs.envsDeleteConfirm", { name }))) return;
+    setConfirmId(null);
     setBusy(env.id);
     try {
       await api.deleteWorkspaceEnv(env.id);
@@ -566,12 +567,26 @@ function EnvsTab({ cwd }: { cwd: string }) {
               >
                 {t("boardWs.envsRelease")}
               </button>
+            ) : confirmId === env.id ? (
+              <span className={styles.row}>
+                <button
+                  type="button"
+                  className={styles.linkBtn + " " + styles.linkDanger}
+                  disabled={busy === env.id}
+                  onClick={() => void remove(env)}
+                >
+                  {t("boardWs.envsDeleteYes")}
+                </button>
+                <button type="button" className={styles.linkBtn} onClick={() => setConfirmId(null)}>
+                  {t("boardWs.envsDeleteNo")}
+                </button>
+              </span>
             ) : (
               <button
                 type="button"
                 className={styles.linkBtn}
                 disabled={busy === env.id}
-                onClick={() => void remove(env)}
+                onClick={() => setConfirmId(env.id)}
               >
                 {t("boardWs.envsDelete")}
               </button>
