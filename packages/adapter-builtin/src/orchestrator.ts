@@ -48,7 +48,8 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
       "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; " +
       "wait for it with `chat_wait`. Hand the brief file paths (`.acpio/context/...`, `reports/...`), not retellings. " +
       "`cwd` may name a subfolder; by default the chat works in the task environment — that folder is the repo " +
-      "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder.",
+      "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder. Clone the repo " +
+      "into the env folder first: a chat in an empty env folder is refused.",
     inputSchema: z.object({
       brief: z.string().describe("The full task for the chat: what to do, where the context is, what to write to reports/."),
       title: z.string().optional().describe("Short chat title shown in the rail."),
@@ -172,9 +173,9 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
       "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh empty folder " +
       "`clones/<ws>@<code>` (six base32 letters) with ports from the workspace range and a manifest stub " +
       "`.acpio/envs/<code>.md` in the workspace root. That folder is the clone root itself: the server clones nothing — " +
-      "an init chat checks out the repo straight into it (`git clone <url> .`), no nested `repo/` level, so a chat " +
-      "with cwd there gets AGENTS.md and the repo's rules by default, on the branches it picks, and writes that " +
-      "into the manifest. Fails only when the port range has no free ports.",
+      "you do, `git clone <url> .` straight into it (no nested `repo/` level) from the links in `.acpio/workspace.md`, " +
+      "and only then `spawn_chat`. With cwd there a chat gets AGENTS.md and the repo's rules by default, on the " +
+      "branch you checked out; write what was cloned into the manifest. Fails only when the port range has no free ports.",
     inputSchema: z.object({ taskId: z.string().optional() }),
     execute: async (input) => call({ op: "lease_env", ...input }),
   });

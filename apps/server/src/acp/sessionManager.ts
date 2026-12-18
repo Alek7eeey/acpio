@@ -2561,6 +2561,19 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
         typeof params.cwd === "string" && params.cwd.trim()
           ? path.resolve(t.cwd, params.cwd.trim())
           : await envCwd(t);
+      // The orchestrator clones the repo itself before the first chat: in an
+      // empty env folder a chat has nothing to work in (no repo, no AGENTS.md).
+      const envNow = await boardWs.taskEnv(t.id);
+      if (envNow && path.resolve(cwd) === path.resolve(envNow.path)) {
+        const entries = fs.existsSync(envNow.path)
+          ? fs.readdirSync(envNow.path).filter((name) => name !== ".acpio")
+          : [];
+        if (!entries.length) {
+          throw new Error(
+            `окружение ${envNow.id} пустое (${envNow.path}) — склонируй репозиторий в его корень сам (git clone … ., без подпапки repo/) и потом запускай чат`,
+          );
+        }
+      }
       const title = (typeof params.title === "string" && params.title.trim()) || brief.split(/\r?\n/)[0]!.slice(0, 60);
       const child = await createSession({
         title,
@@ -2741,7 +2754,7 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
         path: res.env.path,
         text: res.reused
           ? `Взято окружение из пула: ${res.env.path} (envId ${res.env.id}, состояние ${res.env.state}). Чаты задачи будут запускаться в нём.${leaseText}`
-          : `Создано окружение ${res.env.path} (envId ${res.env.id}) — пустая папка, корень будущего клона; манифест — .acpio/envs/${res.env.id}.md в корне воркспейса. Init-чат клонирует репозиторий прямо в эту папку (без подпапки repo/): cwd чатов — корень репо, его AGENTS.md и правила подхватываются сами. Что склонировано и как поднять — пишется в манифест.${leaseText}`,
+          : `Создано окружение ${res.env.path} (envId ${res.env.id}) — пустая папка, корень будущего клона; манифест — .acpio/envs/${res.env.id}.md в корне воркспейса. Склонируй репозиторий сам (git clone в эту папку, без подпапки repo/) и только потом зови первый spawn_chat: в пустой папке чат откажут. cwd чатов — корень репо, его AGENTS.md и правила подхватываются сами; что склонировано и как поднять — в манифест.${leaseText}`,
       };
     }
     case "release_env": {
