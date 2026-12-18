@@ -3594,17 +3594,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 {task.stage.title}
               </span>
             ) : null}
-            {/* One orchestrator leads several cards: the chip opens its chat. */}
-            {task.leadSessionId && task.leadSessionId !== task.id ? (
+            {/* A card led by another chat, or a card whose own chat is the
+                workspace task's orchestrator: the chip opens that chat. */}
+            {task.orchestrator || (task.leadSessionId && task.leadSessionId !== task.id) ? (
               <button
                 type="button"
                 className={styles.leadChip}
                 title={t("boardWs.leadChipHint")}
                 onClick={(e) => {
                   e.stopPropagation();
+                  const lead = task.leadSessionId && task.leadSessionId !== task.id ? task.leadSessionId : task.id;
                   if (boardId) boardOriginByBoard[boardId] = task.id;
                   navigate("/chat");
-                  void selectSession(task.leadSessionId!);
+                  void selectSession(lead);
                 }}
               >
                 {t("boardWs.leadChip")}

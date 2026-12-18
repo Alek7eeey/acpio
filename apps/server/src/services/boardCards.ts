@@ -9,7 +9,7 @@
 import { inArray } from "drizzle-orm";
 import type { FlowVersionDto, SessionDto } from "@acpio/shared";
 import { db } from "../db/client.js";
-import { boardTasks, sessions } from "../db/schema.js";
+import { boardTasks, sessions, workspaces } from "../db/schema.js";
 import { getFlowVersion, latestFlow } from "./boardWorkspaces.js";
 
 type TaskRow = typeof boardTasks.$inferSelect;
@@ -60,6 +60,15 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
     if (list) list.push(row);
     else chatsByTask.set(row.taskId, [row]);
   }
+  // A card's own chat is an orchestrator when the task lives in a workspace
+  // and it is the chat that leads it — the same rule `isOrchestratorChat`
+  // applies in the server, read from rows this function already has.
+  const taskCwds = [...new Set(taskRows.map((t) => t.cwd))];
+  const wsCwds = new Set(
+    taskCwds.length
+      ? (await db.select({ cwd: workspaces.cwd }).from(workspaces).where(inArray(workspaces.cwd, taskCwds))).map((r) => r.cwd)
+      : [],
+  );
   const flowCache: FlowCache = new Map();
   const out: SessionDto[] = [];
   for (const card of cards) {
@@ -87,6 +96,7 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
       status,
       startedAt: started,
       leadSessionId: task.leadSessionId ?? null,
+      orchestrator: task.state === "open" && task.leadSessionId === card.id && wsCwds.has(task.cwd),
       stage: await taskStage(task, flowCache),
       taskId: task.id,
     });

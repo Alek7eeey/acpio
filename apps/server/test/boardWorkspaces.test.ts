@@ -268,6 +268,10 @@ describe("board workspaces", () => {
     expect(view.stage).toEqual({ id: "ana", title: "Аналитика" });
     // Its own row is idle: the card reads the orchestrator's life instead.
     expect(view.status).toBe("idle");
+    // The chat that leads the task in a workspace is an orchestrator; a card
+    // led by another chat is not.
+    expect(cards.find((c) => c.id === lead.id)!.orchestrator).toBe(true);
+    expect(view.orchestrator).toBe(false);
     expect(leadTask.leadSessionId).toBe(lead.id);
   });
 
