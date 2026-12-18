@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { BrowserRouter, Link, MemoryRouter, useLocation } from "react-router-dom";
 import { DEFAULT_SETTINGS, type AppSettings } from "@acpio/shared";
 import { useAppStore } from "../lib/store";
 import { I18nProvider } from "../lib/i18n";
@@ -1288,5 +1288,85 @@ describe("Interface → Hotkeys", () => {
     // Nothing is written and the chip keeps the key it had.
     expect(screen.getByRole("button", { name: "Ctrl+Shift+," })).toBeTruthy();
     expect(apiMock.updateSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe("Unsaved settings guard", () => {
+  function Where() {
+    const location = useLocation();
+    return <div data-testid="where">{location.pathname + location.search}</div>;
+  }
+
+  it("warns before another settings page and discards the edits on «Leave without saving»", async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({ settings: DEFAULT_SETTINGS, bootstrapped: true });
+    window.history.replaceState({}, "", "/settings?section=interface&leaf=chat");
+    render(
+      <BrowserRouter>
+        <I18nProvider>
+          <SettingsPage />
+          <Link to="/settings?section=interface&leaf=appearance">appearance</Link>
+          <Where />
+        </I18nProvider>
+      </BrowserRouter>,
+    );
+
+    const shareBox = () => {
+      const row = screen.getAllByText("“⋯” menu commands")[0]!.closest("[class*=row]") as HTMLElement;
+      return within(row).getByRole("checkbox", { name: "Share" }) as HTMLInputElement;
+    };
+    const saveBtn = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+
+    await user.click(shareBox());
+    expect(shareBox().checked).toBe(false);
+    expect(saveBtn().disabled).toBe(false);
+
+    // «Остаться» keeps the page and the edit.
+    await user.click(screen.getByRole("link", { name: "appearance" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Stay" }));
+    expect(screen.getByTestId("where").textContent).toBe("/settings?section=interface&leaf=chat");
+    expect(shareBox().checked).toBe(false);
+
+    // «Уйти без сохранения» moves on and puts the form back to what is stored.
+    await user.click(screen.getByRole("link", { name: "appearance" }));
+    await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(
+        "/settings?section=interface&leaf=appearance",
+      ),
+    );
+    expect(saveBtn().disabled).toBe(true);
+  });
+
+  it("lets the page go once Save wrote the edits", async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({ settings: DEFAULT_SETTINGS, bootstrapped: true });
+    window.history.replaceState({}, "", "/settings?section=interface&leaf=chat");
+    render(
+      <BrowserRouter>
+        <I18nProvider>
+          <SettingsPage />
+          <Link to="/settings?section=interface&leaf=appearance">appearance</Link>
+          <Where />
+        </I18nProvider>
+      </BrowserRouter>,
+    );
+
+    const row = screen.getAllByText("“⋯” menu commands")[0]!.closest("[class*=row]") as HTMLElement;
+    await user.click(within(row).getByRole("checkbox", { name: "Share" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(apiMock.updateSettings).toHaveBeenCalled());
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true),
+    );
+
+    await user.click(screen.getByRole("link", { name: "appearance" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(
+        "/settings?section=interface&leaf=appearance",
+      ),
+    );
   });
 });
