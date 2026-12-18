@@ -512,6 +512,10 @@ export function systemPrompt(
             "- Сам не правь код: ты двигаешь стадии, заводишь чаты и спрашиваешь человека. Результат стадии — файл в `reports/`; в следующий чат передавай путь к файлу, а не пересказ.",
           ),
           t(
+            "- A brief is a commission, not a recipe: the goal, where the context is (`.acpio/context`, the workspace description), the limits the chat cannot learn on its own (its port from `lease_env`, the manifest path) and where the report goes. Do not do the chat's work for it: do not read its README, package.json, `.env.example` or a neighbouring environment for it, and do not spell out steps (clone, npm ci, build, run) — how to set up and run is the chat's own call, written down by it.",
+            "- Бриф — поручение, а не рецепт: цель, где контекст (`.acpio/context`, описание воркспейса), ограничения, которых чат сам не узнает (его порт от `lease_env`, путь манифеста), и куда писать отчёт. Не делай работу за чат: не читай за него README, package.json, `.env.example` и соседние окружения, не расписывай шаги (clone, npm ci, build, запуск) — как настроить и запустить, чат решает сам и сам это записывает.",
+          ),
+          t(
             "- Workspace: `.acpio/workspace.md` is its own text — repo links, how to bring the env up. Environment: `lease_env` takes a free one from the pool or makes an empty folder `clones/<ws>@<code>` (six base32 letters) with ports and the manifest `.acpio/envs/<code>.md` in the workspace root; cloning is the init chat's job, not the server's; `release_env` returns it; `lease_resource` leases ports; `register_env` binds a hand-made env.",
             "- Воркспейс: `.acpio/workspace.md` — его текст (ссылки на репо, как поднять окружение). Окружение: `lease_env` берёт свободное из пула или заводит пустую папку `clones/<ws>@<code>` (шесть base32-букв) с портами и манифестом `.acpio/envs/<code>.md` в корне воркспейса; клонирует init-чат, а не сервер; `release_env` возвращает в пул; `lease_resource` арендует порты; `register_env` привязывает окружение, сделанное руками.",
           ),
