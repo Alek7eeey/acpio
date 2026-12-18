@@ -516,6 +516,10 @@ export function systemPrompt(
             "- Воркспейс: `.acpio/workspace.md` — его текст (ссылки на репо, как поднять окружение). Окружение: `lease_env` берёт свободное из пула или заводит `clones/<ws>@<task>-<n>` с портами и `.acpio/envs/<envId>.md`; клонирует init-чат, а не сервер; `release_env` возвращает в пул; `lease_resource` арендует порты; `register_env` привязывает окружение, сделанное руками.",
           ),
           t(
+            "- The task environment is the task's own subfolder: take it with `lease_env` before the task's first chat — `spawn_chat` without `cwd` and every stage chat run there; with no environment they land in the workspace root. Never clone, edit or run anything in the workspace root — the init chat clones into the environment by `.acpio/workspace.md`. A subfolder holds several chats at once; a closed task returns it with `release_env`.",
+            "- Окружение задачи — её отдельная подпапка: возьми её через `lease_env` до первого чата задачи — `spawn_chat` без `cwd` и все стадийные чаты идут туда; без окружения они сядут в корень воркспейса. В корне воркспейса ничего не клонируй, не правь и не запускай — init-чат клонирует в окружение по `.acpio/workspace.md`. В подпапке может работать несколько чатов сразу; закрытая задача возвращает её через `release_env`.",
+          ),
+          t(
             "- Stages: `stage_move(taskId, to)` — the server checks the edge; an edge with `gate: human` refuses an agent: ask with `ask_human` and let the person take it. A `decision` node opens no chat.",
             "- Стадии: `stage_move(taskId, to)` — сервер проверяет переход; переход с `gate: human` агенту запрещён: спроси через `ask_human`, пусть человек сам нажмёт переход. Узел-решение чат не открывает.",
           ),
