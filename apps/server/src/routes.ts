@@ -1606,11 +1606,13 @@ export async function registerRoutes(app: FastifyInstance) {
     if (!task) return reply.code(404).send({ error: "Not found" });
     const chatIds = await boardWs.taskChatIds(id);
     const chats = chatIds.length ? await listSessionsByIds(chatIds) : [];
-    const [events, env, flow, workspace] = await Promise.all([
+    const [events, env, flow, workspace, context, ports] = await Promise.all([
       boardWs.listEvents(id),
       boardWs.taskEnv(id),
       boardWs.flowForTask(id),
       boardWs.workspaceDto(task.cwd),
+      boardWs.listContextFiles(id),
+      boardWs.taskPorts(id),
     ]);
     const node = task.nodeId ? flow?.body.nodes.find((n) => n.id === task.nodeId) : undefined;
     return {
@@ -1621,7 +1623,8 @@ export async function registerRoutes(app: FastifyInstance) {
       flow,
       stage: task.nodeId ? { id: task.nodeId, title: node?.title ?? task.nodeId } : null,
       fromTasks: boardWs.listTaskFrom(id),
-      context: boardWs.listContextFiles(id),
+      context,
+      ports,
       workspace,
     };
   });

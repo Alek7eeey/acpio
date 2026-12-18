@@ -85,6 +85,9 @@ const apiMock = vi.hoisted(() => {
     getTask: vi.fn(async () => {
       throw new Error("Not found");
     }),
+    // The card pane's stage moves and environment returns.
+    moveTaskStage: vi.fn(async () => ({ ok: true })),
+    releaseWorkspaceEnv: vi.fn(async () => ({ id: "e1" })),
   };
 });
 vi.mock("../lib/api", () => ({ api: apiMock }));
@@ -2487,6 +2490,7 @@ describe("BoardPage card chat peek", () => {
     stage: null,
     fromTasks: [],
     context: [{ path: "reports/analyze.md", size: 2048, link: false }],
+    ports: [],
     workspace: null,
   };
 
@@ -2537,6 +2541,80 @@ describe("BoardPage card chat peek", () => {
     fireEvent.mouseDown(pane.parentElement as HTMLElement);
 
     expect(screen.queryByRole("dialog", { name: "Task card: stage, env, chats" })).toBeNull();
+  });
+
+  // A human gate is the moment the task waits for a person: the pane shows the
+  // approval bar (mock 7.2) and "Agree" sends the very same stage move.
+  it("shows the approval bar on a human gate and moves the stage on Agree", async () => {
+    const gateDetail: TaskDetailDto = {
+      ...detail,
+      task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
+      chats: [{ ...ran, id: "c1", nodeId: null, title: "Orchestrator" }],
+      flow: {
+        cwd: "/projects/app",
+        version: 1,
+        body: {
+          nodes: [
+            { id: "dev", title: "Development", kind: "chat", instructions: "" },
+            { id: "rev", title: "Review", kind: "chat", instructions: "" },
+          ],
+          edges: [{ from: "dev", to: "rev", gate: "human" }],
+        },
+        author: "human",
+        reason: "",
+        createdAt: "2026-09-20T11:00:00.000Z",
+      },
+      stage: { id: "dev", title: "Development" },
+    };
+    useAppStore.setState({ boardSessions: [ran] });
+    apiMock.getTask.mockResolvedValue(gateDetail);
+    renderBoard();
+
+    fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
+    );
+    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
+    await waitFor(() => expect(within(pane).getByText("Approval")).toBeTruthy());
+    expect(within(pane).getByText("edge «Development → Review»")).toBeTruthy();
+    expect(within(pane).getByRole("button", { name: "Rework" })).toBeTruthy();
+
+    await userEvent.click(within(pane).getByRole("button", { name: "Agree" }));
+
+    await waitFor(() => expect(apiMock.moveTaskStage).toHaveBeenCalledWith("t1", "rev"));
+  });
+
+  // The environment block reads as the mock: the folder name, the ports it
+  // holds and the way back to the pool.
+  it("shows the environment ports and returns the environment to the pool", async () => {
+    const envDetail: TaskDetailDto = {
+      ...detail,
+      env: {
+        id: "f3dkhg",
+        cwd: "/projects/app",
+        path: "/projects/app/clones/app@f3dkhg",
+        state: "ready",
+        taskId: "t1",
+        createdAt: "2026-09-20T11:00:00.000Z",
+        updatedAt: "2026-09-20T11:00:00.000Z",
+      },
+      ports: ["8403"],
+    };
+    useAppStore.setState({ boardSessions: [ran] });
+    apiMock.getTask.mockResolvedValue(envDetail);
+    renderBoard();
+
+    fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
+    );
+    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
+    await waitFor(() => expect(within(pane).getByText("8403")).toBeTruthy());
+    expect(within(pane).getByText("app@f3dkhg")).toBeTruthy();
+
+    await userEvent.click(within(pane).getByRole("button", { name: "return to the pool" }));
+
+    await waitFor(() => expect(apiMock.releaseWorkspaceEnv).toHaveBeenCalledWith("f3dkhg", "used"));
   });
 });
 

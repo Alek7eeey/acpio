@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import type { SessionDto, TaskDetailDto } from "@acpio/shared";
+import type { SessionDto, TaskDetailDto, TaskEventDto } from "@acpio/shared";
+import type { TranslateFn } from "@acpio/i18n";
 import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { useAppStore } from "../lib/store";
@@ -25,9 +26,26 @@ function fmtTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+/** A chat's status as the pane words it. */
+function statusText(t: TranslateFn, status: SessionDto["status"]): string {
+  switch (status) {
+    case "running":
+      return t("boardWs.statusRunning");
+    case "waiting":
+      return t("boardWs.statusWaiting");
+    case "error":
+      return t("boardWs.statusError");
+    case "closed":
+      return t("boardWs.statusClosed");
+    default:
+      return t("boardWs.statusIdle");
+  }
+}
+
 /**
- * The task card pane: a right-hand drawer (410px) over the dimmed board —
- * the task's orchestrator, the stage moves, chats grouped by flow node, the
+ * The task card pane: a right-hand drawer (410px) over the dimmed board, laid
+ * out like mock 7.2 — the stage chip with its moves, the orchestrator, the
+ * approval bar when a human gate waits, chats grouped by flow node, the
  * context folder, the environment and the journal. A press outside or Escape
  * closes it; a chat row opens that chat, "go to chat" opens the task's chat.
  */
@@ -51,6 +69,7 @@ export function BoardTaskPeek({
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [movesOpen, setMovesOpen] = useState(false);
 
   const load = useCallback(() => {
     let dropped = false;
@@ -87,14 +106,48 @@ export function BoardTaskPeek({
     void selectSession(chatId);
   };
 
+  const reload = async () => {
+    setDetail(await api.getTask(taskId));
+    onTaskChanged?.();
+  };
+
   const move = async (to: string) => {
     setBusy(true);
     setError(null);
+    setMovesOpen(false);
     try {
       const res = await api.moveTaskStage(taskId, to);
       if (!res.ok) setError(t("common.error"));
-      setDetail(await api.getTask(taskId));
-      onTaskChanged?.();
+      await reload();
+    } catch (err) {
+      setError(String((err as { message?: string })?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // "На доработку": the gate stays shut, and the orchestrator is told why —
+  // the chat gets the note as a queued prompt, the way any cross-chat text goes.
+  const rework = async (leadId: string, fromTitle: string, toTitle: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.prompt(leadId, t("boardWs.paneReworkNote", { from: fromTitle, to: toTitle }), {
+        delivery: "queue",
+      });
+    } catch (err) {
+      setError(String((err as { message?: string })?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const release = async (envId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.releaseWorkspaceEnv(envId, "used");
+      await reload();
     } catch (err) {
       setError(String((err as { message?: string })?.message ?? err));
     } finally {
@@ -109,23 +162,63 @@ export function BoardTaskPeek({
   const lead = detail?.task.leadSessionId
     ? chats.find((c) => c.id === detail.task.leadSessionId) ?? null
     : null;
-  const entries = detail?.task.nodeId
+  const entries: Array<{ from: string; to: string; gate: string }> = detail?.task.nodeId
     ? (detail?.flow?.body.edges ?? []).filter((e) => e.from === detail?.task.nodeId)
-    : nodes.map((n) => ({ from: "", to: n.id, gate: "auto" as const }));
+    : nodes.map((n) => ({ from: "", to: n.id, gate: "auto" }));
+  const humanEdges = entries.filter((e) => e.gate === "human");
+
+  // The lead chat has its own section above, so the chat list skips it (mock
+  // 7.2 counts only the spawned chats).
+  const listed = lead ? chats.filter((c) => c.id !== lead.id) : chats;
 
   // Chats under their flow node, in the flow's order; a chat without a node
   // (or of a node the flow no longer has) is one more group — "off the flow".
   const groups: Array<{ key: string; title: string; chats: SessionDto[] }> = [];
   for (const n of nodes) {
-    const list = chats.filter((c) => c.nodeId === n.id);
+    const list = listed.filter((c) => c.nodeId === n.id);
     if (list.length) groups.push({ key: n.id, title: n.title, chats: list });
   }
-  const loose = chats.filter((c) => !c.nodeId || !nodes.some((n) => n.id === c.nodeId));
+  const loose = listed.filter((c) => !c.nodeId || !nodes.some((n) => n.id === c.nodeId));
   if (loose.length) groups.push({ key: "__loose", title: t("boardWs.paneLooseChats"), chats: loose });
 
   const files = detail?.context ?? [];
   const env = detail?.env ?? null;
+  const ports = detail?.ports ?? [];
+  const envName = env ? lastSegment(env.path) : "";
   const events = detail?.events ?? [];
+
+  // A chat's meta tag: the environment it runs in, else its status.
+  const chatMeta = (c: SessionDto) => (c.nodeId && envName ? envName : statusText(t, c.status));
+
+  const byLabel = (by: string): string => {
+    if (by === "human") return t("boardWs.evHuman");
+    const chat = chats.find((c) => c.id === by);
+    return chat ? chat.title : by.slice(0, 8);
+  };
+
+  const eventTitle = (ev: TaskEventDto): string => {
+    switch (ev.kind) {
+      case "created":
+        return t("boardWs.evCreated");
+      case "closed":
+        return t("boardWs.evClosed");
+      case "reopened":
+        return t("boardWs.evReopened");
+      case "note":
+        return t("boardWs.evNote");
+      case "node_chat":
+        return t("boardWs.evNodeChat", { node: nodeTitle(ev.toNode) });
+      case "approve":
+        return t("boardWs.evApproved", {
+          from: nodeTitle(ev.fromNode),
+          to: nodeTitle(ev.toNode),
+        });
+      case "move":
+        return `${nodeTitle(ev.fromNode)} → ${nodeTitle(ev.toNode)}`;
+      default:
+        return ev.kind;
+    }
+  };
 
   return createPortal(
     <div
@@ -155,10 +248,42 @@ export function BoardTaskPeek({
           </button>
         </div>
         <div className={styles.sub}>
-          {detail?.stage ? <span className={styles.stage}>{detail.stage.title}</span> : null}
+          {detail ? (
+            <span className={styles.stageWrap}>
+              <button
+                type="button"
+                className={styles.stage}
+                disabled={entries.length === 0}
+                title={entries.length === 0 ? t("boardWs.taskNoMove") : t("boardWs.stage")}
+                aria-expanded={movesOpen}
+                onClick={() => setMovesOpen((v) => !v)}
+              >
+                {detail.stage ? detail.stage.title : t("boardWs.stageNone")} ▾
+              </button>
+              {movesOpen && entries.length > 0 ? (
+                <span className={styles.pop}>
+                  {entries.map((e) => (
+                    <button
+                      key={`${e.from}-${e.to}`}
+                      type="button"
+                      className={styles.moveItem}
+                      disabled={busy}
+                      onClick={() => void move(e.to)}
+                    >
+                      {t("boardWs.taskMove")} → {nodeTitle(e.to)}
+                      {e.gate === "human" ? " · 👤" : ""}
+                    </button>
+                  ))}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
           <span className={styles.chip} title={task.cwd}>
-            {lastSegment(task.cwd)}
+            ◈ {lastSegment(task.cwd)}
           </span>
+          {detail?.task.externalRef ? (
+            <span className={styles.chip}>{detail.task.externalRef}</span>
+          ) : null}
         </div>
 
         {failed ? (
@@ -167,14 +292,20 @@ export function BoardTaskPeek({
           <p className={styles.note}>{t("common.loading")}</p>
         ) : (
           <div className={styles.scroll}>
-            {lead ? (
-              <section className={styles.sec}>
-                <h4>{t("boardWs.paneOrchestrators")}</h4>
-                <div className={styles.row}>
-                  <span className={styles.grow} title={lead.title}>
-                    ◆ {lead.title}
+            <section className={styles.sec}>
+              <h4>
+                {t("boardWs.paneOrchestrators")}
+                {lead ? null : <span>{t("boardWs.paneNoOrch")}</span>}
+              </h4>
+              {lead ? (
+                <div className={styles.orow}>
+                  <span className={styles.nm} title={lead.title}>
+                    ◆ {lead.title} <span className={styles.stt}>· {t("boardWs.paneLeads")}</span>
                   </span>
-                  <span className={styles.meta}>{lead.status}</span>
+                  <span className={styles.stt}>
+                    <span className={styles.dot} data-status={lead.status} />
+                    {statusText(t, lead.status)}
+                  </span>
                   <button
                     type="button"
                     className={styles.btn}
@@ -183,41 +314,50 @@ export function BoardTaskPeek({
                     {t("boardWs.paneOpen")}
                   </button>
                 </div>
-              </section>
-            ) : null}
-
-            <section className={styles.sec}>
-              <h4>
-                {t("boardWs.stage")}
-                {detail.stage ? <span>{detail.stage.title}</span> : null}
-              </h4>
-              {entries.length > 0 ? (
-                <div className={styles.moves}>
-                  {entries.map((e) => (
-                    <button
-                      key={`${e.from}-${e.to}`}
-                      type="button"
-                      className={styles.btn}
-                      disabled={busy}
-                      title={e.gate === "human" ? t("boardWs.flowGateHuman") : t("boardWs.flowGateAuto")}
-                      onClick={() => void move(e.to)}
-                    >
-                      {t("boardWs.taskMove")} → {nodeTitle(e.to)}
-                      {e.gate === "human" ? " · 👤" : ""}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className={styles.note}>{t("boardWs.taskNoMove")}</p>
-              )}
-              {error ? <p className={styles.error}>{error}</p> : null}
+              ) : null}
             </section>
 
-            {chats.length > 0 ? (
+            {humanEdges.map((e) => {
+              const fromTitle = nodeTitle(detail.task.nodeId);
+              const toTitle = nodeTitle(e.to);
+              return (
+                <section key={`appr-${e.to}`} className={styles.sec}>
+                  <h4>
+                    {t("boardWs.paneApproval")}
+                    <span>{t("boardWs.paneApprovalEdge", { from: fromTitle, to: toTitle })}</span>
+                  </h4>
+                  <div className={styles.approve}>
+                    <div className={styles.q}>
+                      {t("boardWs.paneApprovalAsk", { from: fromTitle, to: toTitle })}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.okBtn}
+                      disabled={busy}
+                      onClick={() => void move(e.to)}
+                    >
+                      {t("boardWs.paneApprove")}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.warnBtn}
+                      disabled={busy || !lead}
+                      onClick={() => {
+                        if (lead) void rework(lead.id, fromTitle, toTitle);
+                      }}
+                    >
+                      {t("boardWs.paneRework")}
+                    </button>
+                  </div>
+                </section>
+              );
+            })}
+
+            {listed.length > 0 ? (
               <section className={styles.sec}>
                 <h4>
                   {t("boardWs.paneChats")}
-                  <span>{chats.length}</span>
+                  <span>{listed.length}</span>
                 </h4>
                 {groups.map((g) => (
                   <div key={g.key} className={styles.group}>
@@ -226,17 +366,19 @@ export function BoardTaskPeek({
                       {g.chats.length}
                     </div>
                     {g.chats.map((c) => (
-                      <div key={c.id} className={styles.row}>
+                      <div key={c.id} className={styles.orow}>
                         <span className={styles.dot} data-status={c.status} />
+                        <span className={styles.nm} title={c.title}>
+                          {c.title}
+                        </span>
+                        <span className={styles.stt}>{chatMeta(c)}</span>
                         <button
                           type="button"
-                          className={styles.link}
-                          title={t("boardWs.taskChatOpen")}
+                          className={styles.btn}
                           onClick={() => openChat(c.id)}
                         >
-                          {c.title}
+                          {t("boardWs.paneOpen")}
                         </button>
-                        <span className={styles.meta}>{c.status}</span>
                       </div>
                     ))}
                   </div>
@@ -248,54 +390,75 @@ export function BoardTaskPeek({
               <section className={styles.sec}>
                 <h4>
                   {t("boardWs.paneContext")}
-                  <span>.acpio/context · {files.length}</span>
+                  <span>.acpio/context · {t("boardWs.paneFiles", { count: files.length })}</span>
                 </h4>
                 {files.map((f) => (
                   <div key={f.path} className={styles.frow}>
                     <b className={styles.fname}>{f.path}</b>
-                    <span className={styles.meta}>{f.link ? "→ from" : fmtSize(f.size)}</span>
+                    <span className={styles.meta}>
+                      {f.link
+                        ? f.title
+                          ? t("boardWs.paneJunctionTo", { title: f.title })
+                          : `→ ${t("boardWs.paneJunction")}`
+                        : fmtSize(f.size)}
+                    </span>
                   </div>
                 ))}
               </section>
             ) : null}
 
             <section className={styles.sec}>
-              <h4>{t("boardWs.taskEnv")}</h4>
+              <h4>
+                {t("boardWs.paneEnv")}
+                {env ? <span>{t("boardWs.paneEnvHeld")}</span> : null}
+              </h4>
               {env ? (
-                <div className={styles.env} title={env.path}>
-                  <code>{lastSegment(env.path)}</code> · {env.state}
+                <div className={styles.envBox}>
+                  <b title={env.path}>{envName}</b>
+                  {ports.length > 0 ? (
+                    <>
+                      {" · "}
+                      {t("boardWs.panePorts")} <b>{ports.join(", ")}</b>
+                    </>
+                  ) : null}
+                  <br />
+                  {t("boardWs.paneEnvBack")}: <b>{env.state}</b> ·{" "}
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    disabled={busy}
+                    onClick={() => void release(env.id)}
+                  >
+                    {t("boardWs.paneEnvRelease")}
+                  </button>
                 </div>
               ) : (
                 <p className={styles.note}>{t("boardWs.noEnv")}</p>
               )}
             </section>
 
-            {events.length > 0 ? (
-              <section className={styles.sec}>
-                <h4>
-                  {t("boardWs.paneJournal")}
-                  <span>{events.length}</span>
-                </h4>
-                {events
-                  .slice(-30)
-                  .reverse()
-                  .map((ev) => (
-                    <div key={ev.id} className={styles.logrow}>
-                      <span className={styles.time}>{fmtTime(ev.at)}</span>
-                      <span className={styles.grow}>
-                        <b>
-                          {ev.kind === "move"
-                            ? `${nodeTitle(ev.fromNode)} → ${nodeTitle(ev.toNode)}`
-                            : `${ev.kind}${ev.toNode ? ` → ${nodeTitle(ev.toNode)}` : ""}`}
-                        </b>
-                        {" · "}
-                        {ev.by === "human" ? "human" : ev.by.slice(0, 8)}
-                        {ev.note ? ` · ${ev.note}` : ""}
-                      </span>
-                    </div>
-                  ))}
-              </section>
-            ) : null}
+            <section className={styles.sec}>
+              <h4>
+                {t("boardWs.paneJournal")}
+                <span>{t("boardWs.paneJournalAll")}</span>
+              </h4>
+              {events
+                .slice(-40)
+                .reverse()
+                .map((ev) => (
+                  <div key={ev.id} className={styles.logrow}>
+                    <span className={styles.time}>{fmtTime(ev.at)}</span>
+                    <span className={styles.logText}>
+                      <b>{eventTitle(ev)}</b>
+                      {" · "}
+                      {byLabel(ev.by)}
+                      {ev.kind !== "created" && ev.note ? ` · ${ev.note}` : ""}
+                    </span>
+                  </div>
+                ))}
+            </section>
+
+            {error ? <p className={styles.error}>{error}</p> : null}
           </div>
         )}
 

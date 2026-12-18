@@ -3911,6 +3911,8 @@ export interface TaskDetailDto {
   fromTasks: string[];
   /** Files of the task's context folder (`data/task-context/<id>`). */
   context: TaskContextFileDto[];
+  /** Ports the task's environment holds (from `resource_leases`). */
+  ports: string[];
   /** Children spawned by the task's orchestrator (`parentSessionId` chats). */
   workspace: WorkspaceDto | null;
 }
@@ -3921,6 +3923,8 @@ export interface TaskContextFileDto {
   path: string;
   size: number;
   link: boolean;
+  /** For a `from/<id>` junction — the title of the task it points at. */
+  title?: string;
 }
 
 export type WsServerEvent =

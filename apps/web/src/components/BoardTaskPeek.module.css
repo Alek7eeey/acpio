@@ -1,6 +1,6 @@
 /* The task card pane: a right drawer 410px over the dimmed board, above the
    app header (z 200 — the header would otherwise cut the pane's title off) and
-   below toasts and modal dialogs (250+). */
+   below toasts and modal dialogs (250+). Layout follows mock 7.2. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -18,19 +18,20 @@
   background: var(--surface);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow);
+  font-size: 0.78rem;
 }
 
 .head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 10px 6px 14px;
+  padding: 12px 10px 4px 14px;
 }
 
 .title {
   flex: 1;
   min-width: 0;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 650;
   color: var(--text);
   overflow: hidden;
@@ -69,12 +70,65 @@
   border-bottom: 1px solid var(--border);
 }
 
+.stageWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+/* The stage chip: a press opens the allowed moves. */
 .stage {
   padding: 1px 7px;
+  border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-tertiary);
   color: var(--text);
+  font: inherit;
   font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.stage:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.pop {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  margin-top: 4px;
+  min-width: 170px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.moveItem {
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.72rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.moveItem:hover {
+  background: var(--bg-tertiary);
+}
+
+.moveItem:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .chip {
@@ -96,8 +150,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+.sec:last-child {
+  border-bottom: none;
+}
+
 .sec h4 {
-  margin: 0 0 6px;
+  margin: 0 0 7px;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -113,42 +171,59 @@
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
-  opacity: 0.75;
+  opacity: 0.8;
 }
 
-.row {
+/* A row of the pane: orchestrator, a chat — a bordered box as in the mock. */
+.orow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 3px 0;
+  gap: 7px;
+  padding: 5px 7px;
+  margin-bottom: 5px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-secondary);
   min-width: 0;
 }
 
-.grow {
+.orow:last-child {
+  margin-bottom: 0;
+}
+
+.nm {
   flex: 1;
   min-width: 0;
-  font-size: 0.78rem;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.meta {
+.stt {
   flex-shrink: 0;
-  font-size: 0.7rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
   color: var(--text-secondary);
+}
+
+.nm .stt {
+  font-size: inherit;
+  opacity: 0.75;
 }
 
 .btn {
   flex-shrink: 0;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: none;
+  background: var(--bg-secondary);
   color: var(--text);
   font: inherit;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -159,33 +234,6 @@
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.moves {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.link {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 0.78rem;
-  color: var(--text);
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.link:hover {
-  color: var(--accent);
-  text-decoration: underline;
 }
 
 .dot {
@@ -207,15 +255,65 @@
   opacity: 1;
 }
 
+/* The approval bar: a human gate waiting for a person. */
+.approve {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid #5c451f;
+  border-radius: 8px;
+  background: #1f180c;
+}
+
+.q {
+  flex: 1;
+  font-size: 0.72rem;
+  color: #f0d8b0;
+}
+
+.okBtn,
+.warnBtn {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.68rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.okBtn {
+  border: 1px solid #2b5a3d;
+  background: #173326;
+  color: #9ae0b5;
+}
+
+.warnBtn {
+  border: 1px solid #6a4a1d;
+  background: #2a1e0f;
+  color: #f5c486;
+}
+
+.okBtn:disabled,
+.warnBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .group {
   margin-top: 4px;
+}
+
+.group:first-of-type {
+  margin-top: 0;
 }
 
 .groupHead {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin: 6px 0 2px;
+  margin: 6px 0 4px;
   font-size: 0.68rem;
   color: var(--text-secondary);
 }
@@ -226,6 +324,7 @@
 
 .frow {
   display: flex;
+  justify-content: space-between;
   align-items: baseline;
   gap: 8px;
   padding: 2px 0;
@@ -234,58 +333,70 @@
 .fname {
   flex: 1;
   min-width: 0;
-  font-weight: 500;
-  font-size: 0.78rem;
+  font-weight: 400;
+  font-size: 0.74rem;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.env {
-  font-size: 0.78rem;
+.meta {
+  flex-shrink: 0;
+  font-size: 0.68rem;
   color: var(--text-secondary);
 }
 
-.env code {
+/* The environment box: dashed, as in the mock. */
+.envBox {
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.6;
+}
+
+.envBox b {
   color: var(--text);
+  font-weight: 600;
 }
 
 .logrow {
   display: flex;
   gap: 8px;
+  align-items: baseline;
   padding: 3px 0;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--text-secondary);
-}
-
-.logrow .grow {
-  font-size: 0.74rem;
-  color: var(--text-secondary);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.logrow b {
-  color: var(--text);
-  font-weight: 500;
 }
 
 .time {
-  flex-shrink: 0;
-  width: 36px;
+  flex: none;
   opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.logText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.logText b {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .note {
-  margin: 0;
-  font-size: 0.78rem;
+  margin: 10px 14px;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
 .error {
-  margin: 4px 0 0;
-  font-size: 0.75rem;
+  margin: 8px 14px;
+  font-size: 0.72rem;
   color: var(--danger, #d33);
 }
 
@@ -303,7 +414,7 @@
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   cursor: pointer;
 }
 

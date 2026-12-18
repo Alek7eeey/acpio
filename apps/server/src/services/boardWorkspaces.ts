@@ -150,12 +150,13 @@ export function listTaskFrom(taskId: string): string[] {
 }
 
 /** The task's context folder as a flat list: a file per row, a junction
- *  (`from/<id>`) with `link: true`. The card pane reads it; nothing here writes. */
-export function listContextFiles(
+ *  (`from/<id>`) with `link: true` and the title of the task it points at. The
+ *  task card pane reads it; nothing here writes. */
+export async function listContextFiles(
   taskId: string,
   maxDepth = 4,
-): Array<{ path: string; size: number; link: boolean }> {
-  const out: Array<{ path: string; size: number; link: boolean }> = [];
+): Promise<Array<{ path: string; size: number; link: boolean; title?: string }>> {
+  const out: Array<{ path: string; size: number; link: boolean; title?: string }> = [];
   const walk = (dir: string, rel: string, depth: number): void => {
     let entries: fs.Dirent[];
     try {
@@ -183,7 +184,31 @@ export function listContextFiles(
   };
   walk(contextDirFor(taskId), "", 0);
   out.sort((a, b) => a.path.localeCompare(b.path));
+  const fromIds = out
+    .filter((f) => f.link && f.path.startsWith("from/"))
+    .map((f) => f.path.slice("from/".length, -1));
+  if (fromIds.length) {
+    const rows = await db
+      .select({ id: boardTasks.id, title: boardTasks.title })
+      .from(boardTasks)
+      .where(inArray(boardTasks.id, fromIds));
+    const titles = new Map(rows.map((r) => [r.id, r.title]));
+    for (const f of out) {
+      if (!f.link || !f.path.startsWith("from/")) continue;
+      const title = titles.get(f.path.slice("from/".length, -1));
+      if (title) f.title = title;
+    }
+  }
   return out;
+}
+
+/** Ports the task's environment holds (`resource_leases` of kind `port`). */
+export async function taskPorts(taskId: string): Promise<string[]> {
+  const rows = await db
+    .select({ value: resourceLeases.value })
+    .from(resourceLeases)
+    .where(and(eq(resourceLeases.taskId, taskId), eq(resourceLeases.kind, "port")));
+  return rows.map((r) => r.value).sort((a, b) => Number(a) - Number(b));
 }
 
 /** Whether following `from` from `start` can reach `needle`. */
