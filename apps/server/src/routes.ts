@@ -1568,6 +1568,20 @@ export async function registerRoutes(app: FastifyInstance) {
     return env;
   });
 
+  // The workspace dialog's env list: every sub-workspace of the folder — free
+  // or held by a task — with its ports. Deleting is only for a free one.
+  app.get("/api/workspaces/envs", async (req, reply) => {
+    const query = z.object({ cwd: z.string().min(1).max(4096) }).parse(req.query ?? {});
+    if (!(await boardWs.isWorkspace(query.cwd))) return reply.code(404).send({ error: "Not a workspace" });
+    return { envs: await boardWs.listEnvs(query.cwd) };
+  });
+
+  app.delete("/api/workspaces/envs/:id", async (req, reply) => {
+    const outcome = await boardWs.deleteEnv((req.params as { id: string }).id);
+    if (!outcome.ok) return reply.code(outcome.error === "окружения нет" ? 404 : 409).send({ error: outcome.error });
+    return { ok: true };
+  });
+
   app.get("/api/flows", async (req) => {
     const query = z.object({ cwd: z.string().min(1).max(4096) }).parse(req.query ?? {});
     const [versions, drafts] = await Promise.all([

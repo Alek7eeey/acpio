@@ -24,6 +24,7 @@ import type {
   TaskEventDto,
   WorkspaceDto,
   WorkspaceEnvDto,
+  WorkspaceEnvItemDto,
 } from "@acpio/shared";
 import { canonicalCwd } from "@acpio/shared";
 import { db, DATA_DIR } from "../db/client.js";
@@ -1078,6 +1079,63 @@ export async function releaseEnv(envId: string, state?: WorkspaceEnvDto["state"]
     .where(eq(workspaceEnvs.id, envId))
     .returning();
   return mapEnv(next);
+}
+
+/** Every env of the workspace for its dialog: who holds it, its ports, whether
+ *  the folder is still on disk. */
+export async function listEnvs(cwd: string): Promise<WorkspaceEnvItemDto[]> {
+  const key = canonicalCwd(cwd);
+  const rows = await db
+    .select()
+    .from(workspaceEnvs)
+    .where(eq(workspaceEnvs.cwd, key))
+    .orderBy(desc(workspaceEnvs.updatedAt));
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const leaseRows = await db
+    .select()
+    .from(resourceLeases)
+    .where(and(inArray(resourceLeases.envId, ids), eq(resourceLeases.kind, "port")));
+  const portsOf = new Map<string, string[]>();
+  for (const l of leaseRows) {
+    if (!l.envId) continue;
+    const list = portsOf.get(l.envId);
+    if (list) list.push(l.value);
+    else portsOf.set(l.envId, [l.value]);
+  }
+  const taskIds = [...new Set(rows.map((r) => r.taskId).filter((t): t is string => Boolean(t)))];
+  const titles = taskIds.length
+    ? await db.select({ id: boardTasks.id, title: boardTasks.title }).from(boardTasks).where(inArray(boardTasks.id, taskIds))
+    : [];
+  const titleOf = new Map(titles.map((t) => [t.id, t.title]));
+  return rows.map((r) => ({
+    ...mapEnv(r),
+    taskTitle: r.taskId ? (titleOf.get(r.taskId) ?? null) : null,
+    ports: (portsOf.get(r.id) ?? []).sort((a, b) => Number(a) - Number(b)),
+    exists: fs.existsSync(r.path),
+  }));
+}
+
+/** Delete an env for good: its folder, its leases and its row. A busy env is
+ *  refused — it belongs to a task; return it to the pool first. Only a folder
+ *  under the workspace's `clones/` is removed: `register_env` may bind a
+ *  hand-made one elsewhere, and that folder stays (its row goes). */
+export async function deleteEnv(envId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [row] = await db.select().from(workspaceEnvs).where(eq(workspaceEnvs.id, envId)).limit(1);
+  if (!row) return { ok: false, error: "окружения нет" };
+  if (row.taskId) return { ok: false, error: "окружение занято задачей — сначала верни его в пул" };
+  const rel = path.relative(path.join(row.cwd, "clones"), row.path);
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    try {
+      unlinkContextDir(row.path);
+      fs.rmSync(row.path, { recursive: true, force: true });
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  await db.delete(resourceLeases).where(eq(resourceLeases.envId, envId));
+  await db.delete(workspaceEnvs).where(eq(workspaceEnvs.id, envId));
+  return { ok: true };
 }
 
 /** Register an env folder a chat prepared by hand. */

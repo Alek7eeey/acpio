@@ -3842,6 +3842,16 @@ export interface WorkspaceEnvDto {
   updatedAt: string;
 }
 
+/** An env as the workspace dialog lists it: the row, who holds it, its ports. */
+export interface WorkspaceEnvItemDto extends WorkspaceEnvDto {
+  /** Title of the task holding the env, when it is taken. */
+  taskTitle: string | null;
+  /** Ports leased for the env. */
+  ports: string[];
+  /** Whether the env folder is still on disk. */
+  exists: boolean;
+}
+
 export interface WorkspaceDto {
   cwd: string;
   /** Latest flow version of the workspace (0 = no flow saved yet). */

@@ -246,6 +246,20 @@ describe("board workspaces", () => {
       expect(fromPool.env.id).toBe(leased.env.id);
       expect(fromPool.leases.map((l) => l.value).sort()).toEqual(["8400", "8401"]);
     }
+
+    // The workspace dialog lists its envs: who holds it, its ports. A busy env
+    // cannot be deleted; a free one goes with its folder and its leases.
+    const listed = await boardWs.listEnvs(wsDir);
+    expect(listed.map((e) => e.id)).toEqual([leased.env.id]);
+    expect(listed[0].taskId).toBe(task2.id);
+    expect(listed[0].taskTitle).toBe("Вторая");
+    expect(listed[0].ports).toEqual(["8400", "8401"]);
+    expect(listed[0].exists).toBe(true);
+    expect((await boardWs.deleteEnv(leased.env.id)).ok).toBe(false);
+    await boardWs.releaseEnv(leased.env.id, "used");
+    expect(await boardWs.deleteEnv(leased.env.id)).toEqual({ ok: true });
+    expect(fs.existsSync(leased.env.path)).toBe(false);
+    expect(await boardWs.listEnvs(wsDir)).toEqual([]);
   });
 
   it("a card deleted takes its task with it", async () => {

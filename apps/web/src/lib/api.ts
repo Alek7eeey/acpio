@@ -38,6 +38,7 @@ import type {
   TaskDetailDto,
   WorkspaceDto,
   WorkspaceEnvDto,
+  WorkspaceEnvItemDto,
 } from "@acpio/shared";
 
 export type MessageSearchHit = {
@@ -463,6 +464,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ envId, state }),
     }),
+  listWorkspaceEnvs: (cwd: string) =>
+    request<{ envs: WorkspaceEnvItemDto[] }>(`/api/workspaces/envs?cwd=${encodeURIComponent(cwd)}`).then((r) => r.envs),
+  deleteWorkspaceEnv: (envId: string) =>
+    request<{ ok: boolean }>(`/api/workspaces/envs/${encodeURIComponent(envId)}`, { method: "DELETE" }),
   getFlow: (cwd: string) =>
     request<{ versions: FlowVersionDto[]; drafts: FlowDraftDto[]; latest: FlowVersionDto | null; default: FlowBody }>(
       `/api/flows?cwd=${encodeURIComponent(cwd)}`,

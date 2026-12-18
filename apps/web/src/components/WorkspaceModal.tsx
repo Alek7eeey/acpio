@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FlowBody, FlowDraftDto, FlowVersionDto, WorkspaceDto } from "@acpio/shared";
+import type { FlowBody, FlowDraftDto, FlowVersionDto, WorkspaceDto, WorkspaceEnvItemDto } from "@acpio/shared";
 import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { flowProblems, FlowGraph } from "./FlowGraph";
 import styles from "./WorkspaceModal.module.css";
 
-type Tab = "general" | "flow";
+type Tab = "general" | "flow" | "envs";
 
 const DRAFT_STATUS_KEY: Record<string, string> = {
   draft: "boardWs.flowDraft",
@@ -93,7 +93,7 @@ export function WorkspaceModal({
         ) : (
           <>
             <div className={styles.tabs} role="tablist">
-              {(["general", "flow"] as Tab[]).map((id) => (
+              {(["general", "flow", "envs"] as Tab[]).map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -109,6 +109,7 @@ export function WorkspaceModal({
             <div className={styles.body}>
               {tab === "general" && <GeneralTab ws={ws} onSaved={reload} />}
               {tab === "flow" && <FlowTab cwd={cwd} />}
+              {tab === "envs" && <EnvsTab cwd={cwd} />}
             </div>
           </>
         )}
@@ -469,6 +470,116 @@ function FlowTab({ cwd }: { cwd: string }) {
         </button>
       </div>
       {message && <p className={styles.note}>{message}</p>}
+    </div>
+  );
+}
+
+/**
+ * The sub-workspaces of a workspace: every env folder with its state, who
+ * holds it and its ports. A free env can be deleted with its folder; a busy
+ * one first goes back to the pool.
+ */
+function EnvsTab({ cwd }: { cwd: string }) {
+  const t = useT();
+  const [envs, setEnvs] = useState<WorkspaceEnvItemDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setEnvs(await api.listWorkspaceEnvs(cwd));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setEnvs([]);
+    }
+  }, [cwd]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const release = async (id: string) => {
+    setBusy(id);
+    try {
+      await api.releaseWorkspaceEnv(id, "used");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (env: WorkspaceEnvItemDto) => {
+    const name = env.path.split(/[\\/]/).filter(Boolean).pop() ?? env.id;
+    if (!window.confirm(t("boardWs.envsDeleteConfirm", { name }))) return;
+    setBusy(env.id);
+    try {
+      await api.deleteWorkspaceEnv(env.id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!envs) return <p className={styles.note}>{t("common.loading")}</p>;
+  return (
+    <div className={styles.col}>
+      {envs.length === 0 ? <p className={styles.note}>{t("boardWs.envsEmpty")}</p> : null}
+      {envs.map((env) => {
+        const name = env.path.split(/[\\/]/).filter(Boolean).pop() ?? env.id;
+        const stateText = env.taskId
+          ? `${t("boardWs.envsBusy")}${env.taskTitle ? ` · ${env.taskTitle}` : ""}`
+          : env.state === "ready"
+            ? t("boardWs.envsReady")
+            : env.state === "new"
+              ? t("boardWs.envsNew")
+              : env.state === "unknown"
+                ? t("boardWs.envsUnknown")
+                : t("boardWs.envsFree");
+        return (
+          <div key={env.id} className={styles.item} data-env-id={env.id}>
+            <div className={styles.itemMain}>
+              <div className={styles.row}>
+                <b className={styles.code} title={env.path}>
+                  {name}
+                </b>
+                <span className={styles.envMeta} data-state={env.taskId ? "busy" : "free"}>
+                  {stateText}
+                </span>
+              </div>
+              <div className={styles.envSub}>
+                {env.ports.length ? <span>{t("boardWs.envsPorts", { ports: env.ports.join(", ") })}</span> : null}
+                {!env.exists ? <span>{t("boardWs.envsNoFolder")}</span> : null}
+                <span>{new Date(env.updatedAt).toLocaleDateString()}</span>
+              </div>
+            </div>
+            {env.taskId ? (
+              <button
+                type="button"
+                className={styles.linkBtn}
+                disabled={busy === env.id}
+                onClick={() => void release(env.id)}
+              >
+                {t("boardWs.envsRelease")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={styles.linkBtn}
+                disabled={busy === env.id}
+                onClick={() => void remove(env)}
+              >
+                {t("boardWs.envsDelete")}
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {error ? <p className={styles.err}>{error}</p> : null}
     </div>
   );
 }

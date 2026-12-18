@@ -453,3 +453,23 @@
   color: var(--text-secondary);
   font-size: 0.78rem;
 }
+
+.envMeta {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.envMeta[data-state="busy"] {
+  color: #f5c486;
+}
+
+.envSub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}

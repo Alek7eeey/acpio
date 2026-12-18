@@ -1774,8 +1774,20 @@
     "viewFlow": "Flow",
     "tabs": {
       "general": "Description",
-      "flow": "Flow"
+      "flow": "Flow",
+      "envs": "Environments"
     },
+    "envsEmpty": "No environments yet — the orchestrator creates one when it takes an environment for a task.",
+    "envsBusy": "busy",
+    "envsFree": "free",
+    "envsNew": "new",
+    "envsReady": "ready",
+    "envsUnknown": "unknown",
+    "envsNoFolder": "no folder",
+    "envsPorts": "ports {{ports}}",
+    "envsRelease": "return to pool",
+    "envsDelete": "delete",
+    "envsDeleteConfirm": "Delete environment {{name}} together with its folder?", 
     "description": "Workspace text",
     "descriptionHint": "Repo links (path or git URL), what to clone from where, how to bring the environment up, agreements — free text.",
     "descriptionFile": "Kept in .acpio/workspace.md — the orchestrator reads it.",
