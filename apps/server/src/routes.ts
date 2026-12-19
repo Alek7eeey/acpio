@@ -86,6 +86,7 @@ import {
   getLiveTurnState,
   isShutdownFailure,
   openStageChat,
+  muteOwnerTurnNotes,
 } from "./acp/sessionManager.js";
 import * as boardWs from "./services/boardWorkspaces.js";
 import { enrichBoardCards, enrichTaskChats } from "./services/boardCards.js";
@@ -1694,7 +1695,9 @@ export async function registerRoutes(app: FastifyInstance) {
     const id = (req.params as { id: string }).id;
     // A deleted task takes its chats' turns with it: an archived chat left
     // running hangs as a live spinner over a task nobody can open any more.
-    for (const chatId of await boardWs.taskChatIds(id)) {
+    const chatIds = await boardWs.taskChatIds(id);
+    muteOwnerTurnNotes(chatIds);
+    for (const chatId of chatIds) {
       try {
         await cancelPrompt(chatId);
       } catch {

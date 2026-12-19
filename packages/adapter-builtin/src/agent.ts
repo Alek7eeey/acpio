@@ -515,8 +515,8 @@ export function systemPrompt(
             "- Контекст задачи — `.acpio/context` (brief.md, flow.md, reports/, `from/<id>` — живые ссылки на связанные задачи). Твои задачи: `.acpio/tasks/<id>`.",
           ),
           t(
-            "- Chats: `spawn_chat` opens a chat in the task environment with a brief; `chat_wait` waits for it to finish (or ask a human); `chat_result` reads its last answer and the report files; `chat_read` — last lines; `chat_send` — continue it.",
-            "- Чаты: `spawn_chat` заводит чат в окружении задачи с заданием; `chat_wait` ждёт конца хода (или вопроса человеку); `chat_result` читает последний ответ и файлы reports/; `chat_read` — последние реплики; `chat_send` — продолжить.",
+            "- Chats: `spawn_chat` opens a chat in the task environment with a brief; `chat_result` reads its last answer and the report files; `chat_read` — last lines; `chat_send` — continue it. The server writes to you when a chat's turn ends (or it asks a human); while a chat works you are free — keep at the task or another chat.",
+            "- Чаты: `spawn_chat` заводит чат в окружении задачи с заданием; `chat_result` читает последний ответ и файлы reports/; `chat_read` — последние реплики; `chat_send` — продолжить. О конце хода чата (или его вопросе человеку) сервер пишет тебе сам; пока чат работает, ты свободен — занимайся задачей или другим чатом.",
           ),
           t(
             "- The code is written by chats; your work is to move stages, open chats and ask the human. A stage leaves its result in `reports/`, and the next chat finds it in `.acpio/context` on its own.",
@@ -539,8 +539,8 @@ export function systemPrompt(
             "- Стадии: `stage_move(taskId, to)` — сервер проверяет переход; переход с `gate: human` — за человеком: спроси через `ask_human` и дай ему нажать. `decision`-узел — чистая точка выбора: переход и есть весь шаг.",
           ),
           t(
-            "- Tasks: `create_task` (if the workspace allows it), `task_list`, `task_wait`, `task_send`, `task_close`. A closed task's chats are done.",
-            "- Задачи: `create_task` (если в воркспейсе разрешено), `task_list`, `task_wait`, `task_send`, `task_close`. Закрытая задача — её чаты закончены.",
+            "- Tasks: `create_task` (if the workspace allows it), `task_list`, `task_send`, `task_close`. A closed task's chats are done.",
+            "- Задачи: `create_task` (если в воркспейсе разрешено), `task_list`, `task_send`, `task_close`. Закрытая задача — её чаты закончены.",
           ),
           t(
             "- The flow changes by draft: `flow_edit(patch, reason)` — the person accepts it. Ask the human with `ask_human` when the decision is theirs.",

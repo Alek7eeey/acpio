@@ -637,6 +637,7 @@ function MessageArticle({
   // own text, and it does not read as one: see {@link BackgroundNoteMessage}.
   const t = useT();
   const note = msg.role === "user" ? parseBackgroundJobNote(messagePlainText(msg)) : null;
+  const chatNote = msg.role === "user" && !note ? parseChatDoneNote(messagePlainText(msg)) : null;
   // A line another chat or a stage move wrote into this transcript reads as
   // the harness's, not as the reader's: the badge says who spoke.
   const origin = msg.role === "user" && msg.origin && msg.origin !== "human" ? msg.origin : null;
@@ -644,7 +645,7 @@ function MessageArticle({
     <article
       key={msg.id}
       data-message-id={msg.id}
-      className={`${styles.msg} ${styles[msg.role]} ${note ? styles.note : ""} ${isLiveAssistant ? styles.live : ""}`}
+      className={`${styles.msg} ${styles[msg.role]} ${note || chatNote ? styles.note : ""} ${isLiveAssistant ? styles.live : ""}`}
       onMouseEnter={() => setMessageHotkeyHover(msg.id)}
       onMouseLeave={() => setMessageHotkeyHover(null)}
       onMouseDown={(e) => {
@@ -666,6 +667,10 @@ function MessageArticle({
       {msg.role === "user" ? (
         note ? (
           <BackgroundNoteMessage message={msg} note={note} />
+        ) : chatNote ? (
+          <div className={styles.noteMsg}>
+            <ChatNoteCard note={chatNote} />
+          </div>
         ) : (
           <>
             {origin ? (
@@ -1105,6 +1110,65 @@ function BackgroundNoteCard({ note }: { note: BackgroundJobNote }) {
         </div>
       ) : null}
       </div>
+  );
+}
+
+/** A finished turn of a child chat, as the server writes it into the owner's
+ *  transcript: `[Чат] «<title>» (id <uuid>) закончил ход (status idle)…`. */
+interface ChatDoneNote {
+  id: string;
+  title: string;
+  status: "idle" | "error" | "waiting";
+}
+
+function parseChatDoneNote(text: string): ChatDoneNote | null {
+  const m =
+    /^\[(?:Чат|Chat)\]\s*[«"]([\s\S]*?)[»"]\s*\(id\s+([^()\s]+)\)[\s\S]*?\(status (idle|error|waiting)\)/i.exec(
+      text.trimStart(),
+    );
+  if (!m) return null;
+  return {
+    title: m[1]!.trim(),
+    id: m[2]!.trim(),
+    status: m[3]!.toLowerCase() as ChatDoneNote["status"],
+  };
+}
+
+/** The card for that note: a click opens the chat that finished its turn. */
+function ChatNoteCard({ note }: { note: ChatDoneNote }) {
+  const t = useT();
+  const selectSession = useAppStore((s) => s.selectSession);
+  const chip =
+    note.status === "waiting"
+      ? { label: t("bg.chatNoteWaiting"), tone: styles.noteChipLive }
+      : note.status === "error"
+        ? { label: t("bg.chatNoteError"), tone: styles.noteChipBad }
+        : { label: t("bg.chatNoteDone"), tone: styles.noteChipOk };
+  return (
+    <div className={styles.noteCard}>
+      <button
+        type="button"
+        className={styles.noteHead}
+        title={t("boardWs.taskChatOpen")}
+        onClick={() => void selectSession(note.id)}
+      >
+        <span className={styles.noteIcon} aria-hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6l-4 3.5V16H7a3 3 0 0 1-3-3V7Z"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+        <span className={styles.noteTitle}>{t("bg.chatNoteTitle")}</span>
+        <span className={styles.noteLabel}>«{note.title}»</span>
+        <span className={`${styles.noteChip} ${chip.tone}`}>{chip.label}</span>
+        <span className={styles.noteSpacer} />
+        <span className={styles.noteMeta}>{note.id.slice(0, 8)}</span>
+      </button>
+    </div>
   );
 }
 
@@ -2102,6 +2166,8 @@ function PartView({
 
   if (part.type === "note") {
     const text = String(part.payload.text ?? "").trim();
+    const chatNote = parseChatDoneNote(text);
+    if (chatNote) return <ChatNoteCard note={chatNote} />;
     const note = parseBackgroundJobNote(text);
     return note ? <BackgroundNoteCard note={note} /> : null;
   }
@@ -3711,6 +3777,8 @@ function AgentTimelineItems({
           // it belongs to the work above and to the answer below it alike, so it
           // is drawn between them rather than appended to the turn's tail.
           const text = String(item.part.payload.text ?? "").trim();
+          const chatNote = parseChatDoneNote(text);
+          if (chatNote) return <ChatNoteCard key={item.key} note={chatNote} />;
           const note = parseBackgroundJobNote(text);
           return note ? (
             <BackgroundNoteCard key={item.key} note={note} />

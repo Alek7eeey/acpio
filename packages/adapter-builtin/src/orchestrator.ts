@@ -45,8 +45,9 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
 
   const spawnChat = tool({
     description:
-      "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; " +
-      "wait for it with `chat_wait`. Brief it as you would a person: what to do, not where things are — the chat's " +
+      "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; when " +
+      "the chat finishes its turn (or asks a human) a note arrives here on its own with that id — read the answer " +
+      "with `chat_result`. Brief it as you would a person: what to do, not where things are — the chat's " +
       "system prompt names its env, `.acpio/context` and where the report goes. " +
       "`cwd` may name a subfolder; by default the chat works in the task environment — that folder is the repo " +
       "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder. Clone the repo " +
@@ -65,23 +66,14 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   });
 
   const chatSend = tool({
-    description: "Send a message to a chat of this task (it continues its work from where it is).",
+    description:
+      "Send a message to a chat of this task (it continues its work from where it is). When its turn ends a note " +
+      "arrives here on its own.",
     inputSchema: z.object({
       chatId: z.string(),
       text: z.string(),
     }),
     execute: async (input) => call({ op: "chat_send", ...input }),
-  });
-
-  const chatWait = tool({
-    description:
-      "Wait until the chat finishes its turn, asks a human (status waiting) or the timeout passes. " +
-      "Call it after `spawn_chat` / `chat_send`; repeat if it returned timedOut.",
-    inputSchema: z.object({
-      chatId: z.string(),
-      timeoutSec: z.number().int().positive().max(600).optional().describe("How long to wait (default 90 s)."),
-    }),
-    execute: async (input) => call({ op: "chat_wait", ...input }),
   });
 
   const chatResult = tool({
@@ -151,15 +143,6 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     description: "The tasks this chat leads: id, title, open/closed, current stage.",
     inputSchema: z.object({}),
     execute: async () => call({ op: "task_list" }),
-  });
-
-  const taskWait = tool({
-    description: "Wait until every chat of a task has finished (or one is waiting for a human), or the timeout passes.",
-    inputSchema: z.object({
-      taskId: z.string().optional().describe("Default: this chat's task."),
-      timeoutSec: z.number().int().positive().max(600).optional(),
-    }),
-    execute: async (input) => call({ op: "task_wait", ...input }),
   });
 
   const taskSend = tool({
@@ -260,13 +243,11 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   return {
     spawn_chat: spawnChat,
     chat_send: chatSend,
-    chat_wait: chatWait,
     chat_result: chatResult,
     chat_read: chatRead,
     ask_human: askHuman,
     create_task: createTask,
     task_list: taskList,
-    task_wait: taskWait,
     task_send: taskSend,
     task_close: taskClose,
     lease_env: leaseEnv,

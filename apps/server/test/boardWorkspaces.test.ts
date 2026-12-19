@@ -341,4 +341,40 @@ describe("board workspaces", () => {
     });
     expect(await boardWs.isOrchestratorChat((other.json() as SessionDto).id)).toBe(false);
   });
+
+  it("a child chat names the orchestrator it reports to; an orchestrator and a plain chat name nobody", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+    const plain = (await app.inject({
+      method: "POST",
+      url: "/api/sessions",
+      payload: { provider: "builtin", cwd, title: "Обычный чат" },
+    })).json() as SessionDto;
+    const spawned = (await app.inject({
+      method: "POST",
+      url: "/api/sessions",
+      payload: { provider: "builtin", cwd, title: "Ребёнок" },
+    })).json() as SessionDto;
+    await boardWs.tagSession(spawned.id, { taskId: card.id, parentSessionId: card.id, nodeId: null });
+    const stage = (await app.inject({
+      method: "POST",
+      url: "/api/sessions",
+      payload: { provider: "builtin", cwd, title: "Аналитика" },
+    })).json() as SessionDto;
+    await boardWs.tagSession(stage.id, { taskId: card.id, nodeId: "ana", parentSessionId: null });
+
+    // A chat spawned by the orchestrator and a stage chat both report to the lead.
+    expect(await boardWs.chatOwner(spawned.id)).toBe(card.id);
+    expect(await boardWs.chatOwner(stage.id)).toBe(card.id);
+    // The orchestrator card carries its own id as taskId — nobody above it.
+    expect(await boardWs.chatOwner(card.id)).toBeNull();
+    expect(await boardWs.chatOwner(plain.id)).toBeNull();
+    // A closed task wakes nobody.
+    expect(await boardWs.closeTask(card.id, "human", "")).toBe(true);
+    expect(await boardWs.chatOwner(spawned.id)).toBeNull();
+    expect(await boardWs.chatOwner(stage.id)).toBeNull();
+  });
 });

@@ -164,7 +164,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
       toolCall(
         "c1",
         "spawn_chat",
-        `Чат ${CHAT_ID} запущен в C:/proj/clones/acpio@abc: «Аналитика». Дождись хода через chat_wait.`,
+        `Чат ${CHAT_ID} запущен в C:/proj/clones/acpio@abc: «Аналитика». Окончание хода придёт отдельным сообщением.`,
       ),
     ]);
     const selectSession = vi.fn(async () => {});
@@ -187,7 +187,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
       toolCall(
         "c2",
         "stage_move",
-        `Стадия старт → ana («Аналитика»). Открыт чат стадии ${CHAT_ID}; дождись его через chat_wait.`,
+        `Стадия старт → ana («Аналитика»). Открыт чат стадии ${CHAT_ID}; окончание хода придёт отдельным сообщением.`,
       ),
     ]);
     const { container } = renderChat();
@@ -202,7 +202,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
       toolCall(
         "c4",
         "spawn_chat",
-        `Чат ${CHAT_ID} запущен в C:/proj/clones/acpio@abc: «Аналитика». Дождись хода через chat_wait.`,
+        `Чат ${CHAT_ID} запущен в C:/proj/clones/acpio@abc: «Аналитика». Окончание хода придёт отдельным сообщением.`,
       ),
     ]);
     const selectSession = vi.fn(async () => {});
@@ -221,7 +221,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
         toolCall(
           "c5",
           "stage_move",
-          `Стадия старт → ana («Аналитика»). Открыт чат стадии ${CHAT_ID}; дождись его через chat_wait.`,
+          `Стадия старт → ana («Аналитика»). Открыт чат стадии ${CHAT_ID}; окончание хода придёт отдельным сообщением.`,
         ),
       ],
       { live: true },

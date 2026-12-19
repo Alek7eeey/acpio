@@ -321,6 +321,29 @@ export async function isOrchestratorChat(sessionId: string): Promise<boolean> {
   return Boolean(await workspaceRow(rows[0].cwd));
 }
 
+/**
+ * The orchestrator a child chat reports to once its turn ends: the chat that
+ * spawned it, or the lead of the task whose stage chat it is. Null for an
+ * orchestrator itself (its taskId is its own id), for a plain chat, and for a
+ * task that is gone or closed — nobody to wake there.
+ */
+export async function chatOwner(sessionId: string): Promise<string | null> {
+  const rows = await db
+    .select({
+      id: sessions.id,
+      taskId: sessions.taskId,
+      parentSessionId: sessions.parentSessionId,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  const row = rows[0];
+  if (!row || !row.taskId || row.taskId === row.id) return null;
+  const task = await getTask(row.taskId);
+  if (!task || task.state !== "open") return null;
+  return row.parentSessionId ?? task.leadSessionId ?? null;
+}
+
 export async function createTask(input: {
   boardId: string;
   cwd: string;

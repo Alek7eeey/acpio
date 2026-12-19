@@ -2449,8 +2449,6 @@ async function handleIncomingRequest(rt: SessionRuntime, req: AcpRequest) {
 
 // ── orchestrator: the `builtin/board` RPC ───────────────────────────────────
 
-const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 function boardStr(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(`${name}: строка обязательна`);
   return value;
@@ -2598,7 +2596,7 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
         { provider: self.provider, cwd, mode: self.mode, model: self.model ?? undefined, modelParams: self.modelParams ?? undefined },
         `chat:${sessionId}`,
       );
-      return { chatId: child.id, text: `Чат ${child.id} запущен в ${cwd}: «${title}». Дождись хода через chat_wait.` };
+      return { chatId: child.id, text: `Чат ${child.id} запущен в ${cwd}: «${title}». Окончание хода придёт отдельным сообщением.` };
     }
     case "chat_send": {
       const t = requireTask();
@@ -2608,27 +2606,7 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       if (chat.taskId !== t.id) throw new Error(`чат ${chatId} не принадлежит задаче ${t.id}`);
       const text = boardStr(params.text, "text");
       startChat(chatId, text, { provider: chat.provider, cwd: chat.cwd, mode: chat.mode, model: chat.model ?? undefined, modelParams: chat.modelParams ?? undefined }, `chat:${sessionId}`);
-      return { text: `Отправлено чату ${chatId}.` };
-    }
-    case "chat_wait": {
-      const chatId = boardStr(params.chatId, "chatId");
-      const timeoutSec = Math.max(1, Math.min(600, Number(params.timeoutSec) || 90));
-      await pause(700);
-      const deadline = Date.now() + timeoutSec * 1000;
-      for (;;) {
-        const d = await getSessionDetail(chatId);
-        if (!d) throw new Error(`чата ${chatId} нет`);
-        if (d.status === "idle" || d.status === "error") {
-          return { status: d.status, text: `Чат ${chatId} закончил ход (status ${d.status}). Забери результат через chat_result.` };
-        }
-        if (d.status === "waiting") {
-          return { status: d.status, text: `Чат ${chatId} ждёт ответа человека (status waiting) — вопрос в чате.` };
-        }
-        if (Date.now() > deadline) {
-          return { status: d.status, timedOut: true, text: `Чат ${chatId} ещё работает через ${timeoutSec} с. Повтори chat_wait.` };
-        }
-        await pause(500);
-      }
+      return { text: `Отправлено чату ${chatId}; окончание хода придёт отдельным сообщением.` };
     }
     case "chat_result": {
       const chatId = boardStr(params.chatId, "chatId");
@@ -2713,30 +2691,6 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       startChat(lead.id, text, { provider: lead.provider, cwd: lead.cwd, mode: lead.mode, model: lead.model ?? undefined, modelParams: lead.modelParams ?? undefined }, `chat:${sessionId}`);
       return { text: `Отправлено ведущему чату ${lead.id} задачи ${t.id}.` };
     }
-    case "task_wait": {
-      const t = await pickTask(params.taskId);
-      const timeoutSec = Math.max(1, Math.min(600, Number(params.timeoutSec) || 120));
-      await pause(500);
-      const deadline = Date.now() + timeoutSec * 1000;
-      for (;;) {
-        const ids = (await boardWs.taskChatIds(t.id)).filter((id) => id !== sessionId);
-        const chats = await Promise.all(ids.map((id) => getSessionDetail(id)));
-        const running = chats.filter((c) => c?.status === "running");
-        const waiting = chats.filter((c) => c?.status === "waiting");
-        if (!running.length) {
-          return {
-            text: waiting.length
-              ? `Чаты задачи ждут ответа человека: ${waiting.map((c) => c!.id).join(", ")}.`
-              : `Все чаты задачи ${t.id} закончили ход.`,
-            waiting: waiting.map((c) => c!.id),
-          };
-        }
-        if (Date.now() > deadline) {
-          return { timedOut: true, text: `Ещё работают: ${running.map((c) => c!.id).join(", ")}. Повтори task_wait.` };
-        }
-        await pause(700);
-      }
-    }
     case "task_close": {
       const t = await pickTask(params.taskId);
       const note = typeof params.note === "string" ? params.note : "";
@@ -2787,7 +2741,7 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
         const chat = await openStageChat(t.id, outcome.node, sessionId, note);
         return {
           chatId: chat?.chatId,
-          text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; дождись его через chat_wait.`,
+          text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
         };
       }
       return { text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Узел-решение: чат не открывается.` };
@@ -3823,6 +3777,71 @@ export async function notifyBackgroundJobDone(job: BackgroundJobDto): Promise<vo
 }
 
 /**
+ * Chats whose owner must not be woken by a finished turn — the task is being
+ * deleted, and a note would wake an orchestrator nobody can open any more.
+ */
+const mutedOwnerNotes = new Set<string>();
+
+export function muteOwnerTurnNotes(sessionIds: string[]): void {
+  for (const id of sessionIds) mutedOwnerNotes.add(id);
+}
+
+/**
+ * A chat's turn ended on its own: wake the orchestrator that owns it with the
+ * note naming the chat and its status. Same delivery as a settled job note
+ * (`afterStep` folds into the running turn, or wakes an idle chat as a turn of
+ * its own) — nothing waits in a tool call, so the orchestrator is free while
+ * the chat works. Status is read off the row: a chat the user stopped lands on
+ * `idle`, a crash on `error`, a question on `waiting`.
+ */
+async function notifyOwnerTurnDone(sessionId: string): Promise<void> {
+  try {
+    if (mutedOwnerNotes.has(sessionId)) return;
+    const rt = runtimes.get(sessionId);
+    // The next queued turn already owns the runtime: this chat is not free yet.
+    if (rt && (rt.running || rt.pending.size > 0)) return;
+    const ownerId = await boardWs.chatOwner(sessionId);
+    if (!ownerId || ownerId === sessionId) return;
+    const detail = await getSessionDetail(sessionId);
+    if (!detail) return;
+    const status = detail.status;
+    if (status !== "idle" && status !== "error" && status !== "waiting") return;
+    const owner = await getSessionDetail(ownerId);
+    if (!owner) return;
+    const settings = await getSettings();
+    const ru = (settings.locale ?? "en") === "ru";
+    const name = detail.title || sessionId.slice(0, 8);
+    const head = ru
+      ? `[Чат] «${name}» (id ${sessionId})`
+      : `[Chat] "${name}" (id ${sessionId})`;
+    const note =
+      status === "waiting"
+        ? ru
+          ? `${head} ждёт ответа человека (status waiting) — вопрос в чате: chat_read.`
+          : `${head} is waiting for a human (status waiting) — the question is in the chat: chat_read.`
+        : status === "error"
+          ? ru
+            ? `${head} закончил ход с ошибкой (status error). Загляни: chat_read.`
+            : `${head} ended its turn with an error (status error). Look: chat_read.`
+          : ru
+            ? `${head} закончил ход (status idle). Результат — chat_result, отчёты — reports/.`
+            : `${head} finished its turn (status idle). Result — chat_result, reports — reports/.`;
+    // The task may be deleted while this note was being built: a deleted chat's
+    // note must not wake its owner.
+    if (mutedOwnerNotes.has(sessionId) || mutedOwnerNotes.has(ownerId)) return;
+    await runPrompt(ownerId, note, {
+      provider: owner.provider,
+      cwd: owner.cwd,
+      mode: owner.mode,
+      delivery: "afterStep",
+      backgroundJobNote: true,
+    });
+  } catch (err) {
+    console.error(`[board] could not deliver ${sessionId} turn-done note`, err);
+  }
+}
+
+/**
  * Tool-call statuses a Stop must leave alone: the call already ended, and the
  * transcript it left is what the reader watched happen.
  */
@@ -4538,8 +4557,10 @@ async function runTurn(
     // The last line before the agent is asked anything: a Stop that landed
     // while this turn was still booting had no client to cancel — the prompt
     // has to not leave at all (see `stopRacedPrompt`).
+    // A muted owner's note is not a note the chat must keep: its task is gone,
+    // so a Stop that raced it wins even for note turns.
     if (
-      !opts.backgroundJobNote &&
+      (!opts.backgroundJobNote || mutedOwnerNotes.has(sessionId)) &&
       stopRacedPrompt(sessionId, opts.acceptedAt ?? agentStartedAt)
     ) {
       rt.acceptingStream = false;
@@ -4665,6 +4686,7 @@ async function runTurn(
     rt.running = false;
     rt.acceptingStream = false;
     void dequeueTurn(rt);
+    void notifyOwnerTurnDone(sessionId);
     releaseTurn();
     rt.turnSettled = null;
   }
