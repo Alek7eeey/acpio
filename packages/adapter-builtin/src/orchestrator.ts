@@ -45,13 +45,14 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
 
   const spawnChat = tool({
     description:
-      "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; when " +
+      "Open a new worker chat in a folder of the workspace and give it a brief right away. Returns the chat id; when " +
       "the chat finishes its turn (or asks a human) a note arrives here on its own with that id — read the answer " +
       "with `chat_result`. Brief it as you would a person: what to do, not where things are — the chat's " +
       "system prompt names its env, its task context and where the report goes. " +
-      "`cwd` may name a subfolder; by default the chat works in the task environment — that folder is the repo " +
-      "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder. Clone the repo " +
-      "into the env folder first: a chat in an empty env folder is refused.",
+      "`cwd` is a folder relative to the workspace root: a folder of your own (make it with bash first) works — it " +
+      "takes no env and no clone. Without `cwd` the chat works in the task environment, the repo checkout itself " +
+      "(its root, where AGENTS.md and the repo's rules sit). Clone the repo into an env folder first: a chat in an " +
+      "empty env folder is refused.",
     inputSchema: z.object({
       brief: z
         .string()
@@ -60,7 +61,12 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
             "The chat already has its clone, branch, port, manifest, task context and where the report goes — give the goal, nothing else.",
         ),
       title: z.string().optional().describe("Short chat title shown in the rail."),
-      cwd: z.string().optional().describe("Folder for the chat (relative to the workspace); default = the task environment."),
+      cwd: z
+        .string()
+        .optional()
+        .describe(
+          "Folder for the chat, relative to the workspace root; default = the task environment. Your own new folder fits too: make it with bash first.",
+        ),
     }),
     execute: async (input) => call({ op: "spawn_chat", ...input }),
   });
