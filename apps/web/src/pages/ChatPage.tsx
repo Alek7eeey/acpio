@@ -2440,6 +2440,40 @@ function toolOutputText(part: MessagePartDto): string {
   return text.trim();
 }
 
+/** A chat the orchestrator opened from this call: `spawn_chat` and `stage_move`
+ *  answer with the new chat's id inside their result text — the row takes a
+ *  chip that jumps to that chat. */
+function spawnedChatId(part: MessagePartDto): string | null {
+  const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
+  const name = String(raw.toolName ?? "");
+  if (name !== "spawn_chat" && name !== "stage_move") return null;
+  const text = toolOutputText(part);
+  const m = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  return m ? m[0] : null;
+}
+
+/** The chip that jumps to the chat a `spawn_chat` / `stage_move` row opened. */
+function SpawnedChatChip({ part }: { part: MessagePartDto }) {
+  const t = useT();
+  const chatId = spawnedChatId(part);
+  const title = useAppStore((s) =>
+    chatId ? (s.sessions.find((x) => x.id === chatId)?.title ?? "") : "",
+  );
+  const selectSession = useAppStore((s) => s.selectSession);
+  if (!chatId || !title) return null;
+  return (
+    <button
+      type="button"
+      className={styles.chatRefChip}
+      onClick={() => void selectSession(chatId)}
+      title={t("boardWs.taskChatOpen")}
+    >
+      <span aria-hidden>→</span>
+      <span className={styles.chatRefTitle}>{title}</span>
+    </button>
+  );
+}
+
 /** The call's arguments, exactly as the agent sent them. */
 function toolArgumentsText(part: MessagePartDto): string {
   const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
@@ -2743,6 +2777,7 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
       return value;
     });
   };
+  const spawnedId = spawnedChatId(part);
   // Stored pre-fix parts can still carry a generic MCP label ("MCP: tool") —
   // the real name lives in raw.toolName; Cursor MCP calls only carry the args,
   // so the display falls back to the call's subject (query/path/…).
@@ -2817,6 +2852,7 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
   };
   return (
     <div className={styles.thought}>
+      <div className={styles.toolRow}>
       <button
         type="button"
         tabIndex={expandable ? undefined : -1}
@@ -2856,6 +2892,8 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
           </span>
         ) : null}
       </button>
+      {spawnedId ? <SpawnedChatChip part={part} /> : null}
+      </div>
       {open ? (
         <div className={styles.toolBody}>
           {argsText ? (
@@ -3227,6 +3265,10 @@ function StepsSpoiler({
   const ttfts = partTtfts(parts);
   const subagentParts = parts.filter((p) => p.type === "subagent");
   const showSubagentsOutside = !open && subagentParts.length > 0;
+  // A collapsed orchestrator turn still shows the chats it opened: one chip per
+  // spawned chat, so scrolling the history shows what it started without
+  // unfolding the whole turn.
+  const spawnedParts = !open ? parts.filter((p) => spawnedChatId(p)) : [];
 
   // Span of this spoiler's own contents, measured from the part timeline.
   // `timeMs` lets the phased caller pass the sum it already computed; otherwise
@@ -3280,6 +3322,16 @@ function StepsSpoiler({
             .slice()
             .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
             .map((part, idx) => renderPart(part, idx, subagentParts.length))}
+        </div>
+      ) : null}
+      {spawnedParts.length > 0 ? (
+        <div className={styles.spawnPeek}>
+          {spawnedParts
+            .slice()
+            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+            .map((part) => (
+              <SpawnedChatChip key={part.id} part={part} />
+            ))}
         </div>
       ) : null}
       {open && parts.length > 0 && (
