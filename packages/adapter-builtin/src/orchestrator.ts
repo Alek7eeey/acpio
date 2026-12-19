@@ -52,7 +52,12 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
       "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder. Clone the repo " +
       "into the env folder first: a chat in an empty env folder is refused.",
     inputSchema: z.object({
-      brief: z.string().describe("The full task for the chat: what to do, where the context is, what to write to reports/."),
+      brief: z
+        .string()
+        .describe(
+          "The goal in one sentence, as a person would say it: «Add a board workspaces section to the README». " +
+            "The chat already has its clone, branch, port, manifest, task context and where the report goes — give the goal, nothing else.",
+        ),
       title: z.string().optional().describe("Short chat title shown in the rail."),
       cwd: z.string().optional().describe("Folder for the chat (relative to the workspace); default = the task environment."),
     }),
@@ -214,7 +219,13 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     inputSchema: z.object({
       taskId: z.string().optional(),
       to: z.string(),
-      note: z.string().optional().describe("What the node's chat should know, as a person would say it — omit to just start it."),
+      note: z
+        .string()
+        .optional()
+        .describe(
+          "The goal in one sentence, as a person would say it: «Add a board workspaces section to the README» — " +
+            "the chat already has its clone, branch, port, manifest, task context and stage instruction. Omit to just start it.",
+        ),
     }),
     execute: async (input) => call({ op: "stage_move", ...input }),
   });
