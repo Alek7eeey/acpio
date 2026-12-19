@@ -115,8 +115,8 @@ function detail(parts: MessagePartDto[], id = "s1", title = "Оркестрат�
   };
 }
 
-function mount(parts: MessagePartDto[]) {
-  const orch = detail(parts);
+function mount(parts: MessagePartDto[], opts?: { live?: boolean }) {
+  const orch = { ...detail(parts), status: (opts?.live ? "running" : "idle") as SessionDetailDto["status"] };
   const child = detail([], CHAT_ID, "Аналитика · README");
   useAppStore.setState({
     settings: { ...DEFAULT_SETTINGS, locale: "ru" as const, chatMetaChips: [] },
@@ -213,6 +213,23 @@ describe("a chat opened from the orchestrator's transcript", () => {
     const chip = await screen.findByText("Аналитика · README");
     await userEvent.click(chip.closest("button")!);
     expect(selectSession).toHaveBeenCalledWith(CHAT_ID);
+  }, 20_000);
+
+  it("a live turn (still working, waiting for the chat) shows the chip too", async () => {
+    mount(
+      [
+        toolCall(
+          "c5",
+          "stage_move",
+          `Стадия старт → ana («Аналитика»). Открыт чат стадии ${CHAT_ID}; дождись его через chat_wait.`,
+        ),
+      ],
+      { live: true },
+    );
+    renderChat();
+
+    // No expandSteps: the live run is folded, the chip rides under its header.
+    expect(await screen.findByText("Аналитика · README")).toBeTruthy();
   }, 20_000);
 
   it("a refused spawn shows no chip", async () => {

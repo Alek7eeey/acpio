@@ -2474,6 +2474,23 @@ function SpawnedChatChip({ part }: { part: MessagePartDto }) {
   );
 }
 
+/** Chips for the chats a turn opened — under a collapsed header, so the
+ *  orchestrator's history shows what it spawned without unfolding the turn. */
+function SpawnedChatPeek({ parts }: { parts: MessagePartDto[] }) {
+  const spawned = parts.filter((p) => spawnedChatId(p));
+  if (!spawned.length) return null;
+  return (
+    <div className={styles.spawnPeek}>
+      {spawned
+        .slice()
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        .map((part) => (
+          <SpawnedChatChip key={part.id} part={part} />
+        ))}
+    </div>
+  );
+}
+
 /** The call's arguments, exactly as the agent sent them. */
 function toolArgumentsText(part: MessagePartDto): string {
   const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
@@ -3265,10 +3282,6 @@ function StepsSpoiler({
   const ttfts = partTtfts(parts);
   const subagentParts = parts.filter((p) => p.type === "subagent");
   const showSubagentsOutside = !open && subagentParts.length > 0;
-  // A collapsed orchestrator turn still shows the chats it opened: one chip per
-  // spawned chat, so scrolling the history shows what it started without
-  // unfolding the whole turn.
-  const spawnedParts = !open ? parts.filter((p) => spawnedChatId(p)) : [];
 
   // Span of this spoiler's own contents, measured from the part timeline.
   // `timeMs` lets the phased caller pass the sum it already computed; otherwise
@@ -3324,16 +3337,7 @@ function StepsSpoiler({
             .map((part, idx) => renderPart(part, idx, subagentParts.length))}
         </div>
       ) : null}
-      {spawnedParts.length > 0 ? (
-        <div className={styles.spawnPeek}>
-          {spawnedParts
-            .slice()
-            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-            .map((part) => (
-              <SpawnedChatChip key={part.id} part={part} />
-            ))}
-        </div>
-      ) : null}
+      {!open ? <SpawnedChatPeek parts={parts} /> : null}
       {open && parts.length > 0 && (
         <div className={styles.stepsBody}>
           {body ?? (
@@ -3567,6 +3571,7 @@ function ActivityRunBlock({
         sticky={sticky}
         onClick={() => (open ? collapseBlock() : setOpen(true))}
       />
+      {!open ? <SpawnedChatPeek parts={parts} /> : null}
       {open && parts.length > 0 ? (
         <div className={styles.stepsBody}>
           <FirstTokenRow ms={firstTokenMs} />
