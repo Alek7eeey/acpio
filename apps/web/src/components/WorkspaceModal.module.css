@@ -142,8 +142,21 @@
   gap: 6px;
 }
 
-.portsRow input {
+/* Scoped under .field: `.field input { width: 100% }` comes later in this file
+   and, at equal specificity, stretched every number box to the dialog's width. */
+.field .portsRow input {
   width: 76px;
+}
+
+.numRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+}
+
+.field input.num {
+  width: 92px;
 }
 
 .item {

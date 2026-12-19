@@ -51,13 +51,16 @@ export interface FlowProblems {
 }
 
 // Four nodes of the starter flow fit the dialog's canvas without a scroll:
-// 4×110 + 3×58 + 2×14 = 642 — the width the canvas has beside the list and
+// 4×104 + 3×72 + 2×10 = 652 — the width the canvas has beside the list and
 // the inspector (653px). A longer flow scrolls sideways.
-const NODE_W = 110;
+const NODE_W = 104;
 const NODE_H = 54;
-const COL_GAP = 58;
+const COL_GAP = 72;
 const ROW_GAP = 18;
-const PAD = 14;
+const PAD = 10;
+// Room between a box and the end of an arrow: the head sat right on the border
+// and a back edge left the box at its corner.
+const EDGE_GAP = 9;
 
 function knownEdges(body: FlowBody) {
   const ids = new Set(body.nodes.map((n) => n.id));
@@ -65,13 +68,22 @@ function knownEdges(body: FlowBody) {
 }
 
 /** Depth of every node from the start (the first node without incoming
- *  edges); nodes the start cannot reach get one layer after the last. */
-function layersOf(body: FlowBody): { start: string | null; depth: Map<string, number>; reachable: Set<string> } {
+ *  edges); nodes the start cannot reach get one layer after the last.
+ *  With no node free of incoming edges (a cycle) there is no start and
+ *  `flowProblems` says so; the editor's layout passes `allowCycleRoot` to still
+ *  get columns instead of one heap of boxes. */
+function layersOf(
+  body: FlowBody,
+  allowCycleRoot = false,
+): { start: string | null; depth: Map<string, number>; reachable: Set<string> } {
   const edges = knownEdges(body);
   const incoming = new Map<string, number>();
   for (const n of body.nodes) incoming.set(n.id, 0);
   for (const e of edges) if (e.from !== e.to) incoming.set(e.to, (incoming.get(e.to) ?? 0) + 1);
-  const start = body.nodes.find((n) => (incoming.get(n.id) ?? 0) === 0)?.id ?? null;
+  const naturalStart = body.nodes.find((n) => (incoming.get(n.id) ?? 0) === 0)?.id ?? null;
+  // Closing a loop back into the first node left the graph with no start: every
+  // box fell into depth 0 and every edge turned into a dashed back edge.
+  const start = naturalStart ?? (allowCycleRoot ? (body.nodes[0]?.id ?? null) : null);
   const depth = new Map<string, number>();
   const reachable = new Set<string>();
   if (start) {
@@ -96,7 +108,8 @@ function layersOf(body: FlowBody): { start: string | null; depth: Map<string, nu
 
 /** Auto-layout: columns by depth from the start, rows by the order in the body. */
 export function layoutFlow(body: FlowBody): FlowLayout {
-  const { start, depth } = layersOf(body);
+  const naturalStart = layersOf(body).start;
+  const { depth } = layersOf(body, true);
   const layers = new Map<number, string[]>();
   for (const n of body.nodes) {
     const d = depth.get(n.id)!;
@@ -115,7 +128,7 @@ export function layoutFlow(body: FlowBody): FlowLayout {
     });
   }
   const width = PAD * 2 + (maxLayer + 1) * NODE_W + maxLayer * COL_GAP;
-  const height = Math.max(PAD * 2 + NODE_H, PAD * 2 + maxRows * NODE_H + (maxRows - 1) * ROW_GAP);
+  let height = Math.max(PAD * 2 + NODE_H, PAD * 2 + maxRows * NODE_H + (maxRows - 1) * ROW_GAP);
 
   const out = new Map<string, number>();
   for (const e of knownEdges(body)) out.set(e.from, (out.get(e.from) ?? 0) + 1);
@@ -128,7 +141,7 @@ export function layoutFlow(body: FlowBody): FlowLayout {
       x: p.x,
       y: p.y,
       depth: depth.get(n.id)!,
-      start: n.id === start,
+      start: n.id === naturalStart,
       end: (out.get(n.id) ?? 0) === 0,
     };
   });
@@ -141,7 +154,7 @@ export function layoutFlow(body: FlowBody): FlowLayout {
       // A loop onto itself: an arc over the box.
       const x1 = a.x + NODE_W * 0.3;
       const x2 = a.x + NODE_W * 0.7;
-      const y = a.y;
+      const y = a.y - EDGE_GAP;
       return {
         key,
         from: e.from,
@@ -155,13 +168,15 @@ export function layoutFlow(body: FlowBody): FlowLayout {
       };
     }
     const back = (depth.get(e.to) ?? 0) <= (depth.get(e.from) ?? 0);
-    const x1 = a.x + NODE_W;
+    const x1 = a.x + NODE_W + EDGE_GAP;
     const y1 = a.y + NODE_H / 2;
-    const x2 = back ? b.x + NODE_W : b.x;
+    const x2 = back ? b.x + NODE_W + EDGE_GAP : b.x - EDGE_GAP;
     const y2 = b.y + NODE_H / 2;
-    const c1x = back ? x1 + 44 : x1 + COL_GAP * 0.5;
-    const c2x = back ? x2 + 44 : x2 - COL_GAP * 0.5;
-    const bendY = Math.max(y1, y2) + 46;
+    const c1x = back ? x1 + 52 : x1 + COL_GAP * 0.5;
+    const c2x = back ? x2 + 52 : x2 - COL_GAP * 0.5;
+    // A wider loop: the back arc used to hug the boxes' lower edge (7px under
+    // them), so its `auto` sat right on the box border.
+    const bendY = Math.max(y1, y2) + 92;
     const c1y = back ? bendY : y1;
     const c2y = back ? bendY : y2;
     return {
@@ -172,10 +187,16 @@ export function layoutFlow(body: FlowBody): FlowLayout {
       d: `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`,
       back,
       loop: false,
-      labelX: (x1 + 3 * c1x + 3 * c2x + x2) / 8,
-      labelY: (y1 + 3 * c1y + 3 * c2y + y2) / 8,
+      // A forward edge carries its gate above the line: centred on it, the
+      // «нужен апрув» plate swallowed the arrow head.
+      labelX: back ? (x1 + 3 * c1x + 3 * c2x + x2) / 8 : (x1 + x2) / 2,
+      labelY: back ? (y1 + 3 * c1y + 3 * c2y + y2) / 8 : (y1 + y2) / 2 - 10,
     };
   });
+
+  // The SVG clips at its own height: a back loop drops below the boxes and its
+  // `auto` label sat under the cut, showing only the two stubs of the arc.
+  for (const e of edges) height = Math.max(height, e.labelY + 14);
 
   return { width, height, nodes, edges };
 }

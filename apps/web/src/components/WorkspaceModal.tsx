@@ -69,7 +69,9 @@ export function WorkspaceModal({
   };
 
   return createPortal(
-    <div className={styles.overlay} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    // A click outside does not close the dialog: it holds a long description and
+    // a half-edited flow, and a stray click used to throw that away.
+    <div className={styles.overlay}>
       <div className={styles.modal} data-tab={tab} role="dialog" aria-label={cwd}>
         <div className={styles.head}>
           <span className={styles.title} title={cwd}>
@@ -178,14 +180,26 @@ function GeneralTab({ ws, onSaved }: { ws: WorkspaceDto; onSaved: () => Promise<
         <input type="checkbox" checked={canCreate} onChange={(e) => setCanCreate(e.target.checked)} />
         {t("boardWs.canCreateTasks")}
       </label>
-      <label className={styles.field}>
-        <span>{t("boardWs.maxActiveTasks")}</span>
-        <input value={maxTasks} inputMode="numeric" onChange={(e) => setMaxTasks(e.target.value)} />
-      </label>
-      <label className={styles.field}>
-        <span>{t("boardWs.maxChildChats")}</span>
-        <input value={maxChats} inputMode="numeric" onChange={(e) => setMaxChats(e.target.value)} />
-      </label>
+      <div className={styles.numRow}>
+        <label className={styles.field}>
+          <span>{t("boardWs.maxActiveTasks")}</span>
+          <input
+            className={styles.num}
+            value={maxTasks}
+            inputMode="numeric"
+            onChange={(e) => setMaxTasks(e.target.value)}
+          />
+        </label>
+        <label className={styles.field}>
+          <span>{t("boardWs.maxChildChats")}</span>
+          <input
+            className={styles.num}
+            value={maxChats}
+            inputMode="numeric"
+            onChange={(e) => setMaxChats(e.target.value)}
+          />
+        </label>
+      </div>
       <div className={styles.row}>
         <button type="button" className={styles.primary} onClick={() => void save()}>
           {t("common.save")}
@@ -244,9 +258,16 @@ function FlowTab({ cwd }: { cwd: string }) {
   const removeEdge = (from: string, to: string) =>
     setBody((b) => ({ ...b, edges: b.edges.filter((e) => !(e.from === from && e.to === to)) }));
   const addEdge = (from: string) => {
-    const to = body.nodes.find((n) => n.id !== from)?.id ?? from;
     setBody((b) => {
-      if (b.edges.some((e) => e.from === from && e.to === to)) return b;
+      const idx = b.nodes.findIndex((n) => n.id === from);
+      if (idx < 0) return b;
+      // The next node in the list first: pointing a fresh edge at the first
+      // node closed a loop at once and the flow lost its start.
+      const order = [...b.nodes.slice(idx + 1), ...b.nodes.slice(0, idx)];
+      const to = order.find(
+        (n) => n.id !== from && !b.edges.some((e) => e.from === from && e.to === n.id),
+      )?.id;
+      if (!to) return b;
       return { ...b, edges: [...b.edges, { from, to, gate: "auto" }] };
     });
   };

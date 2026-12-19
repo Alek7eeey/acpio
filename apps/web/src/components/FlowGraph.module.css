@@ -27,7 +27,11 @@
 .edgeLabel {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 0 3px;
+  /* The canvas colour under the text: the arrow ran straight through `auto`
+     and the two read as one smudge. */
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-secondary);
   font-size: 0.6rem;
   line-height: 1.3;
   color: var(--text-secondary);

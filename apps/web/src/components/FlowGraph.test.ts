@@ -33,6 +33,19 @@ describe("layoutFlow", () => {
     expect(layout.edges.find((e) => e.from === "rev" && e.to === "dev")!.back).toBe(true);
     expect(layout.edges.find((e) => e.from === "dev" && e.to === "rev")!.back).toBe(false);
   });
+
+  it("keeps the columns when a loop back to the first node leaves no start", () => {
+    const cycle: FlowBody = {
+      nodes: body.nodes,
+      edges: [...body.edges, { from: "done", to: "ana", gate: "auto" }],
+    };
+    const layout = layoutFlow(cycle);
+    const at = (id: string) => layout.nodes.find((n) => n.id === id)!;
+    expect([at("ana").depth, at("dev").depth, at("rev").depth, at("done").depth]).toEqual([0, 1, 2, 3]);
+    expect(at("ana").start).toBe(false);
+    expect(layout.edges.find((e) => e.from === "done" && e.to === "ana")!.back).toBe(true);
+    expect(flowProblems(cycle).start).toBeNull();
+  });
 });
 
 describe("flowProblems", () => {
