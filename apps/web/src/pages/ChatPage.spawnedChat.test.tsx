@@ -164,7 +164,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
       toolCall(
         "c1",
         "spawn_chat",
-        `Чат ${CHAT_ID} запущен в C:/proj/clones/acpio@abc: «Аналитика». Окончание хода придёт отдельным сообщением.`,
+        `Чат ${CHAT_ID} запущен в C:/proj/workspaces/acpio@abc: «Аналитика». Окончание хода придёт отдельным сообщением.`,
       ),
     ]);
     const selectSession = vi.fn(async () => {});
@@ -173,9 +173,13 @@ describe("a chat opened from the orchestrator's transcript", () => {
     await new Promise((r) => setTimeout(r, 60));
     await expandSteps(container);
 
-    const chip = await screen.findByText("Аналитика · README");
+    const chip = await screen.findByText(/Аналитика · README/);
     const button = chip.closest("button");
     expect(button).toBeTruthy();
+    // The same chat card the turn-done note draws: title, status chip, short id.
+    expect(button?.textContent).toContain("Чат");
+    expect(button?.textContent).toContain("закончил ход");
+    expect(button?.textContent).toContain(CHAT_ID.slice(0, 8));
     // The chip is its own button beside the row toggle, never nested in it.
     expect(button?.closest("button")).toBe(button);
     await userEvent.click(button!);
@@ -194,7 +198,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
     await new Promise((r) => setTimeout(r, 60));
     await expandSteps(container);
 
-    expect(await screen.findByText("Аналитика · README")).toBeTruthy();
+    expect(await screen.findByText(/Аналитика · README/)).toBeTruthy();
   }, 20_000);
 
   it("a collapsed turn still shows the chip: scrolling sees what was spawned", async () => {
@@ -202,7 +206,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
       toolCall(
         "c4",
         "spawn_chat",
-        `Чат ${CHAT_ID} запущен в C:/proj/clones/acpio@abc: «Аналитика». Окончание хода придёт отдельным сообщением.`,
+        `Чат ${CHAT_ID} запущен в C:/proj/workspaces/acpio@abc: «Аналитика». Окончание хода придёт отдельным сообщением.`,
       ),
     ]);
     const selectSession = vi.fn(async () => {});
@@ -210,7 +214,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
     renderChat();
 
     // No expandSteps: the finished turn stays folded, the chip rides its header.
-    const chip = await screen.findByText("Аналитика · README");
+    const chip = await screen.findByText(/Аналитика · README/);
     await userEvent.click(chip.closest("button")!);
     expect(selectSession).toHaveBeenCalledWith(CHAT_ID);
   }, 20_000);
@@ -229,7 +233,7 @@ describe("a chat opened from the orchestrator's transcript", () => {
     renderChat();
 
     // No expandSteps: the live run is folded, the chip rides under its header.
-    expect(await screen.findByText("Аналитика · README")).toBeTruthy();
+    expect(await screen.findByText(/Аналитика · README/)).toBeTruthy();
   }, 20_000);
 
   it("a refused spawn shows no chip", async () => {
@@ -238,6 +242,6 @@ describe("a chat opened from the orchestrator's transcript", () => {
     await new Promise((r) => setTimeout(r, 60));
     await expandSteps(container);
 
-    expect(screen.queryByText("Аналитика · README")).toBeNull();
+    expect(screen.queryByText(/Аналитика · README/)).toBeNull();
   }, 20_000);
 });

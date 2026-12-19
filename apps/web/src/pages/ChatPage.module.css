@@ -2168,6 +2168,10 @@ button.userSlashCmd:focus-visible {
   min-width: 0;
 }
 
+.spawnPeek > .noteCard {
+  flex: 1 1 100%;
+}
+
 .msgActions {
   display: flex;
   align-items: center;
@@ -2503,33 +2507,9 @@ button.userSlashCmd:focus-visible {
   min-width: 0;
 }
 
-.chatRefChip {
-  flex: 0 1 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.chatCardRow {
+  margin: 4px 0 4px 22px;
   min-width: 0;
-  max-width: 45%;
-  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 650;
-  padding: 2px 10px;
-  cursor: pointer;
-}
-
-.chatRefChip:hover {
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--text) 30%, transparent);
-}
-
-.chatRefTitle {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .preview {

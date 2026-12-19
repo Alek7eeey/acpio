@@ -1286,6 +1286,8 @@
     "chatNoteDone": "закончил ход",
     "chatNoteWaiting": "ждёт ответа",
     "chatNoteError": "ошибка",
+    "chatNoteRunning": "работает",
+    "chatNoteClosed": "закрыт",
     "noteCommand": "Команда",
     "noteOutput": "Вывод",
     "noteNoOutput": "Вывода нет",

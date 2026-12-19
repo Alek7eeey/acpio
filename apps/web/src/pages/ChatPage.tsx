@@ -1134,23 +1134,31 @@ function parseChatDoneNote(text: string): ChatDoneNote | null {
   };
 }
 
-/** The card for that note: a click opens the chat that finished its turn. */
-function ChatNoteCard({ note }: { note: ChatDoneNote }) {
+/** One chat, one card — wherever the orchestrator's history mentions a chat
+ *  (the note about its finished turn, the row that opened it), it draws this
+ *  card; only the status chip inside says what the chat is doing right now. */
+function ChatCard({ id, title, status }: { id: string; title: string; status: string }) {
   const t = useT();
   const selectSession = useAppStore((s) => s.selectSession);
   const chip =
-    note.status === "waiting"
-      ? { label: t("bg.chatNoteWaiting"), tone: styles.noteChipLive }
-      : note.status === "error"
-        ? { label: t("bg.chatNoteError"), tone: styles.noteChipBad }
-        : { label: t("bg.chatNoteDone"), tone: styles.noteChipOk };
+    status === "running"
+      ? { label: t("bg.chatNoteRunning"), tone: styles.noteChipLive }
+      : status === "waiting"
+        ? { label: t("bg.chatNoteWaiting"), tone: styles.noteChipLive }
+        : status === "error"
+          ? { label: t("bg.chatNoteError"), tone: styles.noteChipBad }
+          : status === "closed"
+            ? { label: t("bg.chatNoteClosed"), tone: styles.noteChipMuted }
+            : status === "idle"
+              ? { label: t("bg.chatNoteDone"), tone: styles.noteChipOk }
+              : null;
   return (
     <div className={styles.noteCard}>
       <button
         type="button"
         className={styles.noteHead}
         title={t("boardWs.taskChatOpen")}
-        onClick={() => void selectSession(note.id)}
+        onClick={() => void selectSession(id)}
       >
         <span className={styles.noteIcon} aria-hidden>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
@@ -1163,13 +1171,19 @@ function ChatNoteCard({ note }: { note: ChatDoneNote }) {
           </svg>
         </span>
         <span className={styles.noteTitle}>{t("bg.chatNoteTitle")}</span>
-        <span className={styles.noteLabel}>«{note.title}»</span>
-        <span className={`${styles.noteChip} ${chip.tone}`}>{chip.label}</span>
+        <span className={styles.noteLabel}>«{title}»</span>
+        {chip ? <span className={`${styles.noteChip} ${chip.tone}`}>{chip.label}</span> : null}
         <span className={styles.noteSpacer} />
-        <span className={styles.noteMeta}>{note.id.slice(0, 8)}</span>
+        <span className={styles.noteMeta}>{id.slice(0, 8)}</span>
       </button>
     </div>
   );
+}
+
+/** The card for a turn-done note: the chat's card, with the status the note
+ *  was written with. */
+function ChatNoteCard({ note }: { note: ChatDoneNote }) {
+  return <ChatCard id={note.id} title={note.title} status={note.status} />;
 }
 
 /** A note the chat had to deliver as a prompt: it is a message of its own, so
@@ -2518,26 +2532,18 @@ function spawnedChatId(part: MessagePartDto): string | null {
   return m ? m[0] : null;
 }
 
-/** The chip that jumps to the chat a `spawn_chat` / `stage_move` row opened. */
+/** The chat a `spawn_chat` / `stage_move` row opened: the same card the
+ *  turn-done note draws, with the chat's live status. */
 function SpawnedChatChip({ part }: { part: MessagePartDto }) {
-  const t = useT();
   const chatId = spawnedChatId(part);
   const title = useAppStore((s) =>
     chatId ? (s.sessions.find((x) => x.id === chatId)?.title ?? "") : "",
   );
-  const selectSession = useAppStore((s) => s.selectSession);
-  if (!chatId || !title) return null;
-  return (
-    <button
-      type="button"
-      className={styles.chatRefChip}
-      onClick={() => void selectSession(chatId)}
-      title={t("boardWs.taskChatOpen")}
-    >
-      <span aria-hidden>→</span>
-      <span className={styles.chatRefTitle}>{title}</span>
-    </button>
+  const status = useAppStore((s) =>
+    chatId ? (s.sessions.find((x) => x.id === chatId)?.status ?? "") : "",
   );
+  if (!chatId || !title) return null;
+  return <ChatCard id={chatId} title={title} status={status} />;
 }
 
 /** Chips for the chats a turn opened — under a collapsed header, so the
@@ -2975,8 +2981,12 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
           </span>
         ) : null}
       </button>
-      {spawnedId ? <SpawnedChatChip part={part} /> : null}
       </div>
+      {spawnedId ? (
+        <div className={styles.chatCardRow}>
+          <SpawnedChatChip part={part} />
+        </div>
+      ) : null}
       {open ? (
         <div className={styles.toolBody}>
           {argsText ? (
