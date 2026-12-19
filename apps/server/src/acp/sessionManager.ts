@@ -2637,6 +2637,17 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       });
       return { text: `Последние сообщения чата ${chatId} (${rows.length} из ${d.messages.length}):\n\n${rows.join("\n\n")}` };
     }
+    case "chat_stop": {
+      const t = requireTask();
+      const chatId = boardStr(params.chatId, "chatId");
+      const chat = await getSessionDetail(chatId);
+      if (!chat) throw new Error(`чата ${chatId} нет`);
+      if (chat.taskId !== t.id) throw new Error(`чат ${chatId} не принадлежит задаче ${t.id}`);
+      if (chatId === sessionId) throw new Error("этот чат — ты сам: просто закончи ход");
+      await cancelPrompt(chatId, { by: "orchestrator" });
+      const after = await getSessionDetail(chatId);
+      return { text: `Чат ${chatId} остановлен (status ${after?.status ?? "idle"}). Продолжить — chat_send.` };
+    }
     case "create_task": {
       const t = requireTask();
       const title = boardStr(params.title, "title");
@@ -2701,7 +2712,10 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       const t = await pickTask(params.taskId);
       const note = typeof params.note === "string" ? params.note : "";
       await boardWs.closeTask(t.id, sessionId, note);
-      return { text: `Задача ${t.id} закрыта.` };
+      // The closed task's chats are stopped: its workers must not keep editing
+      // a checkout the task no longer holds. This chat keeps its turn.
+      await stopTaskChats(t.id, { except: sessionId, by: "orchestrator" });
+      return { text: `Задача ${t.id} закрыта, её чаты остановлены.` };
     }
     case "lease_env": {
       const t = await pickTask(params.taskId);
@@ -3673,7 +3687,11 @@ export async function runPrompt(
  * its own status; this note is the sentence that explains the silence after it.
  * Written once per assistant message, and only into a turn that has one.
  */
-async function appendInterruptNote(rt: SessionRuntime, halted: number): Promise<void> {
+/** Who stopped the turn: the reader in the UI, or the task's orchestrator
+ *  (`chat_stop`, `task_close`). */
+export type TurnStopBy = "user" | "orchestrator";
+
+async function appendInterruptNote(rt: SessionRuntime, halted: number, by?: TurnStopBy): Promise<void> {
   const messageId = rt.assistantMessageId;
   if (!messageId || rt.interruptNoteFor === messageId) return;
   rt.interruptNoteFor = messageId;
@@ -3683,6 +3701,16 @@ async function appendInterruptNote(rt: SessionRuntime, halted: number): Promise<
       ? ` — остановлено вызовов: ${halted}`
       : ` — tool calls halted: ${halted}`
     : "";
+  // Who stopped the turn, not just "someone": an orchestrator's `chat_stop`
+  // is not the reader pressing Stop in the UI.
+  const text =
+    by === "orchestrator"
+      ? ru
+        ? `Ход остановлен оркестратором${haltedText}`
+        : `Turn stopped by the orchestrator${haltedText}`
+      : ru
+        ? `Ход прерван пользователем${haltedText}`
+        : `Turn stopped by the user${haltedText}`;
   // Pinned to the message the halt was seen on: between the check above and the
   // write below the turn can be replaced (an edit truncates the thread and
   // disposes the runtime), and a note that then manufactured a message of its
@@ -3690,7 +3718,7 @@ async function appendInterruptNote(rt: SessionRuntime, halted: number): Promise<
   // 74dadea4 read exactly that, twice, in place of the answer it asked for.
   await appendNotePart(
     rt,
-    ru ? `Ход прерван пользователем${haltedText}` : `Turn stopped by the user${haltedText}`,
+    text,
     messageId,
   );
 }
@@ -3792,6 +3820,24 @@ export function muteOwnerTurnNotes(sessionIds: string[]): void {
   for (const id of sessionIds) mutedOwnerNotes.add(id);
 }
 
+/** Stop every chat of a task at once: running turns are cancelled and no
+ *  turn-done note reaches an owner. A closed or deleted task has no chats that
+ *  keep working. */
+export async function stopTaskChats(
+  taskId: string,
+  opts: { except?: string; by?: TurnStopBy } = {},
+): Promise<void> {
+  const ids = (await boardWs.taskChatIds(taskId)).filter((id) => id !== opts.except);
+  muteOwnerTurnNotes(ids);
+  for (const id of ids) {
+    try {
+      await cancelPrompt(id, opts.by ? { by: opts.by } : undefined);
+    } catch (err) {
+      console.warn(`[board] stop chat ${id} failed:`, err);
+    }
+  }
+}
+
 /**
  * A chat's turn ended on its own: wake the orchestrator that owns it with the
  * note naming the chat and its status. Same delivery as a settled job note
@@ -3865,7 +3911,7 @@ const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 async function stopLiveTurn(
   rt: SessionRuntime,
   keepTurnQueue: boolean,
-  opts?: { interruptNote?: boolean },
+  opts?: { interruptNote?: boolean; by?: TurnStopBy },
 ) {
   const sessionId = rt.sessionId;
   rt.acceptingStream = false;
@@ -3895,7 +3941,7 @@ async function stopLiveTurn(
   }
   // A stopped turn ends on a tool call and no words. Without this line the
   // transcript cannot tell "the reader pressed Stop" from "the agent died".
-  if (!keepTurnQueue && opts?.interruptNote !== false) await appendInterruptNote(rt, halted);
+  if (!keepTurnQueue && opts?.interruptNote !== false) await appendInterruptNote(rt, halted, opts?.by);
   for (const [reqKey, p] of rt.pending) {
     const id = p.rpcId ?? parseRpcId(reqKey, sessionId);
     try {
@@ -4769,7 +4815,7 @@ async function dequeueTurn(rt: SessionRuntime) {
 export async function cancelPrompt(
   sessionId: string,
   /** `false` when the halt belongs to an edit: the thread keeps no trace of it. */
-  opts?: { interruptNote?: boolean },
+  opts?: { interruptNote?: boolean; by?: TurnStopBy },
 ) {
   // Recorded before anything else: a prompt still on its way in has no runtime
   // to cancel and must find this mark instead (see `stopRacedPrompt`).

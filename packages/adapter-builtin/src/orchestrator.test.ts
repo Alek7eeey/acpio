@@ -17,10 +17,11 @@ describe("orchestrator tools", () => {
     expect(Object.keys(orch)).toContain("stage_move");
     expect(Object.keys(orch)).toContain("lease_env");
     expect(Object.keys(orch)).toContain("flow_edit");
+    expect(Object.keys(orch)).toContain("chat_stop");
     // No wait tools: a chat's finished turn reaches the orchestrator as a note.
     expect(Object.keys(orch)).not.toContain("chat_wait");
     expect(Object.keys(orch)).not.toContain("task_wait");
-    expect(Object.keys(orch)).toHaveLength(7 + 15);
+    expect(Object.keys(orch)).toHaveLength(7 + 16);
   });
 
   it("speaks to the server over builtin/board and returns its text", async () => {

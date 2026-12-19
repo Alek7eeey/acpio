@@ -91,6 +91,14 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     execute: async (input) => call({ op: "chat_read", ...input }),
   });
 
+  const chatStop = tool({
+    description:
+      "Stop a chat's running turn: it goes idle at once and keeps its history; `chat_send` continues it later. " +
+      "`task_close` stops every chat of the task at once.",
+    inputSchema: z.object({ chatId: z.string() }),
+    execute: async (input) => call({ op: "chat_stop", ...input }),
+  });
+
   const askHuman = tool({
     description:
       "Ask the human a question and wait for the answer. Use it when the decision is theirs — a `human` gate on the " +
@@ -152,7 +160,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   });
 
   const taskClose = tool({
-    description: "Close a task: its card is done, its chats stop being active. The context stays.",
+    description: "Close a task: its card is done, its chats are stopped. The context stays.",
     inputSchema: z.object({ taskId: z.string(), note: z.string().optional() }),
     execute: async (input) => call({ op: "task_close", ...input }),
   });
@@ -245,6 +253,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     chat_send: chatSend,
     chat_result: chatResult,
     chat_read: chatRead,
+    chat_stop: chatStop,
     ask_human: askHuman,
     create_task: createTask,
     task_list: taskList,
