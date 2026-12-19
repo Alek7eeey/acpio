@@ -119,7 +119,7 @@
   <div class="box"><b>Воркспейс — это папка доски</b>Таблица <code>workspaces</code> (ключ — cwd папки): текст описания (файл <code>.acpio/workspace.md</code>), диапазон портов, флоу, лимиты оркестратора. Вход — меню папки → «Воркспейс», окно <code>WorkspaceModal</code> с двумя вкладками: «Описание» и «Флоу».</div>
   <div class="box"><b>Оркестратор</b>Чат-корень задачи (<code>leadSessionId</code>) с 17 тулзами: <code>spawn_chat / chat_*</code>, <code>task_*</code>, <code>lease_env</code>, <code>stage_move</code>, <code>ask_human</code>… Набор тулзов и блок промпта замораживаются в head первого хода (<code>frozenHead.orchestrator</code>).</div>
   <div class="box"><b>Флоу стадий</b>Версионируемый граф в JSON: узлы <code>chat | decision</code>, рёбра с гейтом <code>human</code>. Стадия — бейдж на карточке, переход — <code>stage_move</code> (чат узла сервер открывает сам). Правки агента — только черновиком, принимает человек.</div>
-  <div class="box"><b>Окружения и порты</b>Пул <code>workspace_envs</code>: свободное из пула или новая папка <code>clones/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code> с портами из диапазона воркспейса и манифестом <code>.acpio/envs/&lt;envId&gt;.md</code>. Клоны, ветки и раскладку делает init-чат по описанию воркспейса; сервер арбитрит только дефицит — <code>resource_leases</code> с <code>UNIQUE(cwd,kind,value)</code>.</div>
+  <div class="box"><b>Окружения и порты</b>Пул <code>workspace_envs</code>: свободное из пула или новая папка <code>workspaces/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code> с портами из диапазона воркспейса и манифестом <code>.acpio/envs/&lt;envId&gt;.md</code>. Клоны, ветки и раскладку делает init-чат по описанию воркспейса; сервер арбитрит только дефицит — <code>resource_leases</code> с <code>UNIQUE(cwd,kind,value)</code>.</div>
   <div class="box"><b>Что видно в UI</b>Бейдж стадии и чип «◆ Оркестратор» на карточке, меню папки (+ новая задача), окно воркспейса, peek с деталями задачи, переключатель «Доска | Флоу», бейджи origin в чате (сообщения оркестратора и дочерних чатов).</div>
 </div>
 
@@ -190,7 +190,7 @@
       <b>Peek задачи A</b> — существующая всплывающая карточка поверх доски, в неё добавлен блок «Задача»:
       <ul class="look">
         <li><b>Стадия задачи: Аналитика</b> и кнопки «Перевести → Разработка»;</li>
-        <li><b>Окружение:</b> <code>clones/acpio@retry-fix-1 · used</code>;</li>
+        <li><b>Окружение:</b> <code>workspaces/acpio@retry-fix-1 · used</code>;</li>
         <li><b>Чаты задачи</b> — 3 шт. (оркестратор, стадия, дочерний);</li>
         <li><b>Журнал:</b> <code>move → Аналитика</code>, <code>node_chat → Аналитика</code>, <code>created</code>.</li>
       </ul>
@@ -290,7 +290,7 @@
   <tr><td><code>task_wait</code></td><td>дождаться изменения задачи</td></tr>
   <tr><td><code>task_send</code></td><td>написать в чат задачи</td></tr>
   <tr><td><code>task_close</code></td><td>закрыть задачу (окружение — в пул)</td></tr>
-  <tr><td rowspan="4">Окружение</td><td><code>lease_env</code></td><td>свободное из пула или папка <code>clones/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code> с портами и манифестом-заготовкой <code>.acpio/envs/&lt;envId&gt;.md</code>; клонирует init-чат по описанию воркспейса</td></tr>
+  <tr><td rowspan="4">Окружение</td><td><code>lease_env</code></td><td>свободное из пула или папка <code>workspaces/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code> с портами и манифестом-заготовкой <code>.acpio/envs/&lt;envId&gt;.md</code>; клонирует init-чат по описанию воркспейса</td></tr>
   <tr><td><code>release_env</code></td><td>вернуть окружение в пул</td></tr>
   <tr><td><code>register_env</code></td><td>добавить готовое окружение в пул</td></tr>
   <tr><td><code>lease_resource</code></td><td>порты из диапазона воркспейса (<code>resource_leases</code>, UNIQUE)</td></tr>
@@ -310,7 +310,7 @@
   <tr><td>id задачи</td><td>= id карточки-сессии у задач, заведённых человеком или <code>create_task</code></td><td>Одна дверь: <code>GET /api/tasks/&lt;cardId&gt;</code>; задача с другим лидом ищется по <code>leadSessionId</code></td></tr>
   <tr><td><code>stage_move</code> и гейты</td><td>При <code>nodeId = null</code> старт с любого узла; человек из UI проходит <code>human</code>-гейт (пишется <code>approve</code>), агент — отказ «требует подтверждения человека»</td><td>Иначе первый переход не сделать: у новой задачи стадии нет</td></tr>
   <tr><td>Настройки воркспейса — 5 вкладок (Общее / Репозитории / Ресурсы / Окружения / Флоу)</td><td>2 вкладки: «Описание» (textarea → <code>.acpio/workspace.md</code>, там же порты и лимиты) и «Флоу». Вкладок «Репозитории», «Ресурсы», «Окружения» нет</td><td>Пересмотрено при ревью: репозитории — список ссылок в тексте; ветки, раскладку и клоны решает оркестратор при init; сервер арбитрит только порты и окружения</td></tr>
-  <tr><td>Окружение создаёт сервер (клон + ветка <code>task/&lt;id&gt;</code> + <code>.git/info/exclude</code>)</td><td>Сервер делает папку <code>clones/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code>, выдаёт порты и пишет шапку манифеста <code>.acpio/envs/&lt;envId&gt;.md</code>; клоны и ветки — init-чат. Нет свободных портов в диапазоне — <code>{ok:false,error}</code>, всё откатывается</td><td>Та же договорённость: описание — естественным языком, дефицит арбитрит сервер</td></tr>
+  <tr><td>Окружение создаёт сервер (клон + ветка <code>task/&lt;id&gt;</code> + <code>.git/info/exclude</code>)</td><td>Сервер делает папку <code>workspaces/&lt;воркспейс&gt;@&lt;задача&gt;-&lt;n&gt;</code>, выдаёт порты и пишет шапку манифеста <code>.acpio/envs/&lt;envId&gt;.md</code>; клоны и ветки — init-чат. Нет свободных портов в диапазоне — <code>{ok:false,error}</code>, всё откатывается</td><td>Та же договорённость: описание — естественным языком, дефицит арбитрит сервер</td></tr>
   <tr><td>Тесты</td><td>vitest: <code>apps/server/test/boardWorkspaces.test.ts</code> (7), <code>packages/adapter-builtin/src/orchestrator.test.ts</code> (5), <code>BoardPage.test.tsx</code>; Playwright-e2e на новый UI не писали</td><td>Спека говорит «e2e с 3-го среза» — отложили до приёмки</td></tr>
   <tr><td>Выкат</td><td>Не сделан: живой :3002 — харнесс этого чата, рестарт рвёт сессию. Проверено на отдельном сервере из <code>dist-next</code> на свежей копии живой базы: миграция + бэкфилл (837 задач, у всех карточек <code>task_id</code>), smoke 200</td><td>Нужно окно без чата</td></tr>
 </table>

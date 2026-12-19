@@ -397,7 +397,7 @@
           </div>
           <div class="peek-sec">
             <h4>Окружение <span>арендовано этой задачей</span></h4>
-            <div class="env-box"><b>clones/acpio@142-1</b> · ветка task-142-fix · порты <b>8401, 8402</b></div>
+            <div class="env-box"><b>workspaces/acpio@142-1</b> · ветка task-142-fix · порты <b>8401, 8402</b></div>
           </div>
           <div class="peek-sec">
             <h4>Журнал</h4>
@@ -435,7 +435,7 @@
         <div class="msg user"><div class="who"><span>вы</span><span>12:12</span></div><div class="bub">Добавь кнопку экспорта в отчёт</div></div>
         <div class="msg assistant"><div class="who"><span>оркестратор</span><span>12:13</span></div><div class="bub">Понял. Завёл задачу в воркспейсе <code>acpio</code>, контекст <code>.acpio/context</code>. Начинаю с узла «Аналитика»: чат-стадия прочитает <code>brief.md</code>.</div></div>
         <div class="tooll">→ stage_move(«Аналитика», note: «разобрать текущий формат отчёта»)</div>
-        <div class="msg assistant"><div class="who"><span>оркестратор</span><span>12:40</span></div><div class="bub">Аналитика закончила: <code>reports/аналитика.md</code>. Перевёл в «Разработка», завёл чат в окружении <code>clones/acpio@142-1</code> — он сейчас работает.</div></div>
+        <div class="msg assistant"><div class="who"><span>оркестратор</span><span>12:40</span></div><div class="bub">Аналитика закончила: <code>reports/аналитика.md</code>. Перевёл в «Разработка», завёл чат в окружении <code>workspaces/acpio@142-1</code> — он сейчас работает.</div></div>
         <div class="msg assistant"><div class="who"><span>оркестратор</span><span>12:41</span></div><div class="bub">Разработка готова: ветка <code>task-142-fix</code>, 4 файла, тесты зелёные. Переход в «Ревью» — с апрувом, поэтому спросил вас (вопрос на карточке).</div></div>
       </div>
     </div>
@@ -454,7 +454,7 @@
         <span class="btn" data-goto="orch">← к оркестратору</span>
         <span class="btn" data-action="chatlist">чаты задачи · 4 ▾</span>
       </div>
-      <div class="origin-banner"><span>Чат создан оркестратором · стадия «Разработка» · окружение <b>clones/acpio@142-1</b> · порты 8401, 8402</span><span style="flex:1"></span><span class="btn" data-goto="peek">открыть задачу</span></div>
+      <div class="origin-banner"><span>Чат создан оркестратором · стадия «Разработка» · окружение <b>workspaces/acpio@142-1</b> · порты 8401, 8402</span><span style="flex:1"></span><span class="btn" data-goto="peek">открыть задачу</span></div>
       <div class="popo">
         <div class="ph">Разработка</div>
         <div class="pi cur"><span class="dot run"></span>Правка ретраев<span class="now">сейчас</span></div>
@@ -737,7 +737,7 @@
         <h4>3 · Окружения и ресурсы</h4>
         <div class="wrow">
           <label class="wlab">Клоны под задачи
-            <div class="winp">clones/&lt;имя&gt;@&lt;issue&gt;-&lt;n&gt; <span class="wb">ветка task/&lt;id&gt;</span></div>
+            <div class="winp">workspaces/&lt;имя&gt;@&lt;issue&gt;-&lt;n&gt; <span class="wb">ветка task/&lt;id&gt;</span></div>
           </label>
           <label class="wlab">Порты
             <div class="winp">8400–8499 <span class="wb">выдаёт сервер</span></div>
@@ -808,7 +808,7 @@
           <div class="wrowline"><span class="wn"><b>acpio-web</b> <span class="ws2">· ../acpio-web · ветка main · правим</span></span><span class="btn">✕</span></div>
           <div class="wrowline"><span class="wn"><b>design</b> <span class="ws2">· ../design · только чтение</span></span><span class="btn">✕</span></div>
           <div class="winp" style="color:var(--faint)">+ репозиторий — путь к папке или git URL</div>
-          <div class="wcheck mute">Окружение задачи = <code>clones/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/</code> с клоном каждого репозитория (при одном — он и есть корень) и веткой <code>task/&lt;id&gt;</code>. Репозиторий «только чтение» клонируется без права записи.</div>
+          <div class="wcheck mute">Окружение задачи = <code>workspaces/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/</code> с клоном каждого репозитория (при одном — он и есть корень) и веткой <code>task/&lt;id&gt;</code>. Репозиторий «только чтение» клонируется без права записи.</div>
         </div>
         <div class="wfoot">
           <span>Список читают <code>lease_env</code> и init-чат: что клонировать и куда.</span>
@@ -820,7 +820,7 @@
       <div class="wspane" data-pane="env">
         <div class="wz">
           <h4>Клоны</h4>
-          <div class="winp">clones/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/ <span class="wb">по клону на репозиторий · ветка task/&lt;id&gt;</span></div>
+          <div class="winp">workspaces/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/ <span class="wb">по клону на репозиторий · ветка task/&lt;id&gt;</span></div>
           <h4>Ресурсы задачи — что выдаёт сервер</h4>
           <div class="wrowline"><span class="wn"><b>port</b> · 2 на задачу</span><span class="ws2">8400–8499</span><span class="chip ok">выдан: 8401, 8402</span></div>
           <div class="wrowline"><span class="wn"><b>db</b> · 1 на задачу</span><span class="ws2">шаблон acpio_&lt;task&gt;_&lt;n&gt;, n 1–20</span><span class="chip ok">выдан: acpio_142_1</span></div>

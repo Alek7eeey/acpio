@@ -160,7 +160,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   const leaseEnv = tool({
     description:
       "Take an environment for the task: a free one from the pool (`ready`/`used`), otherwise a fresh empty folder " +
-      "`clones/<ws>@<code>` (six base32 letters) with ports from the workspace range and a manifest stub " +
+      "`workspaces/<ws>@<code>` (six base32 letters) with ports from the workspace range and a manifest stub " +
       "`.acpio/envs/<code>.md` in the workspace root. That folder is the clone root itself: the server makes the " +
       "folder, and you clone the repo into it — `git clone <url> .` right in the folder root, from the links in " +
       "`.acpio/workspace.md` — then `spawn_chat`. With cwd there a chat gets AGENTS.md and the repo's rules by " +

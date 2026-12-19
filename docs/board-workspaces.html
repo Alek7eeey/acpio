@@ -362,7 +362,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
   <div class="leads">
     <div class="box"><b>Один мейн-воркспейс</b><br>Папка особого типа: список репозиториев (имя, путь, ветка, роль), ресурсы с шаблонами значений (порты 8400–8499; именованные — <code>db</code> → <code>acpio_&lt;task&gt;_&lt;n&gt;</code>, compose-проект…), шаблон флоу, набор тулзов оркестратора. Внутри — пул окружений, переиспользуемых между задачами.</div>
     <div class="box"><b>Манифест — каталог записей</b><br><code>.acpio/envs/&lt;envId&gt;.md</code>, по файлу на окружение: repo, path, ветка, занято кем, порты, заметки. Читают все, пишет только тот, кто окружение занимает. Общего файла, который правят несколько LLM, нет.</div>
-    <div class="box"><b>Аренда — сервер</b><br><code>resource_leases</code> с UNIQUE: <code>lease_env({taskId})</code> — сначала свободное окружение из пула (<code>ready</code>/<code>used</code>), а если свободного нет — <b>сам создаёт новое</b>: клоны репозиториев воркспейса в <code>clones/&lt;воркспейс&gt;@&lt;taskId&gt;-&lt;n&gt;/</code>, ветка <code>task/&lt;taskId&gt;</code>, ресурсы, запись <code>.acpio/envs/&lt;envId&gt;.md</code> (состояние <code>new</code>); <code>none</code>/ошибка — только если создать нельзя (в воркспейсе нет репозиториев или <code>git clone</code> упал), словами. <code>lease_resource({kind:"port",count:2})</code> — два порта, <code>lease_resource({kind:"db"})</code> — уникальное значение по шаблону воркспейса (<code>acpio_142_1</code>); <code>release_env(envId, state)</code> возвращает в пул. Два оркестратора в одну секунду получают непересекающиеся наборы.</div>
+    <div class="box"><b>Аренда — сервер</b><br><code>resource_leases</code> с UNIQUE: <code>lease_env({taskId})</code> — сначала свободное окружение из пула (<code>ready</code>/<code>used</code>), а если свободного нет — <b>сам создаёт новое</b>: клоны репозиториев воркспейса в <code>workspaces/&lt;воркспейс&gt;@&lt;taskId&gt;-&lt;n&gt;/</code>, ветка <code>task/&lt;taskId&gt;</code>, ресурсы, запись <code>.acpio/envs/&lt;envId&gt;.md</code> (состояние <code>new</code>); <code>none</code>/ошибка — только если создать нельзя (в воркспейсе нет репозиториев или <code>git clone</code> упал), словами. <code>lease_resource({kind:"port",count:2})</code> — два порта, <code>lease_resource({kind:"db"})</code> — уникальное значение по шаблону воркспейса (<code>acpio_142_1</code>); <code>release_env(envId, state)</code> возвращает в пул. Два оркестратора в одну секунду получают непересекающиеся наборы.</div>
     <div class="box"><b>Инициализация — необязательный узел</b><br>Состояние окружения <code>ready</code> → чат задачи сразу; <code>used</code> → в первом ходе дешёвая проверка (git status, зависимости); <code>new</code>/<code>unknown</code> → init-чат. Init пишет результат файлами (конфиги, env.md), а не транскриптом; при возврате в пул снимает чужую ссылку <code>.acpio/context</code>.</div>
   </div>
   <p class="cap"><span class="chip ok">решено</span> Воркспейс — один мейн, окружения — пул. Дефицитное (окружение, порт) решает серверная аренда; описание «что откуда и зачем» — естественным языком в файле окружения, который пишет его владелец.</p>
@@ -470,7 +470,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
         </div>
         <div class="peek-sec">
           <h4>Окружение <span>арендовано этой задачей</span></h4>
-          <div class="env-box"><b>clones/acpio@142-1</b> · ветка task-142-fix · порты <b>8401, 8402</b><br>при возврате: состояние <b>used</b> · <span class="btn">вернуть в пул</span></div>
+          <div class="env-box"><b>workspaces/acpio@142-1</b> · ветка task-142-fix · порты <b>8401, 8402</b><br>при возврате: состояние <b>used</b> · <span class="btn">вернуть в пул</span></div>
         </div>
         <div class="peek-sec">
           <h4>Журнал <span>вся история</span></h4>
@@ -486,7 +486,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
   <h3>7.3. Чат: крошки до задачи и стадии, плашка происхождения</h3>
   <div class="mock" id="mock-chat">
     <div class="crumbs">Доска <span class="sep">/</span> Acpio <span class="sep">/</span> <b>Добавить кнопку экспорта</b> <span class="sep">/</span> <span class="stage dev">Разработка</span> <span class="sep">/</span> <b>Правка ретраев</b></div>
-    <div class="origin-banner"><span>Чат создан оркестратором · стадия «Разработка» · окружение <b>clones/acpio@142-1</b></span><span class="sp"></span><span class="btn">открыть задачу</span></div>
+    <div class="origin-banner"><span>Чат создан оркестратором · стадия «Разработка» · окружение <b>workspaces/acpio@142-1</b></span><span class="sp"></span><span class="btn">открыть задачу</span></div>
     <div class="chatbody">
       <div class="msg user">
         <div class="who"><span class="chip acc">оркестратор</span><span>12:41</span></div>
@@ -691,7 +691,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
       <h4>3 · Окружения и ресурсы</h4>
       <div class="wrow">
         <label class="wlab">Клоны под задачи
-          <div class="winp">clones/&lt;имя&gt;@&lt;issue&gt;-&lt;n&gt; <span class="wb">ветка task/&lt;id&gt;</span></div>
+          <div class="winp">workspaces/&lt;имя&gt;@&lt;issue&gt;-&lt;n&gt; <span class="wb">ветка task/&lt;id&gt;</span></div>
         </label>
         <label class="wlab">Порты
           <div class="winp">8400–8499 <span class="wb">выдаёт сервер</span></div>
@@ -761,7 +761,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
     <div class="wtabs"><span>Флоу</span><span>Репозитории</span><b>Окружения и ресурсы</b></div>
     <div class="wz">
       <h4>Клоны</h4>
-      <div class="winp">clones/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/ <span class="wb">по клону на репозиторий · ветка task/&lt;id&gt;</span></div>
+      <div class="winp">workspaces/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/ <span class="wb">по клону на репозиторий · ветка task/&lt;id&gt;</span></div>
       <h4>Ресурсы задачи — что выдаёт сервер</h4>
       <div class="wrowline"><span class="wn"><b>port</b> · 2 на задачу</span><span class="ws2">8400–8499</span><span class="chip ok">выдан: 8401, 8402</span></div>
       <div class="wrowline"><span class="wn"><b>db</b> · 1 на задачу</span><span class="ws2">шаблон acpio_&lt;task&gt;_&lt;n&gt;, n 1–20</span><span class="chip ok">выдан: acpio_142_1</span></div>
@@ -796,7 +796,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
       <div class="wrowline"><span class="wn"><b>acpio-web</b> <span class="ws2">· ../acpio-web · ветка main · правим</span></span><span class="btn">✕</span></div>
       <div class="wrowline"><span class="wn"><b>design</b> <span class="ws2">· ../design · только чтение</span></span><span class="btn">✕</span></div>
       <div class="winp" style="color:var(--faint)">+ репозиторий — путь к папке или git URL</div>
-      <div class="wcheck mute">Окружение задачи = <code>clones/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/</code> с клоном каждого репозитория (при одном — он и есть корень) и веткой <code>task/&lt;id&gt;</code>. Репозиторий «только чтение» клонируется без права записи.</div>
+      <div class="wcheck mute">Окружение задачи = <code>workspaces/&lt;воркспейс&gt;@&lt;issue&gt;-&lt;n&gt;/</code> с клоном каждого репозитория (при одном — он и есть корень) и веткой <code>task/&lt;id&gt;</code>. Репозиторий «только чтение» клонируется без права записи.</div>
     </div>
     <div class="wfoot">
       <span>Список читают <code>lease_env</code> и init-чат: что клонировать и куда.</span>
@@ -893,7 +893,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
     <div class="box"><b>Вход — из папки или из рейла</b><br>Меню папки в рейле доски → «Сделать воркспейсом…» (папка уже на доске), либо «＋ Воркспейс» в рейле — выбрать папку и имя. Воркспейс на доске один: метка <code>◈</code> и <code>kind = workspace</code>.</div>
     <div class="box"><b>Один экран, три блока</b><br>Папка (и список репозиториев — по умолчанию один, сама папка) → Флоу → Окружения и ресурсы. Шаблон можно не выбирать: «Без флоу» — просто доска и чаты без стадий, повесишь позже.</div>
     <div class="box"><b>Настройка — там же, в папке</b><br>Шестерёнка в строке папки → три вкладки: «Флоу» (шаблон, версия, редактор), «Репозитории» (имя, путь, ветка, роль) и «Окружения и ресурсы» (клоны, ресурсы по шаблонам, манифесты). Граф правится только в редакторе шаблона.</div>
-    <div class="box"><b>Что создаётся</b><br><code>board_folders.kind = workspace</code> + <code>templateId</code>; список репозиториев и ресурсов; папки <code>clones/</code> и <code>.acpio/envs/</code> в воркспейсе; <code>.acpio</code> — в <code>.git/info/exclude</code> клонов. Аренда и уникальность — сервер (<code>resource_leases</code>: env, port и именованные ресурсы воркспейса).</div>
+    <div class="box"><b>Что создаётся</b><br><code>board_folders.kind = workspace</code> + <code>templateId</code>; список репозиториев и ресурсов; папки <code>workspaces/</code> и <code>.acpio/envs/</code> в воркспейсе; <code>.acpio</code> — в <code>.git/info/exclude</code> клонов. Аренда и уникальность — сервер (<code>resource_leases</code>: env, port и именованные ресурсы воркспейса).</div>
   </div>
   <p class="cap"><span class="chip ok">решено</span> Воркспейс — это папка доски с меткой ◈. Появляется из меню папки (или «＋ Воркспейс»), настраивается там же: Флоу · Репозитории · Окружения и ресурсы. Ресурсы (база, compose-проект — что угодно дефицитное) — это именованные ресурсы с шаблоном значения, объявленные в воркспейсе; сервер только выдаёт уникальное значение.</p>
 </section>
@@ -956,7 +956,7 @@ edges: [{ from, to, gate: "auto" | "human" }]</pre>
   <table>
     <tr><th>Слой</th><th>Работа</th></tr>
     <tr><td>Данные</td><td><code>board_folders.kind</code> (<code>repo</code> | <code>workspace</code>) + <code>template_id</code>; <code>workspace_repos</code>, <code>workspace_resources</code>, <code>resource_leases</code> (<code>UNIQUE(kind, value)</code>), <code>workspace_envs</code> (пул: <code>id, folder_id, path, state: new|ready|used|unknown, task_id?</code>).</td></tr>
-    <tr><td>Сервер</td><td><code>services/workspace.ts</code>: настройка воркспейса (репо, ресурсы с шаблонами значений); <code>leaseEnv(taskId)</code> — сначала свободное из пула (<code>ready</code>/<code>used</code>), иначе <b>сам создаёт</b> клон <code>clones/&lt;воркспейс&gt;@&lt;taskId&gt;-&lt;n&gt;/</code>, ветка <code>task/&lt;taskId&gt;</code>, ресурсы по шаблону, манифест <code>.acpio/envs/&lt;envId&gt;.md</code>, состояние <code>new</code>; <code>none</code>/ошибка — только если репозиториев нет или <code>git clone</code> упал (словами); <code>releaseEnv(envId, state)</code> снимает чужую <code>.acpio/context</code>; <code>leaseResource(kind)</code> через <code>UNIQUE</code>; <code>git clone/worktree</code> — новый код (сейчас <code>services/git.ts</code> только читает); в клоне <code>.git/info/exclude</code> получает <code>.acpio</code>.</td></tr>
+    <tr><td>Сервер</td><td><code>services/workspace.ts</code>: настройка воркспейса (репо, ресурсы с шаблонами значений); <code>leaseEnv(taskId)</code> — сначала свободное из пула (<code>ready</code>/<code>used</code>), иначе <b>сам создаёт</b> клон <code>workspaces/&lt;воркспейс&gt;@&lt;taskId&gt;-&lt;n&gt;/</code>, ветка <code>task/&lt;taskId&gt;</code>, ресурсы по шаблону, манифест <code>.acpio/envs/&lt;envId&gt;.md</code>, состояние <code>new</code>; <code>none</code>/ошибка — только если репозиториев нет или <code>git clone</code> упал (словами); <code>releaseEnv(envId, state)</code> снимает чужую <code>.acpio/context</code>; <code>leaseResource(kind)</code> через <code>UNIQUE</code>; <code>git clone/worktree</code> — новый код (сейчас <code>services/git.ts</code> только читает); в клоне <code>.git/info/exclude</code> получает <code>.acpio</code>.</td></tr>
     <tr><td>Тулзы</td><td><code>lease_env</code>, <code>release_env</code>, <code>lease_resource</code>, <code>register_env</code> — только у чатов-оркестраторов воркспейса, объявлены в head первого хода.</td></tr>
     <tr><td>UI</td><td>Меню папки → «Сделать воркспейсом…», «＋ Воркспейс» (мастер: шаги «Папка» и «Окружения и ресурсы», «Флоу» — срез 4); вкладки <code>⚙</code> «Репозитории» | «Окружения и ресурсы» (макеты 7.11–7.12); список манифестов <code>.acpio/envs/</code>.</td></tr>
     <tr><td>Тесты</td><td>Два параллельных <code>leaseEnv</code> → разные клоны и непересекающиеся наборы портов; занятое значение → следующее; шаблон <code>acpio_&lt;task&gt;_&lt;n&gt;</code>; возврат в пул и повторная выдача; <code>exclude</code>.</td></tr>

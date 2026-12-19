@@ -1003,7 +1003,7 @@ export async function taskEnv(taskId: string): Promise<WorkspaceEnvDto | null> {
 }
 
 /** The env's short code: six base32 letters (a–z, 2–7) — the folder is
- *  `clones/<ws>@<code>` and the manifest `.acpio/envs/<code>.md`. */
+ *  `workspaces/<ws>@<code>` and the manifest `.acpio/envs/<code>.md`. */
 function envCode(): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
   let out = "";
@@ -1021,7 +1021,7 @@ async function uniqueEnvCode(cwd: string, base: string): Promise<string> {
       .where(eq(workspaceEnvs.id, code))
       .limit(1);
     if (taken) continue;
-    if (fs.existsSync(path.join(cwd, "clones", `${base}@${code}`))) continue;
+    if (fs.existsSync(path.join(cwd, "workspaces", `${base}@${code}`))) continue;
     return code;
   }
   throw new Error("не удалось подобрать код окружения");
@@ -1078,7 +1078,7 @@ function excludeAcpioFromGit(dir: string): void {
 
 /**
  * Hand the task its environment: a free one from the pool (`ready`/`used`), or
- * a fresh empty folder `clones/<ws>@<code>` (six base32 letters) with ports
+ * a fresh empty folder `workspaces/<ws>@<code>` (six base32 letters) with ports
  * from the workspace range and a manifest stub `.acpio/envs/<code>.md` in the
  * workspace root. The folder is the clone root itself: the server clones
  * nothing — the init chat reads `.acpio/workspace.md` and checks the repo out
@@ -1112,7 +1112,7 @@ export async function leaseEnv(
   }
   const base = path.basename(cwd) || "workspace";
   const envId = await uniqueEnvCode(cwd, base);
-  const envPath = path.join(cwd, "clones", `${base}@${envId}`);
+  const envPath = path.join(cwd, "workspaces", `${base}@${envId}`);
   // An empty folder is the point: the init chat clones the repo straight into
   // it, so a chat with this cwd stands at the repo root (AGENTS.md and all).
   fs.mkdirSync(envPath, { recursive: true });
@@ -1205,19 +1205,19 @@ function removeDir(dir: string): void {
 
 /** Delete an env for good: its folder, its leases and its row. A busy env is
  *  refused — it belongs to a task; return it to the pool first. Only a folder
- *  under the workspace's `clones/` is removed: `register_env` may bind a
+ *  under the workspace's `workspaces/` is removed: `register_env` may bind a
  *  hand-made one elsewhere, and that folder stays (its row goes). */
 export async function deleteEnv(envId: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const [row] = await db.select().from(workspaceEnvs).where(eq(workspaceEnvs.id, envId)).limit(1);
   if (!row) return { ok: false, error: "окружения нет" };
   if (row.taskId) return { ok: false, error: "окружение занято задачей — сначала верни его в пул" };
-  const rel = path.relative(path.join(row.cwd, "clones"), row.path);
+  const rel = path.relative(path.join(row.cwd, "workspaces"), row.path);
   if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && fs.existsSync(row.path)) {
     unlinkContextDir(row.path);
     // Rename first: Windows refuses to rename a tree a process holds (a server
     // started inside the clone, a chat's cwd), and the refused rename leaves
     // the folder whole — rmSync there deleted `.git` and died half-way (EPERM
-    // on `clones/acpio@qxxbsm`, the running stand on port 8400 held it).
+    // on `workspaces/acpio@qxxbsm`, the running stand on port 8400 held it).
     const doomed = `${row.path}.deleting-${Date.now()}`;
     try {
       fs.renameSync(row.path, doomed);

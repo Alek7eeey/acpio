@@ -5801,7 +5801,7 @@ describe("builtin subagents wiring", () => {
     const stub = await startRecordingStub();
     try {
       const { call } = boot({ builtinProviders: provider(stub.url) });
-      const facts = "Окружение задачи abcdef: `C:/w/clones/w@abcdef`, порт 8400.";
+      const facts = "Окружение задачи abcdef: `C:/w/workspaces/w@abcdef`, порт 8400.";
       await call("session/new", { cwd: "/w", _meta: { taskFacts: facts } });
       await call("session/prompt", { prompt: [{ type: "text", text: "hi" }] });
       // The default settings are English — the header follows the prompt's language, the facts stay as the server wrote them.

@@ -2592,7 +2592,7 @@ describe("BoardPage card chat peek", () => {
       env: {
         id: "f3dkhg",
         cwd: "/projects/app",
-        path: "/projects/app/clones/app@f3dkhg",
+        path: "/projects/app/workspaces/app@f3dkhg",
         state: "ready",
         taskId: "t1",
         createdAt: "2026-09-20T11:00:00.000Z",

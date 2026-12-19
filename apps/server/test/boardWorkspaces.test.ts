@@ -215,7 +215,7 @@ describe("board workspaces", () => {
     // The server makes an empty folder (the clone root itself) and the manifest
     // stub in the workspace — it clones nothing.
     expect(leased.env.id).toMatch(/^[a-z2-7]{6}$/);
-    expect(leased.env.path).toBe(path.join(wsDir, "clones", `ws@${leased.env.id}`));
+    expect(leased.env.path).toBe(path.join(wsDir, "workspaces", `ws@${leased.env.id}`));
     expect(fs.existsSync(leased.env.path)).toBe(true);
     expect(fs.readdirSync(leased.env.path)).toEqual([]);
     expect(fs.existsSync(path.join(wsDir, ".acpio", "envs", `${leased.env.id}.md`))).toBe(true);
