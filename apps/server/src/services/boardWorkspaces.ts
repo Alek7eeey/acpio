@@ -986,7 +986,9 @@ export async function taskFacts(taskId: string, nodeId?: string, cwd?: string): 
   const ctx = contextRelPath(cwd ?? task.cwd, taskId);
   facts.push(`Контекст задачи — \`${ctx}\` (brief.md, reports/); результат — файлом в \`${ctx}/reports/\`.`);
   if (nodeId) {
-    const flow = await latestFlow(task.cwd);
+    // The stage instruction comes from the flow version the task is pinned to,
+    // the same one its `flow.md` shows — not from whatever the workspace moved on to.
+    const flow = await flowForTask(taskId);
     const node = flow?.body.nodes.find((n) => n.id === nodeId);
     if (node?.instructions?.trim()) facts.push(`Стадия «${node.title}»: ${node.instructions.trim()}`);
   }
