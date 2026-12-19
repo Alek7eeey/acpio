@@ -105,13 +105,21 @@ export async function ensureTaskContext(taskId: string): Promise<string> {
   return dir;
 }
 
-/** Point `<cwd>/.acpio/context` at the task's context folder. In a clone (the
- *  env folder is the repo root) the link is kept out of git. */
+/** Where a chat's folder shows the task context, relative to that folder. The
+ *  workspace root is home to every task on the board, so each task gets its
+ *  own link there (`.acpio/tasks/<id>`); an env clone belongs to one task and
+ *  carries its context as `.acpio/context`. */
+export function contextRelPath(cwd: string, taskId: string): string {
+  return cwd && fs.existsSync(workspaceMdPath(cwd)) ? `.acpio/tasks/${taskId}` : ".acpio/context";
+}
+
+/** Point the chat's folder at the task's context folder (see `contextRelPath`).
+ *  In a clone (the env folder is the repo root) the link is kept out of git. */
 export function linkContextDir(cwd: string, taskId: string): void {
   if (!cwd) return;
   const dir = contextDirFor(taskId);
   fs.mkdirSync(path.join(dir, "reports"), { recursive: true });
-  linkDir(dir, path.join(cwd, ".acpio", "context"));
+  linkDir(dir, path.join(cwd, contextRelPath(cwd, taskId)));
   excludeAcpioFromGit(cwd);
 }
 
@@ -415,15 +423,20 @@ export async function closeTask(id: string, by = "human", note = ""): Promise<bo
   await db.update(sessions).set({ doneAt: new Date() }).where(eq(sessions.taskId, id));
   await appendEvent({ taskId: id, kind: "closed", by, note });
   // The orchestrator stops leading it: its `.acpio/tasks/<id>` link is spent.
-  if (task.leadSessionId) {
-    const lead = await db
-      .select({ cwd: sessions.cwd })
-      .from(sessions)
-      .where(eq(sessions.id, task.leadSessionId))
-      .limit(1);
-    if (lead[0]?.cwd) removeLink(path.join(lead[0].cwd, ".acpio", "tasks", id));
-  }
+  await unlinkLeadTaskLink(task.leadSessionId, id);
   return true;
+}
+
+/** Drop the lead chat's `.acpio/tasks/<id>` link — a closed or deleted task
+ *  leaves no folder behind in the workspace root. */
+async function unlinkLeadTaskLink(leadSessionId: string | null, taskId: string): Promise<void> {
+  if (!leadSessionId) return;
+  const lead = await db
+    .select({ cwd: sessions.cwd })
+    .from(sessions)
+    .where(eq(sessions.id, leadSessionId))
+    .limit(1);
+  if (lead[0]?.cwd) removeLink(path.join(lead[0].cwd, ".acpio", "tasks", taskId));
 }
 
 /** Delete a task: chats archived, incoming `from` links gone, env back to pool. */
@@ -441,6 +454,7 @@ export async function deleteTask(id: string): Promise<boolean> {
   for (const env of envs) await releaseEnv(env.id, "used");
   await db.delete(resourceLeases).where(eq(resourceLeases.taskId, id));
   await db.update(sessions).set({ archived: true }).where(eq(sessions.taskId, id));
+  await unlinkLeadTaskLink(task.leadSessionId, id);
   await db.delete(boardTasks).where(eq(boardTasks.id, id));
   return true;
 }
@@ -957,7 +971,7 @@ export function nodeBrief(node: FlowNode, note?: string): string {
  *  its port, the manifest, the task context. They used to be the top of the
  *  brief — a compaction ate them; the head is frozen at the first turn and is
  *  sent on every request. */
-export async function taskFacts(taskId: string, nodeId?: string): Promise<string> {
+export async function taskFacts(taskId: string, nodeId?: string, cwd?: string): Promise<string> {
   const task = await taskRow(taskId);
   if (!task) return "";
   const facts: string[] = [`Задача ${taskId}.`];
@@ -969,7 +983,8 @@ export async function taskFacts(taskId: string, nodeId?: string): Promise<string
     );
     facts.push(`Манифест окружения — \`${path.join(task.cwd, ".acpio", "envs", `${env.id}.md`)}\`.`);
   }
-  facts.push("Контекст задачи — `.acpio/context` (brief.md, reports/); результат — файлом в `.acpio/context/reports/`.");
+  const ctx = contextRelPath(cwd ?? task.cwd, taskId);
+  facts.push(`Контекст задачи — \`${ctx}\` (brief.md, reports/); результат — файлом в \`${ctx}/reports/\`.`);
   if (nodeId) {
     const flow = await latestFlow(task.cwd);
     const node = flow?.body.nodes.find((n) => n.id === nodeId);

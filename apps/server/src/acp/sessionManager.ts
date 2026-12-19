@@ -1083,7 +1083,7 @@ async function bootAcp(
   // its own block.
   const taskFacts =
     !orchestrator && detail?.taskId && (detail.parentSessionId || detail.nodeId)
-      ? await boardWs.taskFacts(detail.taskId, detail.nodeId ?? undefined)
+      ? await boardWs.taskFacts(detail.taskId, detail.nodeId ?? undefined, detail.cwd)
       : "";
   const bootModel =
     boot?.model ??
@@ -2622,7 +2622,8 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
           /* no reports yet */
         }
       }
-      const tail = reports.length ? `\n\nОтчёты (.acpio/context/reports): ${reports.join(", ")}` : "\n\nОтчётов в reports/ пока нет.";
+      const ctx = boardWs.contextRelPath(self.cwd, d.taskId ?? "");
+      const tail = reports.length ? `\n\nОтчёты (${ctx}/reports): ${reports.join(", ")}` : "\n\nОтчётов в reports/ пока нет.";
       return { text: `Последний ответ чата ${chatId}:\n\n${answer.slice(0, 12000)}${tail}` };
     }
     case "chat_read": {
@@ -2642,7 +2643,9 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       const brief = typeof params.brief === "string" ? params.brief : "";
       const limits = await boardWs.orchestratorLimits(t.cwd, sessionId);
       if (!limits.ok) throw new Error(limits.error);
-      const cardCwd = await envCwd(t);
+      // The new task is led by its own orchestrator in the workspace root — the
+      // same folder this chat works in, not another task's env clone.
+      const cardCwd = t.cwd;
       const cardId = randomUUID();
       const newTask = await boardWs.createTask({
         id: cardId,
@@ -2671,13 +2674,16 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       return {
         taskId: newTask.id,
         cardId: card.id,
-        text: `Задача ${newTask.id} («${title}») заведена на доске, карточка ${card.id}. Ведёт её этот чат; чаты задачи — spawn_chat, стадии — stage_move.`,
+        text: `Задача ${newTask.id} («${title}») заведена на доске, карточка ${card.id}. Контекст — ${boardWs.contextRelPath(cardCwd, newTask.id)}. Ведёт её этот чат; чаты задачи — spawn_chat, стадии — stage_move.`,
       };
     }
     case "task_list": {
       const tasks = await boardWs.listTasksByLead(sessionId);
       if (!tasks.length) return { text: "У этого чата нет задач." };
-      const rows = tasks.map((t) => `- ${t.id} · «${t.title || "без названия"}» · ${t.state === "closed" ? "закрыта" : "открыта"} · стадия ${t.nodeId ?? "—"}`);
+      const rows = tasks.map(
+        (t) =>
+          `- ${t.id} · «${t.title || "без названия"}» · ${t.state === "closed" ? "закрыта" : "открыта"} · стадия ${t.nodeId ?? "—"} · контекст ${boardWs.contextRelPath(self.cwd, t.id)}`,
+      );
       return { text: `Задачи этого оркестратора:\n${rows.join("\n")}` };
     }
     case "task_send": {

@@ -79,9 +79,14 @@ describe("board workspaces", () => {
     expect(dto.task.leadSessionId).toBe(card.id);
     expect(dto.task.flowVersion).toBe(1);
     expect(dto.chats.map((c) => c.id)).toContain(card.id);
-    // `.acpio/context` points at the task's context folder
-    expect(fs.existsSync(path.join(cwd, ".acpio", "context", "brief.md"))).toBe(true);
-    expect(fs.existsSync(path.join(cwd, ".acpio", "context", "flow.md"))).toBe(true);
+    // Each task has its own link in the workspace root — `.acpio/tasks/<id>`;
+    // the single `.acpio/context` belongs to env clones, not to the root.
+    expect(fs.existsSync(path.join(cwd, ".acpio", "tasks", card.id, "brief.md"))).toBe(true);
+    expect(fs.existsSync(path.join(cwd, ".acpio", "tasks", card.id, "flow.md"))).toBe(true);
+    expect(fs.existsSync(path.join(cwd, ".acpio", "context"))).toBe(false);
+    const other = await newCard(boardId, cwd, "Вторая");
+    expect(fs.existsSync(path.join(cwd, ".acpio", "tasks", other.id, "brief.md"))).toBe(true);
+    expect(fs.existsSync(path.join(cwd, ".acpio", "tasks", card.id, "brief.md"))).toBe(true);
 
     // A context file opens from the task card by its relative path; the task's
     // context folder is the border it cannot cross.
@@ -255,7 +260,9 @@ describe("board workspaces", () => {
     expect(facts).toContain(leased.env.path);
     expect(facts).toContain("порты 8400, 8401");
     expect(facts).toContain(path.join(wsDir, ".acpio", "envs", `${leased.env.id}.md`));
-    expect(facts).toContain(".acpio/context");
+    expect(facts).toContain(`.acpio/tasks/${task2.id}`);
+    // In an env clone the same context is the chat's own `.acpio/context`.
+    expect(await boardWs.taskFacts(task2.id, undefined, leased.env.path)).toContain("Контекст задачи — `.acpio/context`");
     // A stage chat's head carries its stage instruction, so its message is only
     // the orchestrator's note — as a person would put it, no form lines.
     const stageFacts = await boardWs.taskFacts(task2.id, "ana");

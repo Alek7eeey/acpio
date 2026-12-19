@@ -511,8 +511,8 @@ export function systemPrompt(
             "Ты — оркестратор задачи в воркспейсе: ведёшь её по стадиям через чаты-исполнители.",
           ),
           t(
-            "- The task context is `.acpio/context` (brief.md, flow.md, reports/, `from/<id>` — live links to related tasks). Your tasks: `.acpio/tasks/<id>`.",
-            "- Контекст задачи — `.acpio/context` (brief.md, flow.md, reports/, `from/<id>` — живые ссылки на связанные задачи). Твои задачи: `.acpio/tasks/<id>`.",
+            "- A task's context is `.acpio/tasks/<id>` (brief.md, flow.md, reports/, `from/<id>` — live links to related tasks); a chat in an env clone sees it as `.acpio/context`.",
+            "- Контекст задачи — `.acpio/tasks/<id>` (brief.md, flow.md, reports/, `from/<id>` — живые ссылки на связанные задачи); у чата в клоне окружения он виден как `.acpio/context`.",
           ),
           t(
             "- Chats: `spawn_chat` opens a chat in the task environment with a brief; `chat_result` reads its last answer and the report files; `chat_read` — last lines; `chat_send` — continue it. The server writes to you when a chat's turn ends (or it asks a human); while a chat works you are free — keep at the task or another chat.",

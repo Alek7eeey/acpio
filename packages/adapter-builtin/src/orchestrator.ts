@@ -48,7 +48,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
       "Open a new worker chat in the task's environment and give it a brief right away. Returns the chat id; when " +
       "the chat finishes its turn (or asks a human) a note arrives here on its own with that id — read the answer " +
       "with `chat_result`. Brief it as you would a person: what to do, not where things are — the chat's " +
-      "system prompt names its env, `.acpio/context` and where the report goes. " +
+      "system prompt names its env, its task context and where the report goes. " +
       "`cwd` may name a subfolder; by default the chat works in the task environment — that folder is the repo " +
       "checkout itself (its root, where AGENTS.md and the repo's rules sit) — or the workspace folder. Clone the repo " +
       "into the env folder first: a chat in an empty env folder is refused.",
@@ -129,7 +129,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   const createTask = tool({
     description:
       "Create a new task on the same board, led by this chat. `from` names tasks whose context the new task reads " +
-      "(live `from/<id>` links in its `.acpio/context`). Fails when the workspace forbids orchestrator-created tasks " +
+      "(live `from/<id>` links in its task context). Fails when the workspace forbids orchestrator-created tasks " +
       "or the active-task limit is reached.",
     inputSchema: z.object({
       title: z.string(),
