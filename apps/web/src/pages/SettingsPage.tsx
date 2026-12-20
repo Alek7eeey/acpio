@@ -133,6 +133,7 @@ import { showToast } from "../lib/toast";
 import { truncateSessionTitle } from "../lib/sessionTitle";
 import { mcpEnvConfigDraft, mcpRemoteConfigDraft, mcpTypeMessageKey, normalizeMcpDraft } from "../lib/mcpUi";
 import { McpServerForm } from "../components/McpServerForm";
+import { UnsavedChangesGuard } from "../components/UnsavedChangesGuard";
 import styles from "./SettingsPage.module.css";
 
 /** A JSON object from a form field, or null while the text is not one (yet). */
@@ -2572,6 +2573,18 @@ export function SettingsPage() {
     showToast(t("settings.saved"), { tone: "success", id: "settings-saved" });
   };
 
+  /** The reader left the page without saving: back to what is stored. */
+  const discardChanges = () => {
+    setForm(settings);
+    setSavedSnapshot(saveGatedSnapshot(settings));
+    setEnvDrafts({});
+    setSkillPathsDraft(null);
+    setProjectRulesDraft(null);
+    setIgnoreFilesDraft(null);
+    setMcpFilesDraft(null);
+    setMcpDraft(null);
+  };
+
   const clearApiKey = async (
     key: "cursorApiKey" | "anthropicApiKey" | "openaiApiKey",
   ) => {
@@ -2782,6 +2795,9 @@ export function SettingsPage() {
 
   return (
     <div className={styles.page}>
+      {/* Save lives in the page head, so only a page whose form has one warns:
+          the leaves that save on their own press write the settings already. */}
+      <UnsavedChangesGuard active={formDirty && pageHasSave} onDiscard={discardChanges} />
       <div className={styles.mobileSearch}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
           <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
@@ -3925,9 +3941,7 @@ export function SettingsPage() {
                     if (raw.trim() === "") return;
                     const parsed = Number(raw);
                     if (!Number.isFinite(parsed)) return;
-                    const next = normalizeBuiltinMaxOutputTokens(parsed);
-                    patch("builtinMaxOutputTokens", next);
-                    void saveSettings({ builtinMaxOutputTokens: next });
+                    patch("builtinMaxOutputTokens", normalizeBuiltinMaxOutputTokens(parsed));
                   }}
                   onBlur={() =>
                     setOutputCapDraft(String(form.builtinMaxOutputTokens ?? 0))

@@ -16,24 +16,28 @@
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow);
-  display: grid;
-  /* Bound the track: an implicit `auto` column grows to the widest child's
-     max-content (e.g. an unbreakable long URL) and pushes content past the
-     panel's right edge. */
-  grid-template-columns: minmax(0, 1fr);
+  /* A column, not a grid: the header sticks inside the panel's whole box, and
+     a grid item would be bounded by its own row. */
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
 
-/* Title left, Save right — the head of the card. */
+/* Title left, Save right — the head of the card. It travels with the scroll so
+   Save stays in reach at any depth of a long page. */
 .header {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   justify-content: space-between;
   gap: 16px;
   align-items: flex-start;
   flex-wrap: wrap;
   padding: 4px 0 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--border-soft);
 }
 
 .headerActions {
