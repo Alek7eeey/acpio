@@ -3660,6 +3660,9 @@ export async function runPrompt(
     if (!userMessageId && !opts.internal) await writeUserMessage();
     settlePreTurnClaim();
     rt.turnQueue.push({ userMessageId, text: promptUserText, images: promptImages, opts });
+    // The reader sees the line in the composer's queue, not as a transcript row
+    // that would strip the running turn of its live mark (chat dcb9db8d).
+    broadcastQueue(rt);
     if (!rt.running && rt.pending.size > 0) {
       await updateSession(sessionId, { status: "waiting" }).catch(() => {});
     }
@@ -3940,6 +3943,7 @@ async function stopLiveTurn(
   // the result. Stop halts the queued prompts, the notes still wake the chat.
   if (!keepTurnQueue) {
     rt.turnQueue = rt.turnQueue.filter((queued) => queued.opts.backgroundJobNote);
+    broadcastQueue(rt);
   }
   rt.openTextPartId = null;
   rt.openThoughtPartId = null;
@@ -4805,6 +4809,7 @@ async function dequeueTurn(rt: SessionRuntime) {
   }
   const next = rt.turnQueue.shift();
   if (!next) return;
+  broadcastQueue(rt);
   // Claim synchronously across the awaits below — otherwise an autonomous
   // update arriving in the gap sees an idle runtime and adopts a turn that the
   // queued runTurn is about to start (two turns, one runtime).
@@ -6028,6 +6033,27 @@ export function getLiveTurnState(sessionId: string): { running: boolean; waiting
 }
 
 /**
+ * User messages waiting in a chat's server-side turn queue (behind the running
+ * turn), in the order their turns will run. The web draws them in the composer's
+ * queue, not in the transcript: the queue lives only in memory, so the client
+ * cannot see it any other way.
+ */
+export function queuedMessageIds(sessionId: string): string[] {
+  const rt = runtimes.get(sessionId);
+  if (!rt) return [];
+  return rt.turnQueue.map((q) => q.userMessageId).filter((id): id is string => Boolean(id));
+}
+
+/** The queue changed (pushed, started or dropped): tell the open tabs. */
+function broadcastQueue(rt: SessionRuntime): void {
+  broadcastToSession(rt.sessionId, {
+    type: "session.queue",
+    sessionId: rt.sessionId,
+    messageIds: queuedMessageIds(rt.sessionId),
+  });
+}
+
+/**
  * Answer to a question whose ACP request is gone — the server was restarted (or
  * the harness process died) while the agent was parked on the user. The pending
  * request is unrecoverable, so persist the answer on the question part and
@@ -6206,4 +6232,6 @@ export function disposeRuntime(sessionId: string) {
   }
   runtimes.delete(sessionId);
   appliedMcpFingerprints.delete(sessionId);
+  // A queue dies with its runtime: the tabs must stop drawing it as waiting.
+  broadcastToSession(sessionId, { type: "session.queue", sessionId, messageIds: [] });
 }

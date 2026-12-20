@@ -4572,6 +4572,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ sessions, activeSession });
       return;
     }
+    if (event.type === "session.queue") {
+      // The server's queue is memory-only: the transcript rows are already here,
+      // this frame only says which of them wait behind the running turn.
+      const live = liveDetail(state, event.sessionId);
+      if (live) commitDetail(get, set, { ...live, queuedMessageIds: event.messageIds });
+      return;
+    }
     if (event.type === "message.created") {
       noteMessageAfterCancel(state, event.sessionId, event.message.id);
       // Only user messages stamp tree activity / order. Assistant bubbles during

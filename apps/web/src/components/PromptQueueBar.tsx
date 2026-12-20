@@ -7,6 +7,12 @@ import styles from "./PromptQueueBar.module.css";
 /** What the bar needs of a queued request — the store's item is wider. */
 type QueueItem = { id: string; text: string; mode?: ComposerMode };
 
+/** A message another chat queued in this one (`chat_send` while the turn was
+ *  running): the server owns it, so the row is read-only — it has no draft to
+ *  edit and no order the reader may change. `label` names the sender; empty
+ *  for the reader's own line (another tab sent it). */
+type IncomingItem = { id: string; text: string; label: string };
+
 /** How far a press must travel before the grip starts a reorder. */
 const DRAG_THRESHOLD_PX = 6;
 
@@ -24,13 +30,20 @@ const DRAG_THRESHOLD_PX = 6;
  * Each row says the mode it was written in: the mode travels with the request,
  * not with the field, so a row queued as a plan goes out as one whatever the
  * chip above the composer reads by then.
+ *
+ * `incoming` are the prompts the server itself queued for this chat (another
+ * chat's `chat_send` into a busy turn): they run before the reader's own
+ * queued rows and only wait — the sender owns them.
  */
 export function PromptQueueBar({
   items,
+  incoming = [],
   onEdit,
   editingId = null,
 }: {
   items: ReadonlyArray<QueueItem>;
+  /** Messages the server queued for this chat, oldest first. */
+  incoming?: ReadonlyArray<IncomingItem>;
   onEdit: (item: QueueItem) => void;
   /** The row whose text the composer is holding right now. */
   editingId?: string | null;
@@ -115,10 +128,26 @@ export function PromptQueueBar({
       <div className={styles.queueBarHeader}>
         <span className={styles.queueBarTitle}>{t("chat.promptQueue")}</span>
         <span className={styles.queueBarCount}>
-          {t("chat.queueCount", { count: items.length })}
+          {t("chat.queueCount", { count: items.length + incoming.length })}
         </span>
       </div>
       <div className={styles.queueList}>
+        {incoming.map((item) => (
+          <div
+            key={item.id}
+            data-queue-id={item.id}
+            className={`${styles.queueItem} ${styles.queueItemIncoming}`}
+          >
+            {item.label ? (
+              <span className={styles.queueItemOrigin} title={item.label}>
+                {item.label}
+              </span>
+            ) : null}
+            <span className={styles.queueItemText} title={item.text}>
+              {item.text}
+            </span>
+          </div>
+        ))}
         {items.map((item) => {
           const dropHint = drag?.overId === item.id ? drag.position : null;
           const editing = editingId === item.id;

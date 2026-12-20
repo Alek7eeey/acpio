@@ -679,7 +679,7 @@ function MessageArticle({
                 data-origin={origin}
                 title={origin === "orchestrator" ? t("boardWs.originOrch") : origin}
               >
-                {origin === "orchestrator" ? "◆ Оркестратор" : origin.replace(/^chat:/, "chat ").slice(0, 12)}
+                {originLabel(origin)}
               </span>
             ) : null}
             <UserMessage message={msg} onEdit={onEditUser} onSlashCommandClick={onSlashCommandClick} />
@@ -5022,6 +5022,13 @@ function planAutoOpenKey(payload: PlanPayload): string {
   ].join("\u0000");
 }
 
+/** Who put a message in a transcript, when it was not the reader: the
+ *  orchestrator or another chat — the badge the feed and the composer's queue
+ *  both draw. */
+function originLabel(origin: string): string {
+  return origin === "orchestrator" ? "◆ Оркестратор" : origin.replace(/^chat:/, "chat ").slice(0, 12);
+}
+
 /** What the panel's X remembers: this plan, in this chat. The same steps in
  *  another chat are another chat's plan, not the one the reader closed. */
 function closedPlanId(chat: string | null, key: string): string {
@@ -7573,7 +7580,6 @@ function ChatThread() {
     return () => window.clearTimeout(t);
   }, [turnBusy]);
 
-  const lastMessageId = activeSession?.messages.at(-1)?.id;
   const messageCount = activeSession?.messages.length ?? 0;
 
   const emptyReady = Boolean(activeSession) && isEmptyChat && !restoring && !isShellSessionActive;
@@ -7609,11 +7615,34 @@ function ChatThread() {
     });
     return () => cancelAnimationFrame(frame);
   }, [composerHeld]);
+  // Messages another chat put in this chat's server queue (`chat_send` into a
+  // busy chat) are transcript rows already, but the reader sees them in the
+  // composer's queue bar until their own turn takes the runtime.
+  const queuedIds = useMemo(
+    () => new Set(activeSession?.queuedMessageIds ?? []),
+    [activeSession?.queuedMessageIds],
+  );
+  // What the queue bar names: the sender and the text, in the order the turns
+  // will run.
+  const queuedRows = useMemo(() => {
+    const msgs = activeSession?.messages ?? [];
+    const byId = new Map(msgs.map((m) => [m.id, m] as const));
+    return (activeSession?.queuedMessageIds ?? []).flatMap((id) => {
+      const m = byId.get(id);
+      if (!m) return [];
+      const origin = m.origin ?? "human";
+      return [{ id: m.id, text: messagePlainText(m), label: origin === "human" ? "" : originLabel(origin) }];
+    });
+  }, [activeSession?.messages, activeSession?.queuedMessageIds]);
+
   // Each user message starts a new turn segment (one request + its replies) —
   // with multitask on, segments get distinct cards so concurrent requests
   // read as separate workspaces instead of one interleaved feed.
   const segments = useMemo(() => {
-    const msgs = activeSession?.messages ?? [];
+    // A line still waiting in the queue is not part of the transcript yet:
+    // leaving it out keeps the running assistant the last row of the feed —
+    // which is what marks the turn live (chat dcb9db8d read as finished).
+    const msgs = (activeSession?.messages ?? []).filter((m) => !queuedIds.has(m.id));
     const out: MessageDto[][] = [];
     let current: MessageDto[] = [];
     for (const m of msgs) {
@@ -7625,7 +7654,7 @@ function ChatThread() {
     }
     if (current.length > 0) out.push(current);
     return out;
-  }, [activeSession?.messages]);
+  }, [activeSession?.messages, queuedIds]);
 
   // A settled background job reaches the chat as a prompt (the agent has to be
   // woken with it), so on the wire it is a user message of its own. The reader
@@ -7671,6 +7700,18 @@ function ChatThread() {
     }
     return { into, hidden };
   }, [segments]);
+
+  /** The last row the feed actually draws (a folded note rides inside the turn
+   *  above it): the live turn is marked on it, never on a hidden row. */
+  const lastMessageId = useMemo(() => {
+    const last = segments.at(-1);
+    if (!last) return undefined;
+    for (let i = last.length - 1; i >= 0; i -= 1) {
+      const m = last[i]!;
+      if (!foldedNotes.hidden.has(m.id)) return m.id;
+    }
+    return undefined;
+  }, [segments, foldedNotes]);
 
   // ── Message virtualization ────────────────────────────────────────────────
   // Beyond a threshold the flat message feed is windowed with
@@ -8731,15 +8772,11 @@ function ChatThread() {
                   </div>
                 )}
                 <div className={styles.turnSegment}>
-                  {segment.map((msg, index) => {
+                  {segment.map((msg) => {
                     // Folded into the turn above it — see `foldedNotes`.
                     if (foldedNotes.hidden.has(msg.id)) return null;
-                    const globalIndex =
-                      activeSession?.messages.findIndex((m) => m.id === msg.id) ?? index;
                     const isLiveAssistant =
-                      turnBusy &&
-                      msg.role === "assistant" &&
-                      globalIndex === (activeSession?.messages.length ?? 0) - 1;
+                      turnBusy && msg.role === "assistant" && msg.id === lastMessageId;
                     return renderArticle(msg, isLiveAssistant);
                   })}
                 </div>
@@ -8823,9 +8860,10 @@ function ChatThread() {
               centres its input in the whole pane, and a bar left outside that
               block would pin itself to the top of the screen instead of the
               line the requests are waiting for. */}
-          {promptQueue.length > 0 && (
+          {(promptQueue.length > 0 || queuedRows.length > 0) && (
             <PromptQueueBar
               items={promptQueue}
+              incoming={queuedRows}
               onEdit={beginQueueEdit}
               editingId={editingQueueId}
             />

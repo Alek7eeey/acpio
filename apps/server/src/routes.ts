@@ -84,6 +84,7 @@ import {
   resetAllAgentSessions,
   replayPendingInteractive,
   getLiveTurnState,
+  queuedMessageIds,
   isShutdownFailure,
   openStageChat,
   stopTaskChats,
@@ -2000,7 +2001,11 @@ export async function registerRoutes(app: FastifyInstance) {
     // The chat's task, its stage and the chat that owns it: what the header
     // needs to lead a child chat back to its parent (mock 7.3).
     const [enriched] = await enrichTaskChats([detail]);
-    return { ...(enriched ?? detail), slashCommands: getSessionSlashCommands(id) };
+    return {
+      ...(enriched ?? detail),
+      slashCommands: getSessionSlashCommands(id),
+      queuedMessageIds: queuedMessageIds(id),
+    };
   });
 
   /** Download the conversation as Markdown or JSON (?format=md|json). */

@@ -164,3 +164,105 @@ describe("a prompt typed into the queue mid-turn", () => {
     expect(menu?.textContent).toContain("/ponytail");
   }, 20_000);
 });
+
+// The reported layout (chat dcb9db8d): the orchestrator wrote into the child
+// chat while its turn was still running, and the server put the line in its
+// queue. The child's live turn then read as finished — «Работал» — and the
+// queued line sat on the right as if the reader had typed it. A queued message
+// belongs to the queue above the composer, and the running turn stays live
+// until the queued line's own turn takes the runtime.
+describe("a message another chat queued in a chat that is still working", () => {
+  const queuedId = "u2";
+  const queuedText = "Учётка для входа на стенд";
+  const busy: SessionDetailDto = {
+    ...emptyChat(),
+    status: "running",
+    queuedMessageIds: [queuedId],
+    messages: [
+      {
+        id: "u1",
+        sessionId: "s1",
+        role: "user",
+        createdAt: "2026-01-01T00:00:01.000Z",
+        origin: "orchestrator",
+        parts: [
+          {
+            id: "p1",
+            messageId: "u1",
+            type: "text",
+            order: 0,
+            payload: { text: "Собрать ConsoleServer и web" },
+            createdAt: "2026-01-01T00:00:01.000Z",
+          },
+        ],
+      },
+      {
+        id: "a1",
+        sessionId: "s1",
+        role: "assistant",
+        createdAt: "2026-01-01T00:00:02.000Z",
+        parts: [
+          {
+            id: "p2",
+            messageId: "a1",
+            type: "tool_call",
+            order: 0,
+            payload: { toolCallId: "call1", title: "bash dotnet build", status: "in_progress" },
+            createdAt: "2026-01-01T00:00:02.000Z",
+          },
+        ],
+      },
+      {
+        id: queuedId,
+        sessionId: "s1",
+        role: "user",
+        createdAt: "2026-01-01T00:00:03.000Z",
+        origin: "chat:212d51bc-0000-0000-0000-000000000000",
+        parts: [
+          {
+            id: "p3",
+            messageId: queuedId,
+            type: "text",
+            order: 0,
+            payload: { text: queuedText },
+            createdAt: "2026-01-01T00:00:03.000Z",
+          },
+        ],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    useAppStore.setState({
+      sessions: [busy],
+      activeSessionId: "s1",
+      activeSession: busy,
+      sessionDetails: { s1: busy },
+      promptQueue: [],
+      inflightBySession: { s1: 1 },
+    });
+  });
+
+  it("waits in the composer's queue and keeps the running turn live", async () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <I18nProvider>
+          <ChatPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+
+    // The turn whose tool call is still running reads as running.
+    expect(container.textContent).toContain("Работаю");
+    expect(container.textContent).not.toContain("Работал");
+
+    // The queued line rides in the queue above the input...
+    const queue = container.querySelector("[data-prompt-queue]");
+    expect(queue?.textContent).toContain(queuedText);
+    // ...and names the chat it came from, not the reader.
+    expect(queue?.textContent).toContain("chat 212d51b");
+    // ...and is not drawn in the transcript while it waits.
+    expect(container.textContent?.split(queuedText)).toHaveLength(2);
+  }, 20_000);
+});

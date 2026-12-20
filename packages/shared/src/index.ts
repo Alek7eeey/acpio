@@ -3773,6 +3773,13 @@ export interface MessageDto {
 export interface SessionDetailDto extends SessionDto {
   messages: MessageDto[];
   slashCommands?: SlashCommandDto[];
+  /**
+   * User messages waiting in the server's turn queue behind the running turn
+   * (`chat_send` into a busy chat), in the order they will run. They are
+   * already rows of the transcript, but the reader sees them in the composer's
+   * queue until their own turn takes the runtime.
+   */
+  queuedMessageIds?: string[];
 }
 
 // ── Board workspaces: tasks, flow, resources ────────────────────────────────
@@ -3941,6 +3948,9 @@ export type WsServerEvent =
   | { type: "session.updated"; sessionId: string; session: SessionDto }
   | { type: "session.usage"; sessionId: string; usage: AcpUsage }
   | { type: "message.created"; sessionId: string; message: MessageDto }
+  /** The server-side turn queue of a chat changed: prompts waiting behind the
+   *  running turn, in the order they will run. */
+  | { type: "session.queue"; sessionId: string; messageIds: string[] }
   | {
       type: "part.appended";
       sessionId: string;
