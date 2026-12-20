@@ -70,6 +70,14 @@ describe("orchestrator prompt block", () => {
     expect(withOrch.startsWith(plain)).toBe(true);
   });
 
+  it("warns the orchestrator that a workspaces/<ws>@<code> folder may belong to another task", () => {
+    const ru = systemPrompt("ru", "auto", "C:/w", { servers: [] }, "", new Set(), false, false, true, "", "", "", true);
+    const en = systemPrompt("en", "auto", "C:/w", { servers: [] }, "", new Set(), false, false, true, "", "", "", true);
+    expect(ru).toContain("может принадлежать другой задаче");
+    expect(en).toContain("may be held by another task");
+    expect(base()).not.toContain("может принадлежать другой задаче");
+  });
+
   it("keeps the task facts in the head, after the rest — a brief loses them on compaction", () => {
     const plain = base();
     const facts = "Окружение задачи abcdef: `C:/w/workspaces/w@abcdef`, порт 8400.";
