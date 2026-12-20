@@ -2155,21 +2155,20 @@ button.userSlashCmd:focus-visible {
   min-width: 0;
 }
 
-/* A collapsed orchestrator turn still shows the chats it opened — one chip per
-   chat, on the turn's own rail. */
+/* A collapsed orchestrator turn still shows the chats it opened: the same
+   card the turn-done note draws (`.noteMsg`), on the thread's own column.
+   A chat the turn opened is the thread's output, not a sub-item of the work
+   folded behind the header — no rail, no indent. */
 .spawnPeek {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
-  margin-top: 6px;
-  margin-left: 7px;
-  padding-left: 14px;
-  border-left: 1px dashed color-mix(in srgb, var(--text) 18%, transparent);
+  margin-top: 8px;
   min-width: 0;
 }
 
 .spawnPeek > .noteCard {
-  flex: 1 1 100%;
+  width: 100%;
 }
 
 .msgActions {
