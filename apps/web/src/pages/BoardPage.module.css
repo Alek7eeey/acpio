@@ -455,6 +455,43 @@
 /* A folder's block: a head, its form and its cards, spaced like the lane. */
 .group {
   display: block;
+  /* The drop line is drawn on the block itself, as the cards draw theirs. */
+  position: relative;
+}
+
+/* A group carried by its grip dims where it lies, and keeps its actions in
+   sight: the pointer left them the moment the drag began. */
+.groupDragging {
+  opacity: 0.5;
+}
+
+.groupDragging .groupActions {
+  opacity: 1;
+}
+
+/* The slot a group drop would take: the same accent line the chat tree and the
+   cards draw. */
+.groupDropAbove::before,
+.groupDropBelow::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--accent);
+  z-index: 20;
+  pointer-events: none;
+}
+
+/* Inside the block on purpose: the lane's scroller clips what sticks out, and
+   the slot "above the first group" is the top edge of the list itself. */
+.groupDropAbove::before {
+  top: 0;
+}
+
+.groupDropBelow::after {
+  bottom: 0;
 }
 
 .group > * + * {
@@ -535,6 +572,33 @@
 .iconBtn:disabled {
   opacity: 0.3;
   cursor: default;
+}
+
+/* The desktop grip that replaces a group's up/down arrows: the only place the
+   drag starts, so the head's own words and menu stay the head's. */
+.groupGrip {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--text) 45%, var(--text-secondary));
+  cursor: grab;
+  touch-action: none;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.groupGrip svg {
+  display: block;
+}
+
+.groupGrip:hover {
+  background: var(--bg-tertiary);
+  color: var(--text);
 }
 
 .iconStart:hover:not(:disabled) {

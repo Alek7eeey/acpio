@@ -56,6 +56,7 @@ import { COMPOSER_MODES, COMPOSER_MODE_LABEL_KEY, type ComposerMode } from "../l
 import { useShiftModeCycle } from "../lib/useShiftModeCycle";
 import { composerEditShortcuts } from "../lib/editShortcuts";
 import { prefersHotkeyHints } from "../lib/messageHotkeys";
+import { useIsTouchUi } from "../lib/pointerUi";
 import { isTypingKey } from "../lib/menuPosition";
 // The mode palette, read by the card's pill and its switcher alike.
 import "../lib/modeColors.css";
@@ -2726,6 +2727,168 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     void setBoardFolders(boardId, folders);
   };
 
+  /** Touch keeps the arrows; a mouse gets the grip instead. */
+  const isTouchUi = useIsTouchUi();
+  /** Folder group carried by its grip in the Todo lane, and the group it would
+   *  stand above or below on release. */
+  const [draggingGroupCwd, setDraggingGroupCwd] = useState<string | null>(null);
+  const [groupDropHint, setGroupDropHint] = useState<{
+    cwd: string;
+    position: "above" | "below";
+  } | null>(null);
+  /** Board folders as the last render drew them: a group drop commits onto the
+   *  order it releases over, not the one the drag started under. */
+  const boardFoldersRef = useRef<string[]>(board?.folders ?? []);
+  useLayoutEffect(() => {
+    boardFoldersRef.current = board?.folders ?? [];
+  }, [board]);
+
+  /**
+   * Drag a folder group up or down by its grip. The Todo lane draws its groups
+   * in `board.folders` order, so the drop rewrites that one list — the same
+   * write Move up / Move down make.
+   *
+   * The slot is read off the lane's own geometry, not off the element under the
+   * pointer: over the lane's header or the gap between two groups the pointer
+   * still means "above the first" or "below the last", and neither of those
+   * spots is anybody's group. The group whole middle stands below the pointer
+   * takes it above itself; under every middle the carried one goes below the
+   * last. A pointer near the lane's top or bottom edge creeps the list under
+   * it, so a group from the far end of a long board reaches the very top.
+   */
+  const startGroupDrag = (cwd: string) => (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const el = e.currentTarget as HTMLElement;
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    /** The lane the grip stands in, and the scroller its groups ride. */
+    const lane = el.closest("[data-column]") as HTMLElement | null;
+    const scroller = (el.closest("[data-group]")?.parentElement ?? null) as HTMLElement | null;
+    let moved = false;
+    let lastX = startX;
+    let lastY = startY;
+    let over: string | null = null;
+    let position: "above" | "below" | null = null;
+    /** The pending frame of the edge scroll, if any. */
+    let edgeFrame: number | null = null;
+
+    /** Where a release at this point would put the carried group. */
+    const track = (x: number, y: number) => {
+      let next: { cwd: string; position: "above" | "below" } | null = null;
+      const laneBox = lane?.getBoundingClientRect();
+      if (lane && laneBox && x >= laneBox.left && x <= laneBox.right && y >= laneBox.top && y <= laneBox.bottom) {
+        // The carried group is not its own neighbour: the slot is chosen among
+        // the others, which is also what makes a drop onto its own place a
+        // no-op instead of a wrong move.
+        const others = [...lane.querySelectorAll("[data-group]")].filter(
+          (group) => group.getAttribute("data-group") !== cwd,
+        ) as HTMLElement[];
+        for (const group of others) {
+          const rect = group.getBoundingClientRect();
+          if (y < rect.top + rect.height / 2) {
+            next = { cwd: group.getAttribute("data-group") ?? "", position: "above" };
+            break;
+          }
+        }
+        const last = others[others.length - 1];
+        if (!next && last) {
+          next = { cwd: last.getAttribute("data-group") ?? "", position: "below" };
+        }
+      }
+      over = next?.cwd ?? null;
+      position = next?.position ?? null;
+      setGroupDropHint((prev) =>
+        prev && next && prev.cwd === next.cwd && prev.position === next.position ? prev : next,
+      );
+    };
+
+    /** Near the top or bottom edge the list creeps, and the slot follows it
+     *  under a pointer that rests there instead of moving. */
+    const EDGE_ZONE = 56;
+    const EDGE_STEP = 14;
+    const edgeScroll = () => {
+      edgeFrame = null;
+      if (!moved || !scroller || !lane) return;
+      const rect = scroller.getBoundingClientRect();
+      const laneBox = lane.getBoundingClientRect();
+      if (lastX < laneBox.left || lastX > laneBox.right) return;
+      if (lastY < laneBox.top || lastY > laneBox.bottom) return;
+      let dy = 0;
+      if (lastY < rect.top + EDGE_ZONE) dy = -EDGE_STEP;
+      else if (lastY > rect.bottom - EDGE_ZONE) dy = EDGE_STEP;
+      if (!dy) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop = before + dy;
+      track(lastX, lastY);
+      if (scroller.scrollTop !== before) edgeFrame = window.requestAnimationFrame(edgeScroll);
+    };
+
+    const finish = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      if (edgeFrame !== null) window.cancelAnimationFrame(edgeFrame);
+      document.body.style.cursor = "";
+      document.body.style.removeProperty("user-select");
+      document.body.style.removeProperty("-webkit-user-select");
+      setDraggingGroupCwd(null);
+      setGroupDropHint(null);
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (!moved) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+        moved = true;
+        setDraggingGroupCwd(cwd);
+        document.body.style.cursor = "grabbing";
+        // The pointer travels over the head's words as the drag does, and the
+        // browser would paint them blue on the way.
+        document.body.style.setProperty("user-select", "none");
+        document.body.style.setProperty("-webkit-user-select", "none");
+      }
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      track(lastX, lastY);
+      if (edgeFrame === null) edgeFrame = window.requestAnimationFrame(edgeScroll);
+    };
+
+    /** A cancelled gesture (the browser took the pointer over) drops the drag. */
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      finish();
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const targetCwd = over;
+      const side = position;
+      finish();
+      if (!moved || !targetCwd || !side) return;
+      const folders = [...boardFoldersRef.current];
+      const from = folders.indexOf(cwd);
+      if (from < 0) return;
+      folders.splice(from, 1);
+      const to = folders.indexOf(targetCwd);
+      if (to < 0) return;
+      folders.splice(side === "above" ? to : to + 1, 0, cwd);
+      // A drop that lands where the group already stood writes nothing.
+      if (folders.every((item, index) => item === boardFoldersRef.current[index])) return;
+      void setBoardFolders(boardId, folders);
+    };
+
+    // The pointer keeps streaming to the grip when it leaves the 18px handle.
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {
+      // capture is best-effort (the pointer may already be gone)
+    }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  };
+
   const moveTask = (list: SessionDto[], task: SessionDto, dir: -1 | 1) => {
     const from = list.findIndex((item) => item.id === task.id);
     const to = from + dir;
@@ -4437,7 +4600,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                   ) : null}
                   {isTodo
                     ? visibleGroups.map((group, groupIndex) => (
-                        <div key={group.cwd} className={styles.group} data-group={group.cwd}>
+                        <div
+                          key={group.cwd}
+                          className={`${styles.group}${
+                            draggingGroupCwd === group.cwd ? ` ${styles.groupDragging}` : ""
+                          }${
+                            groupDropHint?.cwd === group.cwd
+                              ? groupDropHint.position === "above"
+                                ? ` ${styles.groupDropAbove}`
+                                : ` ${styles.groupDropBelow}`
+                              : ""
+                          }`}
+                          data-group={group.cwd}
+                        >
                           <div
                             className={styles.groupHead}
                             onContextMenu={(e) => openFolderMenu(e, group.cwd, "lane")}
@@ -4451,56 +4626,83 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                             <span className={styles.groupSpacer} />
                             <span className={styles.groupActions}>
                               {!group.loose ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className={styles.iconBtn}
-                                    disabled={groupIndex === 0}
-                                    title={t("chat.moveFolderUp")}
-                                    aria-label={t("chat.moveFolderUp")}
-                                    onClick={() => moveGroup(group.cwd, -1)}
+                                isTouchUi ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className={styles.iconBtn}
+                                      disabled={groupIndex === 0}
+                                      title={t("chat.moveFolderUp")}
+                                      aria-label={t("chat.moveFolderUp")}
+                                      onClick={() => moveGroup(group.cwd, -1)}
+                                    >
+                                      <svg
+                                        width="12"
+                                        height="12"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        aria-hidden
+                                      >
+                                        <path
+                                          d="m6 14 6-6 6 6"
+                                          stroke="currentColor"
+                                          strokeWidth="2"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                        />
+                                      </svg>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={styles.iconBtn}
+                                      disabled={groupIndex === visibleGroups.length - 1}
+                                      title={t("chat.moveFolderDown")}
+                                      aria-label={t("chat.moveFolderDown")}
+                                      onClick={() => moveGroup(group.cwd, 1)}
+                                    >
+                                      <svg
+                                        width="12"
+                                        height="12"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        aria-hidden
+                                      >
+                                        <path
+                                          d="m6 10 6 6 6-6"
+                                          stroke="currentColor"
+                                          strokeWidth="2"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                        />
+                                      </svg>
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span
+                                    className={styles.groupGrip}
+                                    role="button"
+                                    tabIndex={-1}
+                                    data-group-grip={group.cwd}
+                                    title={t("chat.reorderFolder")}
+                                    aria-label={t("chat.reorderFolder")}
+                                    onPointerDown={startGroupDrag(group.cwd)}
                                   >
                                     <svg
-                                      width="12"
-                                      height="12"
-                                      viewBox="0 0 24 24"
-                                      fill="none"
+                                      width="10"
+                                      height="14"
+                                      viewBox="0 0 10 14"
+                                      fill="currentColor"
                                       aria-hidden
                                     >
-                                      <path
-                                        d="m6 14 6-6 6 6"
-                                        stroke="currentColor"
-                                        strokeWidth="2"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                      />
+                                      <circle cx="2.5" cy="2.5" r="1.2" />
+                                      <circle cx="7.5" cy="2.5" r="1.2" />
+                                      <circle cx="2.5" cy="7" r="1.2" />
+                                      <circle cx="7.5" cy="7" r="1.2" />
+                                      <circle cx="2.5" cy="11.5" r="1.2" />
+                                      <circle cx="7.5" cy="11.5" r="1.2" />
                                     </svg>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={styles.iconBtn}
-                                    disabled={groupIndex === visibleGroups.length - 1}
-                                    title={t("chat.moveFolderDown")}
-                                    aria-label={t("chat.moveFolderDown")}
-                                    onClick={() => moveGroup(group.cwd, 1)}
-                                  >
-                                    <svg
-                                      width="12"
-                                      height="12"
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      aria-hidden
-                                    >
-                                      <path
-                                        d="m6 10 6 6 6-6"
-                                        stroke="currentColor"
-                                        strokeWidth="2"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                      />
-                                    </svg>
-                                  </button>
-                                </>
+                                  </span>
+                                )
                               ) : null}
                               <button
                                 type="button"

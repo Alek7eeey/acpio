@@ -79,6 +79,8 @@ const apiMock = vi.hoisted(() => {
     // The files a reader copied in the file manager, named by the server: the
     // browser hides a copied file list from every script.
     clipboardFiles: vi.fn(async () => ({ files: [] as Array<{ name: string; path: string }> })),
+    // Reordering the board's folders answers with the list it just wrote.
+    setBoardFolders: vi.fn(async (_id: string, cwds: string[]) => ({ ok: true, folders: cwds })),
     // Workspaces of the board's folders: the stage badges and the flow view read them.
     listWorkspaces: vi.fn(async () => [] as unknown[]),
     // The peek's task inspector: no task row behind the seeded card.
@@ -470,6 +472,78 @@ describe("BoardPage Todo drag and drop", () => {
       ["t1", 0],
       ["t2", 1],
       ["t9", 0],
+    ]);
+  });
+});
+
+describe("BoardPage group grip", () => {
+  /** jsdom measures nothing: the lane, its scroller and the groups are handed
+   *  boxes so the drop slot can be read off the geometry, as the browser does. */
+  const rect = (top: number, height: number, width = 300) =>
+    ({
+      top,
+      bottom: top + height,
+      left: 0,
+      right: width,
+      width,
+      height,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  // Desktop has no arrows on a project group: the grip beside the + is the
+  // handle. The pointer aimed at the lane's very top — over its header, where
+  // no group stands — must still mean "above the first one".
+  it("carries a folder's group to the very top by its grip", async () => {
+    useAppStore.setState({
+      boards: [{ ...board, folders: ["/projects/app", "/projects/other"] }],
+      boardSessions: [],
+    });
+    const { container } = renderBoard();
+    await waitFor(() => expect(container.querySelectorAll("[data-group]")).toHaveLength(2));
+    const groups = [...container.querySelectorAll("[data-group]")] as HTMLElement[];
+    // The arrows belong to touch; a mouse gets the grip.
+    expect(screen.queryByLabelText("Move up")).toBeNull();
+    const grip = container.querySelector('[data-group-grip="/projects/other"]') as HTMLElement;
+
+    // The header stands 40px above the scroller that holds the two groups.
+    const lane = container.querySelector('[data-column="todo"]') as HTMLElement;
+    const scroller = groups[0]!.parentElement as HTMLElement;
+    lane.getBoundingClientRect = () => rect(-40, 840);
+    scroller.getBoundingClientRect = () => rect(0, 800);
+    groups[0]!.getBoundingClientRect = () => rect(0, 80);
+    groups[1]!.getBoundingClientRect = () => rect(88, 80);
+
+    fireEvent.pointerDown(grip, {
+      pointerId: 1,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(window, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: -20,
+    });
+    fireEvent.pointerUp(window, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: -20,
+    });
+
+    await waitFor(() =>
+      expect(apiMock.setBoardFolders).toHaveBeenCalledWith("b1", [
+        "/projects/other",
+        "/projects/app",
+      ]),
+    );
+    expect(useAppStore.getState().boards[0]?.folders).toEqual([
+      "/projects/other",
+      "/projects/app",
     ]);
   });
 });
