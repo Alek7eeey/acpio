@@ -4435,6 +4435,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           updatedAt: s.updatedAt,
         };
       });
+      // A chat the server opened on its own — the orchestrator's `spawn_chat` or
+      // a stage chat — is in no list this tab ever loaded: its first frame is
+      // the one that claims its turn. Dropping it left the orchestrator's
+      // history without the chat it had just opened (the chip draws that chat's
+      // card from this list, and an unknown id has no title to draw).
+      if (listedBefore === undefined && !session.boardId) nextSessions.push(session);
       const sessionsChanged = nextSessions.some((s, i) => s !== state.sessions[i]);
 
       // Keep the same activeSession reference when only the tree sort key

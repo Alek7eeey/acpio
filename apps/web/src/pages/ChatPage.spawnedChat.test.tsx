@@ -236,6 +236,32 @@ describe("a chat opened from the orchestrator's transcript", () => {
     expect(await screen.findByText(/Аналитика · README/)).toBeTruthy();
   }, 20_000);
 
+  it("a chat the server opened reaches the history without a reload", async () => {
+    mount([
+      toolCall(
+        "c6",
+        "stage_move",
+        `Стадия rev → dev («Разработка»). Открыт чат стадии ${CHAT_ID}; окончание хода придёт отдельным сообщением.`,
+      ),
+    ]);
+    // This tab was open before the orchestrator opened the chat, so its list
+    // never carried the row: the server announces it only on the frame that
+    // claims the chat's first turn.
+    const child = detail([], CHAT_ID, "Аналитика · README");
+    const { messages: _messages, ...childRow } = child;
+    useAppStore.setState({ sessions: [useAppStore.getState().sessions[0]!] });
+    renderChat();
+    expect(screen.queryByText(/Аналитика · README/)).toBeNull();
+
+    useAppStore.getState().handleWsEvent({
+      type: "session.updated",
+      sessionId: CHAT_ID,
+      session: { ...childRow, status: "running" },
+    });
+
+    expect(await screen.findByText(/Аналитика · README/)).toBeTruthy();
+  }, 20_000);
+
   it("a refused spawn shows no chip", async () => {
     mount([toolCall("c3", "spawn_chat", "лимит дочерних чатов оркестратора: 2")]);
     const { container } = renderChat();
