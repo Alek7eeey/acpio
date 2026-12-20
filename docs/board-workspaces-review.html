@@ -280,7 +280,7 @@
 <table>
   <tr><th>Группа</th><th>Тул</th><th>Что делает</th></tr>
   <tr><td rowspan="5">Чаты</td><td><code>spawn_chat</code></td><td>дочерний чат с <code>parentSessionId</code>; cwd — окружение задачи или папка воркспейса; текст первым ходом (<code>origin: chat:&lt;id&gt;</code>)</td></tr>
-  <tr><td><code>chat_send</code></td><td>сообщение в дочерний чат (<code>delivery: queue</code>)</td></tr>
+  <tr><td><code>chat_send</code></td><td>сообщение в дочерний чат: <code>delivery: queue</code> (по умолчанию, ждёт конца хода) или <code>steer</code> — прервать идущий ход и доставить сейчас</td></tr>
   <tr><td><code>chat_wait</code></td><td>дождаться конца хода ребёнка</td></tr>
   <tr><td><code>chat_result</code></td><td>итог/отчёт ребёнка</td></tr>
   <tr><td><code>chat_read</code></td><td>прочитать ленту ребёнка</td></tr>

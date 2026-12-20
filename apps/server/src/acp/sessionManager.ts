@@ -2542,14 +2542,14 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
     return requireTask();
   };
   const envCwd = async (t: BoardTaskDto) => (await boardWs.taskEnv(t.id))?.path ?? t.cwd;
-  const startChat = (chatId: string, text: string, chat: { provider: AgentProvider; cwd: string; mode: AgentMode; model?: string; modelParams?: Record<string, string> }, origin: string) => {
+  const startChat = (chatId: string, text: string, chat: { provider: AgentProvider; cwd: string; mode: AgentMode; model?: string; modelParams?: Record<string, string> }, origin: string, delivery: PromptDelivery = "queue") => {
     void runPrompt(chatId, text, {
       provider: chat.provider,
       cwd: chat.cwd,
       mode: chat.mode,
       ...(chat.model ? { model: chat.model } : {}),
       ...(chat.modelParams && Object.keys(chat.modelParams).length ? { modelParams: chat.modelParams } : {}),
-      delivery: "queue",
+      delivery,
       origin,
     }).catch((err) => console.warn(`[board] chat ${chatId} prompt failed:`, err));
   };
@@ -2615,8 +2615,16 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       if (!chat) throw new Error(`чата ${chatId} нет`);
       if (chat.taskId !== t.id) throw new Error(`чат ${chatId} не принадлежит задаче ${t.id}`);
       const text = boardStr(params.text, "text");
-      startChat(chatId, text, { provider: chat.provider, cwd: chat.cwd, mode: chat.mode, model: chat.model ?? undefined, modelParams: chat.modelParams ?? undefined }, `chat:${sessionId}`);
-      return { text: `Отправлено чату ${chatId}; окончание хода придёт отдельным сообщением.` };
+      // The orchestrator chooses between waiting for the chat's running turn
+      // (`queue`, the default) and interrupting it to be heard at once.
+      const delivery: PromptDelivery = params.delivery === "steer" ? "steer" : "queue";
+      startChat(chatId, text, { provider: chat.provider, cwd: chat.cwd, mode: chat.mode, model: chat.model ?? undefined, modelParams: chat.modelParams ?? undefined }, `chat:${sessionId}`, delivery);
+      return {
+        text:
+          delivery === "steer"
+            ? `Отправлено чату ${chatId} с прерыванием идущего хода; окончание хода придёт отдельным сообщением.`
+            : `Отправлено чату ${chatId}; окончание хода придёт отдельным сообщением.`,
+      };
     }
     case "chat_result": {
       const chatId = boardStr(params.chatId, "chatId");

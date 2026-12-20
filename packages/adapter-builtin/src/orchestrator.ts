@@ -74,10 +74,18 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   const chatSend = tool({
     description:
       "Send a message to a chat of this task (it continues its work from where it is). When its turn ends a note " +
-      "arrives here on its own.",
+      "arrives here on its own. By default the message waits in the chat's queue until its running turn ends; " +
+      "`delivery: \"steer\"` interrupts that turn and delivers the message at once — what the chat was doing is stopped, " +
+      "so reserve it for a change of plan rather than an addition.",
     inputSchema: z.object({
       chatId: z.string(),
       text: z.string(),
+      delivery: z
+        .enum(["queue", "steer"])
+        .optional()
+        .describe(
+          "`queue` (default): wait until the chat's current turn ends. `steer`: interrupt the running turn and send now.",
+        ),
     }),
     execute: async (input) => call({ op: "chat_send", ...input }),
   });
