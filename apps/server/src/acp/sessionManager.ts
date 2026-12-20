@@ -1157,6 +1157,10 @@ async function bootAcp(
   });
 
   const startClient = async (mode: RestoreMode): Promise<AcpClient> => {
+    // Torn down while bootAcp was still reading settings and history: a
+    // disposed runtime must not spawn an agent for a chat that is gone (its
+    // folder is usually gone with it, and a cwd error would read as a fault).
+    if (rt.disposing) throw new AcpClosedError();
     const adapter = getAdapter(opts.provider);
     // The live getter is what lets a settings knob (built-in agent context
     // management) reach a chat that is already running.
@@ -1404,9 +1408,15 @@ async function bootAcp(
       rt.clientReady = null;
       // A runtime torn down on purpose kills its client mid-boot, so the boot
       // fails with our own exit: a shutdown, not an agent that could not start.
+      // The dispose may also land before the client exists, and then the boot
+      // rejects with whatever it hit next (a cwd that went with the chat);
+      // either way the caller must read it as the shutdown it is.
       // Leave it unlogged and let the caller see the rejection — booting a
       // fresh session for a chat that is closing would be worse than useless.
-      if (rt.disposing) throw err;
+      if (rt.disposing) {
+        if (err instanceof AcpClosedError) throw err;
+        throw new AcpClosedError(err instanceof Error ? err.message : undefined);
+      }
       const locale = (await getSettings()).locale ?? "en";
       // Restore is best-effort: an unknown/removed agent session, a CLI build
       // without the capability, or a broken replay must never brick the chat —

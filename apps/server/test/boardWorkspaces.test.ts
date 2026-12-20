@@ -10,6 +10,9 @@ import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import type { FlowBody, SessionDto, TaskDetailDto, WorkspaceDto } from "@acpio/shared";
 import { buildApp, useResetDb } from "./test-utils.js";
+import { db } from "../src/db/client.js";
+import { sessions as sessionsTable } from "../src/db/schema.js";
+import { disposeRuntime } from "../src/acp/sessionManager.js";
 import * as boardWs from "../src/services/boardWorkspaces.js";
 import { enrichBoardCards } from "../src/services/boardCards.js";
 import { listBoardSessions } from "../src/services/sessions.js";
@@ -56,6 +59,10 @@ describe("board workspaces", () => {
   // After `buildApp` — the wipe needs the tables the schema just created.
   useResetDb();
   afterEach(async () => {
+    // A plain chat opened here fires a warm-up that outlives the test: dispose
+    // its runtime while the folder is still there, or the late warm failure
+    // logs after the worker has gone (EnvironmentTeardownError).
+    for (const row of await db.select({ id: sessionsTable.id }).from(sessionsTable)) disposeRuntime(row.id);
     await app.close();
     if (prevContextRoot === undefined) delete process.env.ACPIO_TASK_CONTEXT_DIR;
     else process.env.ACPIO_TASK_CONTEXT_DIR = prevContextRoot;
