@@ -2842,14 +2842,7 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
           onCreateBoard={async (name) => {
             const board = await createBoard(name);
             setFolderPicker(null);
-            if (board) {
-              // A fresh board lands at the bottom of the tree, below folders.
-              const tokens = movableTreeTokens().filter(
-                (token) => !(token.kind === "board" && token.id === board.id),
-              );
-              void persistBoardSlots([...tokens, { kind: "board", id: board.id }]);
-              navigate(`/board/${board.id}`);
-            }
+            if (board) navigate(`/board/${board.id}`);
           }}
           onOpenExisting={async (row) => {
             setFolderPicker(null);

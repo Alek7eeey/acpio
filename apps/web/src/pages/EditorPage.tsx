@@ -59,6 +59,9 @@ import { TsLsp, languageIdOf, uriToRelPath, type LspLocation } from "../lib/tsLs
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import type { GitChangedFileDto } from "@acpio/shared";
 import { FileGlyph } from "../components/FileGlyph";
+import { FileViewer } from "../components/FileViewer";
+import { MediaDiff } from "../components/MediaDiff";
+import { canOpenInEditor } from "../lib/fileOpen";
 import { useAppStore } from "../lib/store";
 import { showToast } from "../lib/toast";
 import { useOutsidePointerClose } from "../lib/useOutsidePointerClose";
@@ -804,6 +807,8 @@ export function EditorPage({
   } | null>(null);
   const [changeMenu, setChangeMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tab: EditorTab } | null>(null);
+  /** A non-text file opened from the tree: the viewer, not a buffer of its bytes. */
+  const [viewing, setViewing] = useState<{ name: string; url: string; size: number } | null>(null);
   // A request to show a path in the tree: `seq` makes a repeated request act.
   const [reveal, setReveal] = useState<{ path: string; seq: number } | null>(null);
   const revealSeq = useRef(0);
@@ -1202,6 +1207,19 @@ export function EditorPage({
   }, []);
   const openFile = useCallback(
     async (path: string, line?: number, col?: number) => {
+      // A picture, a PDF, an office document or an archive has no text to edit:
+      // the viewer draws it, as a chat attachment opens. Reading it here would
+      // put its bytes in a buffer and write that back as UTF-8 on save.
+      if (!canOpenInEditor(path)) {
+        const sid = sessionRef.current;
+        if (!sid) return;
+        setViewing({
+          name: path.split("/").pop() ?? path,
+          url: `/api/sessions/${encodeURIComponent(sid)}/file?path=${encodeURIComponent(absOf(rootRef.current, path))}&inline=1`,
+          size: 0,
+        });
+        return;
+      }
       if (!(await ensureDocument(path))) return;
       const tab = tabs.find((t) => t.kind === "file" && t.path === path);
       const target: EditorTab = tab ?? { path, kind: "file", pinned: false };
@@ -1331,6 +1349,20 @@ export function EditorPage({
   const openDiff = useCallback(
     async (path: string) => {
       if (!sessionId || !changes) return;
+      const tab: EditorTab = tabs.find((t) => t.kind === "diff" && t.path === path) ?? {
+        path,
+        kind: "diff",
+        pinned: false,
+      };
+      // No text to diff: the viewer draws the change from the git byte route,
+      // the way the chat's git panel does. Opening it in the code pane would
+      // read a picture or an archive as UTF-8 and save the garbage back.
+      if (!canOpenInEditor(path)) {
+        addTab(tab);
+        activeRef.current = path;
+        setActiveKey(tabKey(tab));
+        return;
+      }
       try {
         // The ordinary open first: the tab, the language server and the linter,
         // exactly as a plain open would give them.
@@ -1341,11 +1373,6 @@ export function EditorPage({
         if (!statesRef.current.has(path)) return;
         const base = await api.gitFileText(sessionId, paneToRepo(changes.root, root, path));
         diffBaseRef.current.set(path, base.text);
-        const tab: EditorTab = tabs.find((t) => t.kind === "diff" && t.path === path) ?? {
-          path,
-          kind: "diff",
-          pinned: false,
-        };
         addTab(tab);
         activeRef.current = path;
         setActiveKey(tabKey(tab));
@@ -1370,7 +1397,7 @@ export function EditorPage({
   // the tree does, or the pane shows an empty file.
   const selectTab = useCallback(
     (tab: EditorTab, line?: number, col?: number) => {
-      if (tab.kind === "diff" && !diffBaseRef.current.has(tab.path)) {
+      if (tab.kind === "diff" && canOpenInEditor(tab.path) && !diffBaseRef.current.has(tab.path)) {
         void openDiff(tab.path);
         return;
       }
@@ -1534,7 +1561,7 @@ export function EditorPage({
   useEffect(() => {
     const active = tabs.find((tab) => tabKey(tab) === activeKey);
     if (!active || active.kind !== "diff" || !sessionId || !changes) return;
-    if (diffBaseRef.current.has(active.path)) return;
+    if (!canOpenInEditor(active.path) || diffBaseRef.current.has(active.path)) return;
     void openDiff(active.path);
   }, [activeKey, changes, openDiff, sessionId, tabs]);
 
@@ -2316,8 +2343,22 @@ export function EditorPage({
             </div>
           ) : null}
           {/* MergeView mounts here: revision on the left, editable copy on the right. */}
-          {diff ? <div className={styles.mergeHost} ref={mergeHostRef} /> : null}
           {diff ? (
+            canOpenInEditor(diff.path) ? (
+              <div className={styles.mergeHost} ref={mergeHostRef} />
+            ) : changes && sessionId ? (
+              /* A changed file with no text: the same viewer the chat's git
+                 panel draws it with, both sides read from the git byte route. */
+              <div className={styles.mediaHost}>
+                <MediaDiff
+                  sessionId={sessionId}
+                  root={changes.root}
+                  path={paneToRepo(changes.root, root, diff.path)}
+                />
+              </div>
+            ) : null
+          ) : null}
+          {diff && canOpenInEditor(diff.path) ? (
             <div className={styles.diffMode} role="group" aria-label="Вид изменений">
               <button
                 type="button"
@@ -2554,6 +2595,13 @@ export function EditorPage({
             })
           : null}
       </footer>
+
+      {viewing
+        ? createPortal(
+            <FileViewer file={viewing} onClose={() => setViewing(null)} />,
+            document.body,
+          )
+        : null}
 
       {tabMenu
         ? createPortal(

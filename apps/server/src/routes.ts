@@ -124,6 +124,7 @@ import {
   reorderBoardColumns,
   setBoardFolderAutoRun,
   setBoardFolderTag,
+  setBoardFolderWaitQueue,
   setBoardFolders,
   updateBoard,
   updateBoardColumn,
@@ -1436,6 +1437,16 @@ export async function registerRoutes(app: FastifyInstance) {
     const folderAutoRun = await setBoardFolderAutoRun(id, body.cwd, body.autoRun);
     if (folderAutoRun === null) return reply.code(404).send({ error: "Not found" });
     return { ok: true, folderAutoRun };
+  });
+  // Whether a prompt typed in a Wait card joins the folder's queue.
+  app.put("/api/boards/:id/folders/wait-queue", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({ cwd: z.string().min(1).max(4096), waitQueue: z.boolean() })
+      .parse(req.body ?? {});
+    const folderWaitQueue = await setBoardFolderWaitQueue(id, body.cwd, body.waitQueue);
+    if (folderWaitQueue === null) return reply.code(404).send({ error: "Not found" });
+    return { ok: true, folderWaitQueue };
   });
   // A board's columns: the four stage homes (seeded with the board) plus the
   // lanes the reader adds. Every write answers with the board as it stands.

@@ -73,6 +73,7 @@ import {
   mergeSlashCommands,
 } from "../lib/slashCommands";
 import { toggleBoardAutoStart, useBoardAutoStart } from "../lib/boardAutoStart";
+import { boardFolderHoldsWaitPrompt } from "../lib/boardFolderQueue";
 import { harnessLabel, isAgentUsable, pickCreateProvider } from "../lib/harness";
 import { useT } from "../lib/i18n";
 import { folderLabel } from "../lib/pathSegments";
@@ -1708,7 +1709,12 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const folderTags = board?.folderTags ?? {};
   /** Folders whose tasks run one after another, keyed by canonical cwd. */
   const folderAutoRun = board?.folderAutoRun;
+  /** Folders whose Wait prompts wait behind the folder's running task. */
+  const folderWaitQueue = board?.folderWaitQueue;
   const tasks = useAppStore((s) => s.boardSessions);
+  const inflightBySession = useAppStore((s) => s.inflightBySession);
+  const promptQueue = useAppStore((s) => s.promptQueue);
+  const removeQueuedPrompt = useAppStore((s) => s.removeQueuedPrompt);
   const defaultCwd = useAppStore((s) => s.settings.defaultCwd ?? "");
   const preferredProvider = useAppStore((s) => s.settings.defaultProvider ?? null);
   /** What a card's model chip falls back to while nothing is pinned to it. */
@@ -1744,6 +1750,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const setBoardFolders = useAppStore((s) => s.setBoardFolders);
   const setBoardFolderTag = useAppStore((s) => s.setBoardFolderTag);
   const setBoardFolderAutoRun = useAppStore((s) => s.setBoardFolderAutoRun);
+  const setBoardFolderWaitQueue = useAppStore((s) => s.setBoardFolderWaitQueue);
   const reorderBoardTasks = useAppStore((s) => s.reorderBoardTasks);
   const selectSession = useAppStore((s) => s.selectSession);
   const sendPrompt = useAppStore((s) => s.sendPrompt);
@@ -1801,12 +1808,21 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     loadWorkspaces();
   }, [loadWorkspaces, boardId, board?.folders.length]);
 
-  const [filterCwd, setFilterCwdState] = useState<string | null>(() =>
-    boardId ? boardFilterCwd[boardId] ?? null : null,
-  );
-  /** Narrowing the rail outlives a trip to a task's chat and back. */
+  /**
+   * The rail's narrowing belongs to its board: the store keeps the last pick
+   * per board (the browser keeps the map across a reload), so switching boards
+   * lands on the new board's own folder — or all projects.
+   */
+  const savedFilterCwd = boardId ? boardFilterCwd[boardId] ?? null : null;
+  // A folder the board no longer holds and no card of it is left cannot narrow it.
+  const filterCwd =
+    savedFilterCwd &&
+    board &&
+    !board.folders.includes(savedFilterCwd) &&
+    !tasks.some((task) => task.cwd === savedFilterCwd)
+      ? null
+      : savedFilterCwd;
   const setFilterCwd = (cwd: string | null) => {
-    setFilterCwdState(cwd);
     if (boardId) setBoardFilterCwd(boardId, cwd);
   };
   const [newTaskForm, setNewTaskForm] = useState<NewTaskForm | null>(() => {
@@ -2580,6 +2596,17 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const queuedRef = useRef(new Set<string>());
 
   /**
+   * A folder is busy while one of its tasks runs — or a prompt for one has
+   * just gone out (the turn is on the wire, the card still reads idle).
+   */
+  const folderBusy = (cwd: string) =>
+    tasks.some(
+      (task) =>
+        task.cwd === cwd &&
+        (task.status === "running" || (inflightBySession[task.id] ?? 0) > 0),
+    );
+
+  /**
    * Folder queue: with "run one after another" switched on for a folder, its
    * Todo cards start by themselves, top to bottom — one at a time, each next
    * one leaving as soon as the folder's running task stops. A card handed over
@@ -2591,9 +2618,18 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   useEffect(() => {
     if (!tasksReady || !board) return;
     for (const cwd of board.folders) {
-      if (!folderAutoRun?.[cwd]) continue;
       // One at a time: the folder waits for the task still running in it.
-      if (tasks.some((task) => task.cwd === cwd && task.status === "running")) continue;
+      if (folderBusy(cwd)) continue;
+      // A prompt the reader typed in a card and the folder queue holds goes
+      // before the queue's own Todo cards: the reader is waiting for that turn.
+      if (
+        promptQueue.some((item) =>
+          tasks.some((task) => task.id === item.sessionId && task.cwd === cwd),
+        )
+      ) {
+        continue;
+      }
+      if (!folderAutoRun?.[cwd]) continue;
       const next = groups.find((group) => group.cwd === cwd)?.tasks[0];
       if (!next || queuedRef.current.has(next.id)) continue;
       // A card with no text has nothing to send — it waits for the user.
@@ -2601,7 +2637,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
       queuedRef.current.add(next.id);
       void startTask(next).catch(() => queuedRef.current.delete(next.id));
     }
-  }, [board, folderAutoRun, groups, startTask, tasks, tasksReady]);
+  }, [board, folderAutoRun, groups, inflightBySession, promptQueue, startTask, tasks, tasksReady]);
 
   const submitNewTask = useCallback(
     async (
@@ -3659,12 +3695,26 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   };
 
   /**
-   * Marker on a folder whose tasks run one after another: the switch itself
-   * lives in the folder menu, this says at a glance that the queue is armed.
+   * Marker on a folder with a queue armed: the switches themselves live in the
+   * folder menu, this says at a glance which of them holds the queue.
    */
-  const renderQueueBadge = (cwd: string) =>
-    folderAutoRun?.[cwd] ? (
-      <span className={styles.queueBadge} title={t("chat.boardFolderQueue")} aria-hidden>
+  const renderQueueBadge = (cwd: string) => {
+    const queue = folderAutoRun?.[cwd] === true;
+    const waitQueue = folderWaitQueue?.[cwd] === true;
+    if (!queue && !waitQueue) return null;
+    const title = [
+      queue ? t("chat.boardFolderQueue") : null,
+      waitQueue ? t("chat.boardFolderWaitQueue") : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <span
+        className={styles.queueBadge}
+        title={title}
+        data-queue-badge={queue ? (waitQueue ? "both" : "tasks") : "wait"}
+        aria-hidden
+      >
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
           <path
             d="M4 7h11M4 12h11M4 17h7"
@@ -3675,7 +3725,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           <path d="M17 11v7l6-3.5-6-3.5Z" fill="currentColor" />
         </svg>
       </span>
-    ) : null;
+    );
+  };
 
   /** The name a lane wears: the reader's own, or a stage home's built-in one. */
   const columnTitle = (column: BoardColumnDto) =>
@@ -3757,6 +3808,16 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     // With the headline taken by a refined title the first message is a second
     // block the board setting may drop; without a headline it *is* the card.
     const showFirstMessage = !headline || boardShowFirstMessage;
+    // Where a prompt typed here lands: the folder queue can hold it behind the
+    // folder's running task, and the entry says so before the words are sent.
+    const waitQueueOn = folderWaitQueue?.[task.cwd] === true;
+    const willQueue =
+      waitQueueOn &&
+      boardFolderHoldsWaitPrompt(
+        { boards: board ? [board] : [], boardSessions: tasks, inflightBySession },
+        task.id,
+      );
+    const queuedPrompts = promptQueue.filter((item) => item.sessionId === task.id);
     return (
       <article
         key={task.id}
@@ -4105,6 +4166,12 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 }
               }}
             />
+            {waitQueueOn ? (
+              <span className={styles.promptRoute} data-prompt-route={willQueue ? "queue" : "now"}>
+                <span className={styles.queueDot} aria-hidden />
+                {willQueue ? t("chat.boardPromptWillQueue") : t("chat.boardPromptStartsNow")}
+              </span>
+            ) : null}
             <div className={styles.composerActions}>
               <button type="button" className={styles.ghostBtn} onClick={cancelPromptEntry}>
                 {t("common.cancel")}
@@ -4115,11 +4182,38 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 disabled={!promptDraft.trim() || sendingPrompt}
                 onClick={() => void submitPrompt(task)}
               >
-                {t("common.send")}
+                {willQueue ? t("chat.boardSendToQueue") : t("common.send")}
               </button>
             </div>
           </div>
         ) : null}
+        {queuedPrompts.map((item) => (
+          /* A prompt the folder queue holds: the card stays in Wait and says
+             the words are waiting their turn, with a way to take them back. */
+          <span
+            key={item.id}
+            className={styles.queuedRow}
+            title={item.text}
+            data-queued-prompt=""
+          >
+            <span className={styles.queueDot} aria-hidden />
+            <span className={styles.queuedText}>
+              {t("chat.boardQueuedPrompt")}: {item.text}
+            </span>
+            <button
+              type="button"
+              className={styles.queuedCancel}
+              aria-label={t("chat.boardQueuedPromptRemove")}
+              title={t("chat.boardQueuedPromptRemove")}
+              onClick={(e) => {
+                e.stopPropagation();
+                removeQueuedPrompt(item.id);
+              }}
+            >
+              ×
+            </button>
+          </span>
+        ))}
         {task.status === "running" ? (
           <span className={styles.liveRow}>
             <span className={styles.pulse} aria-hidden />
@@ -5419,6 +5513,31 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               }}
             >
               {t("chat.boardFolderQueue")}
+              <span className={`${styles.switchTrack} ${styles.switchTrackEnd}`} aria-hidden>
+                <span className={styles.switchKnob} />
+              </span>
+            </button>
+            {/* The queue's second switch: a prompt typed in a Wait card waits
+                for the folder's running task instead of starting beside it. */}
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={folderWaitQueue?.[folderMenu.cwd] === true}
+              className={`${styles.menuItem} ${
+                folderWaitQueue?.[folderMenu.cwd]
+                  ? `${styles.menuToggleOn} ${styles.switchOn}`
+                  : ""
+              }`}
+              title={t("chat.boardFolderWaitQueueHint")}
+              data-folder-wait-queue=""
+              onClick={() => {
+                const cwd = folderMenu.cwd;
+                const next = !folderWaitQueue?.[cwd];
+                setFolderMenu(null);
+                void setBoardFolderWaitQueue(boardId, cwd, next);
+              }}
+            >
+              {t("chat.boardFolderWaitQueue")}
               <span className={`${styles.switchTrack} ${styles.switchTrackEnd}`} aria-hidden>
                 <span className={styles.switchKnob} />
               </span>

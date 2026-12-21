@@ -200,6 +200,13 @@ export async function ensureSchema() {
     if (!isDuplicateColumn(err)) throw err;
   }
 
+  // A prompt typed in a Wait card joins the folder's queue, off by default.
+  try {
+    db.run(sql`ALTER TABLE board_folders ADD COLUMN wait_queue INTEGER NOT NULL DEFAULT 0`);
+  } catch (err) {
+    if (!isDuplicateColumn(err)) throw err;
+  }
+
   // Columns are the board's own data: the four stage homes plus the lanes the
   // reader adds. A board that has none is seeded on its first read
   // (ensureBoardColumns), so an older database upgrades without a migration.

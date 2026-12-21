@@ -52,6 +52,9 @@ describe("canOpenInEditor", () => {
     expect(canOpenInEditor("E:/a/notes.md")).toBe(true);
     expect(canOpenInEditor("E:/a/shot.PNG")).toBe(false);
     expect(canOpenInEditor("E:/a/archive.zip")).toBe(false);
+    // An archive whose extension the attach dialog already names: no text
+    // buffer either, or the viewer's card is never reached.
+    expect(canOpenInEditor("E:/a/backup.tar.xz")).toBe(false);
   });
 });
 

@@ -794,6 +794,27 @@ describe("a landed file that is not a picture", () => {
     expect(useAppStore.getState().editorReveal?.rel).toBe(".acpio-attachments/s1/notes.txt");
     expect(screen.queryByLabelText("Просмотр файла")).toBeNull();
   });
+
+  // An archive the attach dialog itself calls an archive is never text: a
+  // `.xz` the editor would have opened as UTF-8 stays in the viewer's card,
+  // even where the reader sends text clicks to the code pane.
+  it("opens an archive in the viewer, not the code pane", async () => {
+    const detail = landedFileSession("backup.tar.xz", "E:/proj/.acpio-attachments/s1/backup.tar.xz");
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, locale: "ru" as const, fileOpenTarget: "editor", editorSplit: "left" },
+      sessions: [detail],
+      activeSession: detail,
+      sessionDetails: { s1: detail },
+      editorReveal: null,
+    });
+
+    const { container } = renderComposer();
+    fireEvent.click(container.querySelector(`.${styles.userFileChip}`)!);
+
+    const viewer = await screen.findByLabelText("Просмотр файла");
+    expect(viewer.textContent).toContain("Браузер этот формат не показывает");
+    expect(useAppStore.getState().editorReveal).toBeNull();
+  });
 });
 
 // The report: a 16 MB log («largeWindows1251_3.txt») was refused in the chat

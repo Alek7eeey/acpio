@@ -71,6 +71,7 @@ import {
   setComposerDraftPersistSink,
 } from "./composerDrafts";
 import { readStoredPromptQueue, writeStoredPromptQueue } from "./promptQueueStorage";
+import { boardFolderHoldsWaitPrompt } from "./boardFolderQueue";
 import {
   readComposerModes,
   storeComposerMode,
@@ -102,6 +103,8 @@ const SIDEBAR_OPEN_KEY = "acpio.sidebarOpen.v1";
 const SETTINGS_SIDEBAR_OPEN_KEY = "acpio.sidebarOpen.settings.v1";
 /** The board's project rail folds on its own, and stays folded across a reload. */
 const BOARD_RAIL_OPEN_KEY = "acpio.boardRailOpen.v1";
+/** The folder each board's rail was narrowed to — remembered by the browser. */
+const BOARD_FILTER_CWD_KEY = "acpio.boardFilterCwd.v1";
 
 /** Which sidebar the live `sidebarOpen` flag describes. */
 export type SidebarPanel = "tree" | "settings";
@@ -283,6 +286,8 @@ type AppState = {
   setBoardFolderTag: (id: string, cwd: string, tag: string) => Promise<void>;
   /** Board folder task queue: start its tasks one after another, top to bottom. */
   setBoardFolderAutoRun: (id: string, cwd: string, autoRun: boolean) => Promise<void>;
+  /** Board folder queue for Wait prompts: they wait behind the running task. */
+  setBoardFolderWaitQueue: (id: string, cwd: string, waitQueue: boolean) => Promise<void>;
   /** The board's own columns: the four stage homes plus the reader's lanes. */
   addBoardColumn: (
     id: string,
@@ -412,7 +417,8 @@ type AppState = {
   setOpenBoardId: (id: string | null) => void;
   /**
    * The folder each board's rail was narrowed to. The board page unmounts on
-   * the way to a task's chat, so a trip there and back would lose the choice.
+   * the way to a task's chat, and the browser keeps the map across a reload,
+   * so a board opens on the folder it was left on.
    */
   boardFilterCwd: Record<string, string | null>;
   setBoardFilterCwd: (boardId: string, cwd: string | null) => void;
@@ -1982,6 +1988,35 @@ function writeStoredBoardRailOpen(open: boolean) {
   }
 }
 
+/**
+ * The folder each board's rail was narrowed to, per board: a switched-to board
+ * opens on its own last pick — or all projects — instead of the filter the
+ * board left on screen.
+ */
+function readStoredBoardFilterCwd(): Record<string, string | null> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(BOARD_FILTER_CWD_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, string | null> = {};
+    for (const [boardId, cwd] of Object.entries(parsed as Record<string, unknown>)) {
+      // All projects is the absence of a folder, so only a name is kept.
+      if (boardId && typeof cwd === "string" && cwd) out[boardId] = cwd;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredBoardFilterCwd(map: Record<string, string | null>) {
+  try {
+    const kept = Object.entries(map).filter(([, cwd]) => typeof cwd === "string" && cwd);
+    localStorage.setItem(BOARD_FILTER_CWD_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // A browser that refuses storage only loses the pick on reload.
+  }
+}
+
 /** Mirror of {@link readStoredSidebarOpen} — mobile sheet toggles are not kept. */
 function writeStoredSidebarOpen(panel: SidebarPanel, open: boolean) {
   if (typeof window === "undefined" || window.innerWidth < 900) return;
@@ -2261,9 +2296,14 @@ export const useAppStore = create<AppState>((set, get) => ({
                 folderTags: Object.fromEntries(
                   Object.entries(b.folderTags ?? {}).filter(([cwd]) => res.folders.includes(cwd)),
                 ),
-                // ...and so does its task queue switch.
+                // ...and so do its task queue switches.
                 folderAutoRun: Object.fromEntries(
                   Object.entries(b.folderAutoRun ?? {}).filter(([cwd]) =>
+                    res.folders.includes(cwd),
+                  ),
+                ),
+                folderWaitQueue: Object.fromEntries(
+                  Object.entries(b.folderWaitQueue ?? {}).filter(([cwd]) =>
                     res.folders.includes(cwd),
                   ),
                 ),
@@ -2300,6 +2340,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       const folderAutoRun = await api.setBoardFolderAutoRun(id, cwd, autoRun);
       set((s) => ({
         boards: s.boards.map((b) => (b.id === id ? { ...b, folderAutoRun } : b)),
+      }));
+    } catch {
+      // server offline — the switch keeps the value the user picked
+    }
+  },
+  setBoardFolderWaitQueue: async (id, cwd, waitQueue) => {
+    set((s) => ({
+      boards: s.boards.map((b) => {
+        if (b.id !== id) return b;
+        const folderWaitQueue = { ...b.folderWaitQueue };
+        if (waitQueue) folderWaitQueue[cwd] = true;
+        else delete folderWaitQueue[cwd];
+        return { ...b, folderWaitQueue };
+      }),
+    }));
+    try {
+      const folderWaitQueue = await api.setBoardFolderWaitQueue(id, cwd, waitQueue);
+      set((s) => ({
+        boards: s.boards.map((b) => (b.id === id ? { ...b, folderWaitQueue } : b)),
       }));
     } catch {
       // server offline — the switch keeps the value the user picked
@@ -2537,7 +2596,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   boardFoldersOpen: false,
   boardRailOpen: readStoredBoardRailOpen(),
   openBoardId: null,
-  boardFilterCwd: {},
+  boardFilterCwd: readStoredBoardFilterCwd(),
   boardFavoritesOnly: {},
   taskPaneId: null,
   connected: false,
@@ -3588,7 +3647,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     const busy =
       !editing &&
       !internal &&
-      (inf >= limit || queued.length > 0 || status === "running" || status === "waiting");
+      (inf >= limit ||
+        queued.length > 0 ||
+        status === "running" ||
+        status === "waiting" ||
+        // A Wait prompt in a folder whose queue is switched on waits behind the
+        // folder's running task — it is sent by the drain once that task stops.
+        boardFolderHoldsWaitPrompt(get(), sid));
     if (busy) {
       if (!sid) return;
       set({
@@ -3818,10 +3883,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     const q = get().promptQueue;
     if (!q.length) return;
     const idx = q.findIndex((item) => {
-      const inf = get().inflightBySession?.[item.sessionId] ?? 0;
+      const state = get();
+      // Held by a board folder's queue: the folder's running task goes first.
+      if (boardFolderHoldsWaitPrompt(state, item.sessionId)) return false;
+      const inf = state.inflightBySession?.[item.sessionId] ?? 0;
       if (inf >= limit) return false;
-      const detail = liveDetail(get(), item.sessionId);
-      const listed = get().sessions.find((s) => s.id === item.sessionId);
+      const detail = liveDetail(state, item.sessionId);
+      const listed = state.sessions.find((s) => s.id === item.sessionId);
       const status = detail?.status ?? listed?.status;
       if (limit === 1 && (status === "running" || status === "waiting")) return false;
       return true;
@@ -4160,7 +4228,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setBoardFilterCwd(boardId, cwd) {
-    set((state) => ({ boardFilterCwd: { ...state.boardFilterCwd, [boardId]: cwd } }));
+    const next = { ...get().boardFilterCwd, [boardId]: cwd };
+    writeStoredBoardFilterCwd(next);
+    set({ boardFilterCwd: next });
   },
 
   setBoardFavoritesOnly(boardId, only) {
@@ -4263,6 +4333,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     if (event.type === "session.updated") {
+      // A board task's own end of turn is not in `wasBusy` (that reads the chat
+      // tree, which holds no board tasks): remember what the row read before
+      // this frame, so a settled task hands the queue over from any tab.
+      const boardTaskBefore = state.boardSessions.find((b) => b.id === event.sessionId);
+      const boardTaskWasBusy =
+        boardTaskBefore?.status === "running" || boardTaskBefore?.status === "waiting";
       // Board tasks live in their own list — mirror the authoritative row there.
       if (state.boardSessions.some((b) => b.id === event.sessionId)) {
         set((st) => ({
@@ -4543,7 +4619,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         // A few ACP adapters finish their RPC before the final WS part has
         // crossed the proxy. Reconcile only after a real in-flight turn goes
         // idle — not on every warm/open session.updated.
-        if (wasBusy || hadInflight) {
+        if (wasBusy || hadInflight || boardTaskWasBusy) {
           // The pane holds the thread to reconcile; a board task has none.
           if (liveDetail(get(), event.sessionId)) {
             reconcileFinishedTurn(event.sessionId, get, set);

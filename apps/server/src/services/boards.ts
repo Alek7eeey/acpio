@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { AppLocale, BoardColumn, BoardColumnDto, BoardDto, BoardTaskPlacement } from "@acpio/shared";
 import { t } from "@acpio/i18n";
 import { db } from "../db/client.js";
 import { boardColumns, boardFolders, boards, sessions } from "../db/schema.js";
-import { listFolders } from "./folders.js";
 import { BOARD_COLUMN_INSTRUCTIONS_MAX, boardColumnOf, canonicalCwd, defaultBoardColumns } from "@acpio/shared";
 
 type BoardColumnRow = typeof boardColumns.$inferSelect;
@@ -112,6 +111,7 @@ async function withFolders(boardRows: (typeof boards.$inferSelect)[]): Promise<B
   const byBoard = new Map<string, string[]>();
   const tagsByBoard = new Map<string, Record<string, string>>();
   const autoRunByBoard = new Map<string, Record<string, boolean>>();
+  const waitQueueByBoard = new Map<string, Record<string, boolean>>();
   for (const row of folderRows) {
     const list = byBoard.get(row.boardId) ?? [];
     list.push(row.cwd);
@@ -126,6 +126,11 @@ async function withFolders(boardRows: (typeof boards.$inferSelect)[]): Promise<B
       autoRun[row.cwd] = true;
       autoRunByBoard.set(row.boardId, autoRun);
     }
+    if (row.waitQueue) {
+      const waitQueue = waitQueueByBoard.get(row.boardId) ?? {};
+      waitQueue[row.cwd] = true;
+      waitQueueByBoard.set(row.boardId, waitQueue);
+    }
   }
   return boardRows.map((row) => ({
     id: row.id,
@@ -133,6 +138,7 @@ async function withFolders(boardRows: (typeof boards.$inferSelect)[]): Promise<B
     folders: byBoard.get(row.id) ?? [],
     folderTags: tagsByBoard.get(row.id) ?? {},
     folderAutoRun: autoRunByBoard.get(row.id) ?? {},
+    folderWaitQueue: waitQueueByBoard.get(row.id) ?? {},
     columns: columnsByBoard.get(row.id) ?? defaultBoardColumns(),
     sortOrder: row.sortOrder ?? 0,
     createdAt: row.createdAt.toISOString(),
@@ -155,9 +161,14 @@ export async function getBoard(id: string): Promise<BoardDto | null> {
 
 export async function createBoard(name: string): Promise<BoardDto> {
   // A board's sortOrder is its slot in the sidebar tree, where folders and
-  // boards share one sequence — a new board goes to the bottom.
-  const [{ n: boardCount }] = await db.select({ n: sql<number>`count(*)` }).from(boards);
-  const sortOrder = (await listFolders()).length + Number(boardCount);
+  // boards share one sequence — a new board goes above everything else, so it
+  // is seen the moment it is made.
+  const [top] = await db
+    .select({ sortOrder: boards.sortOrder })
+    .from(boards)
+    .orderBy(asc(boards.sortOrder))
+    .limit(1);
+  const sortOrder = top === undefined ? 0 : top.sortOrder - 1;
   const [row] = await db
     .insert(boards)
     .values({ name: name.trim(), sortOrder })
@@ -170,6 +181,7 @@ export async function createBoard(name: string): Promise<BoardDto> {
     folders: [],
     folderTags: {},
     folderAutoRun: {},
+    folderWaitQueue: {},
     columns: defaultBoardColumns(),
     sortOrder: row.sortOrder,
     createdAt: row.createdAt.toISOString(),
@@ -221,7 +233,12 @@ export async function setBoardFolders(boardId: string, cwds: string[]): Promise<
   const kept = new Map(
     (
       await db
-        .select({ cwd: boardFolders.cwd, tag: boardFolders.tag, autoRun: boardFolders.autoRun })
+        .select({
+          cwd: boardFolders.cwd,
+          tag: boardFolders.tag,
+          autoRun: boardFolders.autoRun,
+          waitQueue: boardFolders.waitQueue,
+        })
         .from(boardFolders)
         .where(eq(boardFolders.boardId, boardId))
     ).map((row) => [row.cwd, row]),
@@ -236,6 +253,7 @@ export async function setBoardFolders(boardId: string, cwds: string[]): Promise<
       sortOrder: order++,
       tag: keptRow?.tag ?? null,
       autoRun: keptRow?.autoRun ?? false,
+      waitQueue: keptRow?.waitQueue ?? false,
     });
   }
   return ordered;
@@ -327,6 +345,48 @@ export async function setBoardFolderAutoRun(
     .returning({ cwd: boardFolders.cwd });
   if (!rows.length) return null;
   return listBoardFolderAutoRun(boardId);
+}
+
+/**
+ * Folder switches for prompts typed in Wait, keyed by canonical cwd. Only
+ * switched-on folders are listed — the map reads as "Wait prompts queue here".
+ */
+export async function listBoardFolderWaitQueue(boardId: string): Promise<Record<string, boolean>> {
+  const rows = await db
+    .select({ cwd: boardFolders.cwd, waitQueue: boardFolders.waitQueue })
+    .from(boardFolders)
+    .where(eq(boardFolders.boardId, boardId));
+  const waitQueue: Record<string, boolean> = {};
+  for (const row of rows) {
+    if (row.cwd && row.waitQueue) waitQueue[row.cwd] = true;
+  }
+  return waitQueue;
+}
+
+/**
+ * Switch whether a prompt typed in a Wait card waits behind the folder's
+ * running task. Null = no such board, or the board does not carry that folder.
+ */
+export async function setBoardFolderWaitQueue(
+  boardId: string,
+  cwd: string,
+  waitQueue: boolean,
+): Promise<Record<string, boolean> | null> {
+  const normalized = canonicalCwd(cwd);
+  if (!normalized) return null;
+  const board = await db
+    .select({ id: boards.id })
+    .from(boards)
+    .where(eq(boards.id, boardId))
+    .limit(1);
+  if (!board[0]) return null;
+  const rows = await db
+    .update(boardFolders)
+    .set({ waitQueue })
+    .where(and(eq(boardFolders.boardId, boardId), eq(boardFolders.cwd, normalized)))
+    .returning({ cwd: boardFolders.cwd });
+  if (!rows.length) return null;
+  return listBoardFolderWaitQueue(boardId);
 }
 
 /** True when the board exists and the cwd is one of its configured folders. */

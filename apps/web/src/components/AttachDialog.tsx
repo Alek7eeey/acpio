@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
+import { ARCHIVE_EXT } from "../lib/fileOpen";
 import { DRIVES_ROOT, isImageFile, isWindowsPath, splitPathSegments } from "../lib/pathSegments";
 import type { PendingAttachment } from "../lib/store";
 import styles from "./AttachDialog.module.css";
@@ -45,7 +46,6 @@ const CODE_EXT = new Set([
 const DOC_EXT = new Set([
   "pdf", "doc", "docx", "txt", "md", "rtf", "odt", "xls", "xlsx", "ppt", "pptx", "csv",
 ]);
-const ARCHIVE_EXT = new Set(["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz"]);
 
 function fileKind(name: string): FileKind {
   if (isImageFile(name)) return "image";

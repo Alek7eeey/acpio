@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { DEFAULT_SETTINGS, type AdapterMetaDto, type BoardDto, type SessionDto } from "@acpio/shared";
@@ -10,7 +10,12 @@ import { ChatSidebar } from "./ChatSidebar";
 import styles from "./AppShell.module.css";
 
 // The new-chat picker lists the harness's own resumable sessions as it opens.
-vi.mock("../lib/api", () => ({ api: { listHarnessSessions: async () => [] } }));
+const apiMock = vi.hoisted(() => ({
+  listHarnessSessions: vi.fn(async () => []),
+  createBoard: vi.fn(),
+  updateBoard: vi.fn(),
+}));
+vi.mock("../lib/api", () => ({ api: apiMock }));
 
 if (!window.matchMedia) {
   window.matchMedia = ((query: string) => ({
@@ -154,6 +159,31 @@ describe("new-chat picker", () => {
 
     expect(screen.queryByText("Сейчас нет доступных агентов")).toBeNull();
     expect(screen.getByText("Built-in")).toBeTruthy();
+  });
+
+  // Regression: a board created in the tree was stamped with the slot after
+  // every folder the tree showed, so it landed below them; the new board opens
+  // the tree on its first row.
+  it("opens the new board on the first row of the tree", async () => {
+    apiMock.createBoard.mockResolvedValue({
+      id: "b2",
+      name: "Новая",
+      folders: [],
+      sortOrder: -1,
+      createdAt: "2026-12-21T10:00:00.000Z",
+    });
+    const { container } = renderTree("/chat");
+
+    await userEvent.click(screen.getByRole("button", { name: "Новый чат" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Доска" }));
+    await userEvent.type(screen.getByLabelText("Название доски"), "Новая");
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    await waitFor(() => {
+      const firstRow = container.querySelector("[data-board-id], [data-folder-cwd]");
+      expect(firstRow?.getAttribute("data-board-id")).toBe("b2");
+    });
+    expect(apiMock.updateBoard).not.toHaveBeenCalled();
   });
 });
 

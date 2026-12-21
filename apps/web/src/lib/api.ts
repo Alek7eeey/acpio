@@ -395,6 +395,12 @@ export const api = {
       `/api/boards/${id}/folders/auto-run`,
       { method: "PUT", body: JSON.stringify({ cwd, autoRun }) },
     ).then((r) => r.folderAutoRun),
+  /** Folder queue for Wait prompts: a prompt typed in Wait waits its turn. */
+  setBoardFolderWaitQueue: (id: string, cwd: string, waitQueue: boolean) =>
+    request<{ ok: boolean; folderWaitQueue: Record<string, boolean> }>(
+      `/api/boards/${id}/folders/wait-queue`,
+      { method: "PUT", body: JSON.stringify({ cwd, waitQueue }) },
+    ).then((r) => r.folderWaitQueue),
   addBoardColumn: (
     id: string,
     body: {

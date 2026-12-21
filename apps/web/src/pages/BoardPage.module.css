@@ -1603,6 +1603,62 @@
   flex: none;
 }
 
+/* Where a prompt typed in the card will land, under its field: the folder's
+   queue holds it (accent) or it starts at once (quiet). */
+.promptRoute {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.promptRoute[data-prompt-route="queue"] {
+  color: var(--accent);
+}
+
+.queueDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+/* The prompt the folder queue holds stays on the card it was typed into: the
+   card rests in Wait and this row says why it has not started yet. */
+.queuedRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.72rem;
+  color: var(--accent);
+}
+
+.queuedText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queuedCancel {
+  flex: none;
+  margin-left: auto;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.queuedCancel:hover {
+  color: var(--text);
+}
+
 .doneToggle {
   display: inline-flex;
   align-items: center;

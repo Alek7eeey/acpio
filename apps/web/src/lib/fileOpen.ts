@@ -14,19 +14,33 @@ import { isImageFile } from "./pathSegments";
 import { selectLiveSessionDetail, useAppStore } from "./store";
 
 /**
+ * Archive containers: their bytes are a package, not text. One list for the
+ * attach dialog's icon and the code pane's refusal — an `.xz` the viewer hands
+ * over as a card must not open in the editor as mojibake either.
+ */
+export const ARCHIVE_EXT = new Set([
+  "zip",
+  "rar",
+  "7z",
+  "tar",
+  "gz",
+  "tgz",
+  "bz2",
+  "xz",
+  "zst",
+  "lz4",
+  "cab",
+  "iso",
+]);
+
+/**
  * Extensions the code pane can only show as garbage: it reads every file as
  * UTF-8, so opening one of these and saving it would overwrite the bytes with
  * replacement characters.
  */
 const BINARY_EXT = new Set([
+  ...ARCHIVE_EXT,
   "pdf",
-  "zip",
-  "gz",
-  "tgz",
-  "bz2",
-  "7z",
-  "rar",
-  "tar",
   "exe",
   "msi",
   "dll",

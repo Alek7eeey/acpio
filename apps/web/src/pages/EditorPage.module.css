@@ -456,6 +456,16 @@
   overflow: hidden;
 }
 
+/* Вьювер изменённого файла без текста (картинка, PDF, документ, архив)
+   занимает место, где у текста стоял бы diff. */
+.mediaHost {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+
 /* Two views of the same diff: side by side, or one column. Sits over the corner
    of the code, below the tab row: over the tabs it swallowed their wheel and
    clicks. */

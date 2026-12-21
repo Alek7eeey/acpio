@@ -256,6 +256,12 @@ export const boardFolders = sqliteTable("board_folders", {
    * soon as the folder's running task stops, top to bottom.
    */
   autoRun: integer("auto_run", { mode: "boolean" }).notNull().default(false),
+  /**
+   * A prompt typed into a Wait card of this folder joins the folder's queue:
+   * it waits for the folder's running task to finish instead of starting at
+   * once. Off = the prompt starts right away.
+   */
+  waitQueue: integer("wait_queue", { mode: "boolean" }).notNull().default(false),
 });
 
 /**

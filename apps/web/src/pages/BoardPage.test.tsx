@@ -76,6 +76,9 @@ const apiMock = vi.hoisted(() => {
     browseDirectory: vi.fn(async () => ({ path: "C:/", parent: null, entries: [] })),
     // Starting a card from the board sends its description as the first turn.
     prompt: vi.fn(async () => undefined),
+    setBoardFolderWaitQueue: vi.fn(async (_id: string, cwd: string, waitQueue: boolean) =>
+      waitQueue ? { [cwd]: true } : {},
+    ),
     // The files a reader copied in the file manager, named by the server: the
     // browser hides a copied file list from every script.
     clipboardFiles: vi.fn(async () => ({ files: [] as Array<{ name: string; path: string }> })),
@@ -115,6 +118,7 @@ const board: BoardDto = {
   folders: ["/projects/app"],
   folderTags: {},
   folderAutoRun: {},
+  folderWaitQueue: {},
   // A board always carries its four stage homes; the custom ones a test adds
   // are appended to this list.
   columns: defaultBoardColumns(),
@@ -1611,6 +1615,69 @@ describe("Board rail folder filter", () => {
 
     await waitFor(() => expect(railRow().className).toContain(styles.railRowOn));
   });
+
+  // The pick belongs to its board: the board switched to opens on the folder it
+  // was left on, never on the one the board left behind was narrowed to.
+  it("opens the other board on its own remembered folder", async () => {
+    const folders = ["/projects/app", "/projects/web"];
+    useAppStore.setState({
+      boards: [
+        { ...board, folders },
+        { ...board, id: "b2", name: "Support", folders, sortOrder: 1 },
+      ],
+      boardFilterCwd: { b2: "/projects/web" },
+    });
+
+    function SwitchBoard() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate("/board/b2")}>
+          open second board
+        </button>
+      );
+    }
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/board/b1"]}>
+        <I18nProvider>
+          <SwitchBoard />
+          <Routes>
+            <Route path="/board/:boardId" element={<BoardPage />} />
+          </Routes>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Fix the login bug");
+    const rowOn = (cwd: string) =>
+      (container.querySelector(`[data-rail-cwd="${cwd}"]`) as HTMLElement).className.includes(
+        styles.railRowOn,
+      );
+    const allOn = () =>
+      (container.querySelector("[data-rail-all]") as HTMLElement).className.includes(
+        styles.railItemOn,
+      );
+
+    await userEvent.click(
+      (container.querySelector('[data-rail-cwd="/projects/app"] button') as HTMLElement),
+    );
+    expect(rowOn("/projects/app")).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "open second board" }));
+    await waitFor(() => expect(rowOn("/projects/web")).toBe(true));
+    expect(rowOn("/projects/app")).toBe(false);
+    expect(allOn()).toBe(false);
+  });
+
+  // A folder the board no longer holds cannot narrow it: the board opens wide.
+  it("falls back to all projects when the remembered folder is gone", async () => {
+    useAppStore.setState({ boardFilterCwd: { b1: "/projects/gone" } });
+    const { container } = renderBoard();
+    await screen.findByText("Fix the login bug");
+    expect(
+      (container.querySelector("[data-rail-all]") as HTMLElement).className,
+    ).toContain(styles.railItemOn);
+  });
 });
 
 describe("Board project rail collapse", () => {
@@ -2998,6 +3065,78 @@ describe("BoardPage card prompt mode", () => {
   });
 });
 
+
+describe("Board folder queue for Wait prompts", () => {
+  const runningTask: SessionDto = {
+    ...task,
+    id: "t-run",
+    title: "Running task",
+    taskDescription: "Running task",
+    status: "running",
+    startedAt: "2026-09-20T10:06:00.000Z",
+  };
+  const waitingTask: SessionDto = {
+    ...task,
+    id: "t-wait",
+    title: "Waiting task",
+    taskDescription: "Waiting task",
+    startedAt: "2026-09-20T10:06:00.000Z",
+  };
+
+  // The entry says where the prompt lands before it is sent, and the card that
+  // stays in Wait says the words are waiting their turn.
+  it("says a Wait prompt will queue and holds it on the card", async () => {
+    useAppStore.setState({
+      boards: [{ ...board, folderWaitQueue: { "/projects/app": true } }],
+      boardSessions: [runningTask, waitingTask],
+    });
+    const { container } = renderBoard();
+    const card = (await screen.findByText("Waiting task")).closest(
+      "[data-task-id]",
+    ) as HTMLElement;
+    fireEvent.contextMenu(card);
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Next prompt" }),
+    );
+
+    expect(container.querySelector('[data-prompt-route="queue"]')).toBeTruthy();
+    await userEvent.type(
+      within(card).getByPlaceholderText("Type the next prompt…"),
+      "keep going",
+    );
+    await userEvent.click(within(card).getByRole("button", { name: "Queue" }));
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-queued-prompt]")?.textContent).toContain("keep going"),
+    );
+    expect(apiMock.prompt).not.toHaveBeenCalled();
+    expect(card.closest('[data-column="wait"]')).toBeTruthy();
+  });
+
+  // The switch lives beside the folder's task queue, in its menu.
+  it("switches the folder's Wait queue on from the folder menu", async () => {
+    useAppStore.setState({ boardSessions: [waitingTask] });
+    const { container } = renderBoard();
+    await screen.findByText("Waiting task");
+    const row = container.querySelector('[data-rail-cwd="/projects/app"] button') as HTMLElement;
+    fireEvent.contextMenu(row);
+
+    const item = await screen.findByRole("menuitemcheckbox", {
+      name: "Wait prompt joins the queue",
+    });
+    expect(item.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(item);
+
+    await waitFor(() =>
+      expect(apiMock.setBoardFolderWaitQueue).toHaveBeenCalledWith(
+        "b1",
+        "/projects/app",
+        true,
+      ),
+    );
+    expect(container.querySelector('[data-queue-badge="wait"]')).toBeTruthy();
+  });
+});
 
 describe("BoardPage task card pane", () => {
   // `?task=<id>` is the door from a task's chat: the board opens that card's

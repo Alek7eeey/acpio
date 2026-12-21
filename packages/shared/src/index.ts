@@ -1262,6 +1262,12 @@ export interface BoardDto {
    */
   folderAutoRun: Record<string, boolean>;
   /**
+   * Folders whose Wait prompts join the folder's queue, keyed by canonical
+   * cwd: a prompt typed into a Wait card waits until the folder's running task
+   * finishes instead of starting beside it. Only switched-on folders appear.
+   */
+  folderWaitQueue: Record<string, boolean>;
+  /**
    * The board's columns in display order. The four stage homes are always
    * there — a board carrying none (a row from before columns existed, or one
    * read before its seeding) falls back to `defaultBoardColumns()`.
