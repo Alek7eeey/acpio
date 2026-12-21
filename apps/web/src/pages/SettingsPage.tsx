@@ -391,9 +391,9 @@ function ChoiceRow<T extends string>({
   );
 }
 
-/** A check-list setting: every option is a box in a compact table; the checked
- *  ones keep their stored order, and `reorder` gives each the arrow pair that
- *  steps it past its neighbour. */
+/** A check-list setting: every option is a box in a compact table. Unticking a
+ *  box only flips it — the row keeps its place; `reorder` gives each checked
+ *  row the arrow pair that steps it past its checked neighbour. */
 function CheckListSetting<T extends string>({
   order,
   current,
@@ -411,28 +411,46 @@ function CheckListSetting<T extends string>({
     (id, index, list) => order.includes(id) && list.indexOf(id) === index,
   );
   const labelOf = (id: T) => labels.find(([key]) => key === id)?.[1] ?? id;
-  const rows: CheckListRow[] = [
-    ...enabled.map((id, index) => ({
+  // A reorderable list keeps one order for checked and unchecked rows alike:
+  // rebuilding it from the checked ids made an unticked row jump below them.
+  const [slots, setSlots] = useState<T[]>(() => [
+    ...enabled,
+    ...order.filter((id) => !enabled.includes(id)),
+  ]);
+  if (reorder) {
+    const inSlots = slots.filter((id) => enabled.includes(id));
+    if (inSlots.length !== enabled.length || inSlots.some((id, i) => id !== enabled[i])) {
+      setSlots([...enabled, ...order.filter((id) => !enabled.includes(id))]);
+    }
+  }
+  const rows: CheckListRow[] = (reorder ? slots : order).map((id) => {
+    const checked = enabled.includes(id);
+    const index = enabled.indexOf(id);
+    return {
       id,
       label: labelOf(id),
-      checked: true,
-      move: reorder ? { up: index > 0, down: index < enabled.length - 1 } : undefined,
-    })),
-    ...order
-      .filter((id) => !enabled.includes(id))
-      .map((id) => ({ id, label: labelOf(id), checked: false })),
-  ];
+      checked,
+      move: reorder && checked ? { up: index > 0, down: index < enabled.length - 1 } : undefined,
+    };
+  });
   const toggle = (id: string) => {
     const key = id as T;
-    onChange(enabled.includes(key) ? enabled.filter((x) => x !== key) : [...enabled, key]);
+    const next = enabled.includes(key)
+      ? enabled.filter((x) => x !== key)
+      : reorder
+        ? slots.filter((x) => x === key || enabled.includes(x))
+        : [...enabled, key];
+    onChange(next);
   };
   const move = (id: string, direction: -1 | 1) => {
     const key = id as T;
     const from = enabled.indexOf(key);
     const to = from + direction;
     if (from < 0 || to < 0 || to >= enabled.length) return;
+    const other = enabled[to]!;
     const next = [...enabled];
-    [next[from], next[to]] = [next[to], next[from]];
+    [next[from], next[to]] = [next[to]!, next[from]!];
+    setSlots(slots.map((x) => (x === key ? other : x === other ? key : x)));
     onChange(next);
   };
   return <CheckList rows={rows} onToggle={toggle} onMove={reorder ? move : undefined} />;

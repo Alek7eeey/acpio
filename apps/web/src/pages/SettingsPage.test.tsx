@@ -686,6 +686,73 @@ describe("Chat tree menu commands", () => {
   });
 });
 
+describe("Chat setting checklists", () => {
+  const renderChatLeaf = () => {
+    useAppStore.setState({ settings: DEFAULT_SETTINGS, bootstrapped: true });
+    render(
+      <MemoryRouter initialEntries={["/settings?section=interface&leaf=chat"]}>
+        <I18nProvider>
+          <SettingsPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+  };
+  const rowOf = (label: string) =>
+    screen.getAllByText(label)[0]!.closest("[class*=row]") as HTMLElement;
+  const rowNames = (row: HTMLElement) =>
+    within(row)
+      .getAllByRole("checkbox")
+      .map((box) => box.closest("label")!.textContent);
+
+  // Unticking a box used to rebuild the list from the checked ids alone, so
+  // the row dropped below every checked one.
+  it("keeps a reorderable row in place when unticked and ticked again", async () => {
+    const user = userEvent.setup();
+    renderChatLeaf();
+    const row = rowOf("Buttons under messages");
+    const names = ["Copy", "Edit", "Like", "Dislike", "Share", "Regenerate", "Read aloud"];
+    expect(rowNames(row)).toEqual(names);
+
+    const edit = () => within(row).getByRole("checkbox", { name: "Edit" }) as HTMLInputElement;
+    await user.click(edit());
+    expect(edit().checked).toBe(false);
+    expect(rowNames(row)).toEqual(names);
+
+    await user.click(edit());
+    expect(edit().checked).toBe(true);
+    expect(rowNames(row)).toEqual(names);
+
+    // Ticked again in its old slot: unticking a neighbour saves that order.
+    await user.click(within(row).getByRole("checkbox", { name: "Like" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiMock.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chatActions: ["copy", "edit", "dislike", "share", "regenerate", "readAloud"],
+        }),
+      ),
+    );
+  });
+
+  it("keeps a plain list's rows in place when unticked", async () => {
+    const user = userEvent.setup();
+    renderChatLeaf();
+    const row = rowOf("Composer buttons");
+    const names = ["Attach", "Voice input", "Model", "Mode"];
+    expect(rowNames(row)).toEqual(names);
+
+    await user.click(within(row).getByRole("checkbox", { name: "Voice input" }));
+    expect(rowNames(row)).toEqual(names);
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiMock.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ chatComposerButtons: ["attach", "model", "mode"] }),
+      ),
+    );
+  });
+});
+
 describe("Built-in providers", () => {
   const providerA = {
     id: "p1",
