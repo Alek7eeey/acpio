@@ -2170,21 +2170,57 @@
   border-color: var(--accent);
 }
 
-/* A titled group of settings on a page: VS Code's subsection heading over its
-   own list. */
+/* A group of chat settings that folds: the same small heading the other
+   settings pages print over a list, now a disclosure that opens its table.
+   Collapsed, the page reads as a short table of contents. */
 .settingsBlock {
-  display: grid;
-  gap: 5px;
-  margin-top: 12px;
+  margin-top: 2px;
 }
 
 .settingsBlock:first-child {
   margin-top: 0;
 }
 
-/* The group's name reads like VS Code's section header: small, quiet, caps. */
-.settingsBlock > .sectionHeading {
-  margin: 0;
+.settingsBlockSummary {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 4px;
+  padding: 7px 8px 7px 4px;
+  border-radius: var(--settings-control-radius);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.settingsBlockSummary::-webkit-details-marker {
+  display: none;
+}
+
+.settingsBlockSummary:hover {
+  background: color-mix(in srgb, var(--bg-secondary) 45%, transparent);
+}
+
+.settingsBlockChevron {
+  justify-self: center;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  transition: transform 0.12s ease;
+}
+
+.settingsBlock[open] > .settingsBlockSummary .settingsBlockChevron {
+  transform: rotate(90deg);
+}
+
+.settingsBlockText {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* The group's name reads like the subsection headings of the other pages:
+   small, quiet, caps. */
+.settingsBlockTitle {
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -2192,10 +2228,22 @@
   color: var(--text-secondary);
 }
 
+.settingsBlockHint {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+/* The list sits under the heading with a hair of air, as on the pages whose
+   groups never fold. */
+.settingsBlock > :not(summary) {
+  margin-top: 4px;
+}
+
 /* Phones: headings and number fields grow with the rest of the finger-sized
    controls. */
 @media (max-width: 899px) {
-  .settingsBlock > .sectionHeading {
+  .settingsBlockTitle {
     font-size: 0.86rem;
   }
 

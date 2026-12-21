@@ -456,15 +456,47 @@ function CheckListSetting<T extends string>({
   return <CheckList rows={rows} onToggle={toggle} onMove={reorder ? move : undefined} />;
 }
 
-/** A titled group of settings inside the page: VS Code's subsection heading
- *  over its own list. */
-function SettingsBlock({ title, children }: { title: string; children: ReactNode }) {
+/** A foldable group of settings: the section heading is a disclosure whose
+ *  open state shows the table under it. A search query unfolds every group so
+ *  a filtered row is never hidden. */
+function SettingsBlock({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
   const query = useAppStore((s) => s.settingsQuery);
   return (
-    <section className={styles.settingsBlock}>
-      <h2 className={styles.sectionHeading}>{highlightText(title, query)}</h2>
+    <details className={styles.settingsBlock} open={query.trim() ? true : undefined}>
+      <summary className={styles.settingsBlockSummary}>
+        <svg
+          className={styles.settingsBlockChevron}
+          width="11"
+          height="11"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden
+        >
+          <path
+            d="M9 6l6 6-6 6"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span className={styles.settingsBlockText}>
+          <span className={styles.settingsBlockTitle}>{highlightText(title, query)}</span>
+          {hint ? (
+            <span className={styles.settingsBlockHint}>{highlightText(hint, query)}</span>
+          ) : null}
+        </span>
+      </summary>
       {children}
-    </section>
+    </details>
   );
 }
 
@@ -3817,25 +3849,46 @@ export function SettingsPage() {
 
         {section === "interface" && leaf === "chat" && (
           <>
-            <SettingsBlock title={t("settings.chatBlockMessages")}>
+            <SettingsBlock
+              title={t("settings.chatBlockMessages")}
+              hint={t("settings.chatBlockMessagesHint")}
+            >
               <ChatMessagesRows form={form} patch={patchAny} />
             </SettingsBlock>
-            <SettingsBlock title={t("settings.chatBlockChips")}>
+            <SettingsBlock
+              title={t("settings.chatBlockChips")}
+              hint={t("settings.chatBlockChipsHint")}
+            >
               <ChatChipsRows form={form} patch={patchAny} />
             </SettingsBlock>
-            <SettingsBlock title={t("settings.chatBlockComposer")}>
+            <SettingsBlock
+              title={t("settings.chatBlockComposer")}
+              hint={t("settings.chatBlockComposerHint")}
+            >
               <ChatComposerRows form={form} patch={patchAny} />
             </SettingsBlock>
-            <SettingsBlock title={t("settings.chatBlockTree")}>
+            <SettingsBlock
+              title={t("settings.chatBlockTree")}
+              hint={t("settings.chatBlockTreeHint")}
+            >
               <ChatTreeRows form={form} patch={patchAny} />
             </SettingsBlock>
-            <SettingsBlock title={t("settings.chatBlockHeader")}>
+            <SettingsBlock
+              title={t("settings.chatBlockHeader")}
+              hint={t("settings.chatBlockHeaderHint")}
+            >
               <ChatHeaderRows form={form} patch={patchAny} />
             </SettingsBlock>
-            <SettingsBlock title={t("settings.chatBlockLayout")}>
+            <SettingsBlock
+              title={t("settings.chatBlockLayout")}
+              hint={t("settings.chatBlockLayoutHint")}
+            >
               <ChatLayoutRows form={form} persistChatSplit={persistChatSplit} />
             </SettingsBlock>
-            <SettingsBlock title={t("settings.chatTitleBlock")}>
+            <SettingsBlock
+              title={t("settings.chatTitleBlock")}
+              hint={t("settings.chatTitleBlockHint")}
+            >
               <ChatTitleRows form={form} patch={patchAny} />
             </SettingsBlock>
           </>
