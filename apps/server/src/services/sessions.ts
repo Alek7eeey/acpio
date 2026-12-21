@@ -39,6 +39,7 @@ import { db, REPO_ROOT } from "../db/client.js";
 import { adapters } from "../adapters/registry.js";
 import { boardFolders, chatFolders, messageParts, messages, sessions } from "../db/schema.js";
 import { boardColumnKeepsOnRun } from "./boards.js";
+import { enrichTaskChats } from "./boardCards.js";
 import { broadcastToSession } from "./wsHub.js";
 import { getSettings } from "./settings.js";
 import { rememberFolders } from "./folders.js";
@@ -411,8 +412,14 @@ export async function updateSession(
     .returning();
   if (!row) return null;
   const dto = await withLastMessageAt(row);
-  broadcastToSession(id, { type: "session.updated", sessionId: id, session: dto });
-  return dto;
+  // The list row a tab keeps from this frame has to carry the task frame the
+  // list and detail endpoints add (`tasks`, `leadSessionId`): a chat the
+  // orchestrator opens mid-session reaches the tab only here, and without it
+  // its header has no crumb to the task, the orchestrator or the board.
+  const [enriched] = await enrichTaskChats([dto]);
+  const session = enriched ?? dto;
+  broadcastToSession(id, { type: "session.updated", sessionId: id, session });
+  return session;
 }
 /** How many pictures one board task may carry into its first turn. */
 export const MAX_TASK_ATTACHMENTS = 8;

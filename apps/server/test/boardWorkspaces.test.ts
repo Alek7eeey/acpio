@@ -8,14 +8,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import type { FlowBody, SessionDto, TaskDetailDto, WorkspaceDto } from "@acpio/shared";
+import type { FlowBody, SessionDto, TaskDetailDto, WorkspaceDto, WsServerEvent } from "@acpio/shared";
 import { buildApp, useResetDb } from "./test-utils.js";
 import { db } from "../src/db/client.js";
 import { sessions as sessionsTable } from "../src/db/schema.js";
 import { disposeRuntime } from "../src/acp/sessionManager.js";
 import * as boardWs from "../src/services/boardWorkspaces.js";
 import { enrichBoardCards } from "../src/services/boardCards.js";
-import { listBoardSessions } from "../src/services/sessions.js";
+import { listBoardSessions, updateSession } from "../src/services/sessions.js";
+import { addWsClient } from "../src/services/wsHub.js";
 
 let app: FastifyInstance;
 let tmp: string;
@@ -354,6 +355,40 @@ describe("board workspaces", () => {
       payload: { provider: "builtin", cwd, title: "Обычный чат" },
     });
     expect(await boardWs.isOrchestratorChat((other.json() as SessionDto).id)).toBe(false);
+  });
+
+  it("a chat the orchestrator opened reaches the tab with its task frame", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+    const stage = (await app.inject({
+      method: "POST",
+      url: "/api/sessions",
+      payload: { provider: "builtin", cwd, title: "Аналитика" },
+    })).json() as SessionDto;
+    await boardWs.tagSession(stage.id, { taskId: card.id, nodeId: "ana", parentSessionId: null });
+
+    // A tab that never listed the chat sees only this frame: without the task
+    // frame the chat header has no way back to its orchestrator or the board.
+    const events: WsServerEvent[] = [];
+    const handlers = new Map<string, () => void>();
+    addWsClient({
+      readyState: 1,
+      send: (payload: string) => events.push(JSON.parse(payload) as WsServerEvent),
+      on: (name: string, handler: () => void) => handlers.set(name, handler),
+      ping: () => {},
+      terminate: () => {},
+    } as never);
+    try {
+      await updateSession(stage.id, { status: "running" });
+    } finally {
+      handlers.get("close")?.();
+    }
+    const frame = events.find((e) => e.type === "session.updated" && e.sessionId === stage.id);
+    expect(frame?.session.tasks).toEqual([{ id: card.id, title: card.title, boardId }]);
+    expect(frame?.session.leadSessionId).toBe(card.id);
   });
 
   it("a child chat names the orchestrator it reports to; an orchestrator and a plain chat name nobody", async () => {
