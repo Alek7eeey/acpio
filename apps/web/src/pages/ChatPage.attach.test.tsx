@@ -520,6 +520,29 @@ describe("a staged chip before it is sent", () => {
     expect(apiMock.prompt).not.toHaveBeenCalled();
   });
 
+  // The blue name in the field is the same door its chip is: a click on it
+  // opens the file without sending the prompt first.
+  it("opens a staged file from its name in the field", async () => {
+    apiMock.uploadAttachment.mockResolvedValueOnce({
+      name: "report.pdf",
+      path: "E:/proj/.acpio-attachments/s1/report.pdf",
+      size: 900,
+    });
+    const { container } = renderComposer();
+    const textarea = container.querySelector("textarea")!;
+    await screen.findByLabelText("Остановить");
+    fireEvent.change(textarea, { target: { value: "" } });
+
+    pasteFiles(textarea, ["report.pdf"]);
+    await waitFor(() =>
+      expect(container.querySelector(`.${styles.pillLink}`)?.textContent).toBe("report.pdf"),
+    );
+    fireEvent.click(container.querySelector(`.${styles.pillLink}`)!);
+
+    const viewer = await screen.findByLabelText("Просмотр файла");
+    expect(viewer.textContent).toContain("report.pdf");
+  });
+
   // The chip is a button for the keyboard as well: a reader who tabs to it
   // opens the file with the key they already use everywhere else.
   it("opens from the keyboard", async () => {
@@ -926,6 +949,90 @@ describe("a file pasted into a rewritten queued request", () => {
     });
     // The request is still waiting: nothing was sent to the agent.
     expect(apiMock.prompt).not.toHaveBeenCalled();
+  });
+
+  // The pencil brings the row's own files back with its text: their names read
+  // as the links they are while the request is rewritten, and the chips show
+  // what the row carries — the row owns them, so a rewrite never drops them.
+  it("brings the row's file links back while the queued request is rewritten", async () => {
+    const detail = idleChat();
+    const attachment = {
+      name: "report.pdf",
+      path: "E:/proj/.acpio-attachments/s1/report.pdf",
+    };
+    useAppStore.setState({
+      sessions: [detail],
+      activeSession: detail,
+      sessionDetails: { s1: detail },
+      promptQueue: [
+        {
+          id: "q1",
+          text: "посмотри report.pdf",
+          sessionId: "s1",
+          editMessageId: null,
+          attachments: [attachment],
+        },
+      ],
+    });
+
+    const { container } = renderComposer();
+    fireEvent.click(
+      container.querySelector('[data-queue-id="q1"] button[aria-label="Редактировать"]')!,
+    );
+    const textarea = container.querySelector("textarea")!;
+    expect(textarea.value).toBe("посмотри report.pdf");
+
+    await waitFor(() =>
+      expect(container.querySelector(`.${styles.pillLink}`)?.textContent).toBe("report.pdf"),
+    );
+    expect((await stagedChip(container)).textContent).toContain("report.pdf");
+
+    // A click on the name in the field opens the very file the row carries.
+    fireEvent.click(container.querySelector(`.${styles.pillLink}`)!);
+    const viewer = await screen.findByLabelText("Просмотр файла");
+    expect(viewer.querySelector("iframe")?.getAttribute("src")).toBe(
+      `/api/sessions/s1/file?path=${encodeURIComponent(attachment.path)}&inline=1`,
+    );
+  });
+
+  // Saving the rewrite keeps the row's own attachments once, however many
+  // times the field shows them while the draft is open.
+  it("writes a rewritten queued request back with its files once", async () => {
+    const detail = idleChat();
+    const attachment = {
+      name: "report.pdf",
+      path: "E:/proj/.acpio-attachments/s1/report.pdf",
+    };
+    useAppStore.setState({
+      sessions: [detail],
+      activeSession: detail,
+      sessionDetails: { s1: detail },
+      promptQueue: [
+        {
+          id: "q1",
+          text: "посмотри report.pdf",
+          sessionId: "s1",
+          editMessageId: null,
+          attachments: [attachment],
+        },
+      ],
+    });
+
+    const { container } = renderComposer();
+    fireEvent.click(
+      container.querySelector('[data-queue-id="q1"] button[aria-label="Редактировать"]')!,
+    );
+    const textarea = container.querySelector("textarea")!;
+    await waitFor(() => expect(textarea.value).toBe("посмотри report.pdf"));
+
+    fireEvent.change(textarea, { target: { value: "посмотри report.pdf и всё" } });
+    fireEvent.click(screen.getByLabelText("Отправить"));
+
+    await waitFor(() => {
+      const row = useAppStore.getState().promptQueue.find((q) => q.id === "q1");
+      expect(row?.text).toBe("посмотри report.pdf и всё");
+      expect(row?.attachments).toEqual([attachment]);
+    });
   });
 
   // The other half of the same rule: an edit of a message the agent already has

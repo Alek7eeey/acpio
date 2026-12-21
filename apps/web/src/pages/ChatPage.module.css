@@ -3552,6 +3552,12 @@ button.userSlashCmd:focus-visible {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
+  /* A link in the field opens its file; the rest of the mirror stays
+     transparent to the pointer so the textarea keeps the caret. */
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .pill:not(.pillMultiline) .pillInput,

@@ -386,6 +386,8 @@ type ComposerAttachment = {
   /** Where its bytes can be read before it is sent: the blob above, or the
    *  session's own route for a file the server already holds. */
   viewUrl?: string;
+  /** The queue row it came from owns it: rewriting the row cannot drop it. */
+  locked?: boolean;
 };
 
 /** Where a file already on the server is read: the chat's own route by path —
@@ -578,17 +580,29 @@ function ComposerMirror({
   text,
   names,
   mirrorRef,
+  onOpenName,
 }: {
   text: string;
   names: string[];
   mirrorRef: RefObject<HTMLDivElement | null>;
+  /** Opens the file a link in the field names. */
+  onOpenName?: (name: string) => void;
 }) {
+  const t = useT();
   const parts = useMemo(() => splitLinkNames(text, names), [text, names]);
   return (
     <div ref={mirrorRef} className={styles.pillMirror} aria-hidden>
       {parts.map((part, i) =>
         part.link ? (
-          <span key={i} className={styles.pillLink}>
+          <span
+            key={i}
+            className={styles.pillLink}
+            title={t("chat.viewFile")}
+            // The caret and the focus stay in the field: looking at the file
+            // is not a click into the text.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onOpenName?.(part.text)}
+          >
             {part.text}
           </span>
         ) : (
@@ -6773,6 +6787,15 @@ function ChatThread() {
 
   const attachmentsUploading = pendingFiles.some((f) => f.status === "uploading");
 
+  /** A file named in the composer's own text opens where its chip does. */
+  const openPendingFile = useCallback(
+    (name: string) => {
+      const file = pendingFiles.find((f) => (f.link ?? composerAttachmentText(f.name)) === name);
+      if (file?.viewUrl) setViewedChip({ name: file.name, url: file.viewUrl, size: file.size });
+    },
+    [pendingFiles],
+  );
+
   /** The pencil on a queue row: the request's text moves into the composer,
    *  where it is rewritten and written back into the queue on send. */
   const beginQueueEdit = (item: { id: string; text: string }) => {
@@ -6780,6 +6803,22 @@ function ChatThread() {
     setEditingMessageId(null);
     setEditingQueueId(item.id);
     setText(item.text);
+    // The row's files come back with its text: its names read as the links
+    // they are, and the chips show what the request carries. The row owns
+    // them (see `locked`).
+    const queued = promptQueueAll.find((q) => q.id === item.id);
+    setPendingFiles(
+      (queued?.attachments ?? []).map((a) => ({
+        id: nextComposerAttachmentId(),
+        name: a.name,
+        path: a.path,
+        link: composerAttachmentText(a.name),
+        size: 0,
+        status: "ready" as const,
+        locked: true,
+        viewUrl: stagedFileUrl(queued?.sessionId ?? composerSessionId, a.path) ?? undefined,
+      })),
+    );
     setCursorPos(item.text.length);
     setComposerMultilineIfNeeded(item.text.includes("\n"));
     setSlashMenuDismissed(true);
@@ -6798,6 +6837,7 @@ function ChatThread() {
     resetComposerHistory();
     clearComposerUndo();
     setText("");
+    setPendingFiles([]);
     setCursorPos(0);
     setComposerMultilineIfNeeded(false);
     const el = textareaRef.current;
@@ -6814,6 +6854,9 @@ function ChatThread() {
     if (!editingQueueId) return;
     if (promptQueueAll.some((q) => q.id === editingQueueId)) return;
     setEditingQueueId(null);
+    // The row is gone (drained or deleted): the files it owned are not a
+    // draft's to send somewhere else.
+    setPendingFiles((prev) => prev.filter((f) => !f.locked));
   }, [editingQueueId, promptQueueAll]);
 
   const submitMessage = (raw: string) => {
@@ -6838,7 +6881,10 @@ function ChatThread() {
       // other prompt.
       if (attachmentsUploading) return;
       const queued = promptQueueAll.find((q) => q.id === editingQueueId);
-      const added = readyAttachments(pendingFiles);
+      // The field holds the row's own files too (see `beginQueueEdit`): only
+      // the ones staged here are new to the row.
+      const owned = new Set((queued?.attachments ?? []).map((a) => a.path));
+      const added = readyAttachments(pendingFiles).filter((a) => !owned.has(a.path));
       if (queued && (added.length > 0 || (value && value !== queued.text))) {
         updateQueuedPrompt(
           queued.id,
@@ -9024,9 +9070,9 @@ function ChatThread() {
                     {/* A chip an edit of a sent message shows is the
                         message's own file: it is there to be seen, not to be
                         taken away — that edit rewrites words, and the files
-                        stay. A queued request's chip is a staged file still
-                        waiting for its prompt, so it goes like any other. */}
-                    {editingSent ? null : (
+                        stay. A queued request's own chip is the row's file
+                        too, so only the ones staged here can go. */}
+                    {editingSent || f.locked ? null : (
                       <button
                         type="button"
                         className={styles.pendingFileRemove}
@@ -9236,7 +9282,12 @@ function ChatThread() {
               }}
             />
             <div className={styles.pillInputWrap}>
-              <ComposerMirror text={text} names={attachmentLinks} mirrorRef={mirrorRef} />
+              <ComposerMirror
+                text={text}
+                names={attachmentLinks}
+                mirrorRef={mirrorRef}
+                onOpenName={openPendingFile}
+              />
               <textarea
               ref={textareaRef}
               className={styles.pillInput}

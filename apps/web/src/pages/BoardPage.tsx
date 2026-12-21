@@ -43,6 +43,7 @@ import { BoardTaskPeek } from "../components/BoardTaskPeek";
 import { ModelPicker } from "../components/ModelPicker";
 import { CreateSessionFolderPicker } from "../components/CreateSessionFolderPicker";
 import { ExportDialog } from "../components/ExportDialog";
+import { FileViewer } from "../components/FileViewer";
 import { McpFolderDialog } from "../components/McpFolderDialog";
 import { OptionPicker } from "../components/OptionPicker";
 import { ShareLinkTip, useShareLinkTip } from "../components/ShareLinkTip";
@@ -500,6 +501,13 @@ const NewTaskComposer = memo(function NewTaskComposer({
   const [fileMenu, setFileMenu] = useState<{ x: number; y: number; entry: DraftFile } | null>(
     null,
   );
+  /** A file named in the description opened for a look. */
+  const [viewingFile, setViewingFile] = useState<{
+    name: string;
+    url: string;
+    size: number;
+    blob?: boolean;
+  } | null>(null);
   useEffect(() => {
     if (!fileMenu) return;
     const onDown = (event: globalThis.MouseEvent) => {
@@ -970,6 +978,34 @@ const NewTaskComposer = memo(function NewTaskComposer({
   /** The names the description paints as links — one per attached file. */
   const fileNames = useMemo(() => files.map((entry) => entry.name), [files]);
 
+  /** A click on a file's name in the description opens that file: the chip
+   *  under the field is not the only door. */
+  const openDraftFile = (name: string) => {
+    const entry = files.find((f) => f.name === name);
+    if (!entry) return;
+    if (entry.url) {
+      setViewingFile({ name: entry.name, url: entry.url, size: entry.file?.size ?? 0 });
+    } else if (entry.file) {
+      setViewingFile({
+        name: entry.name,
+        url: URL.createObjectURL(entry.file),
+        size: entry.file.size,
+        blob: true,
+      });
+    } else if (entry.path) {
+      setViewingFile({
+        name: entry.name,
+        url: `/api/fs/file?path=${encodeURIComponent(entry.path)}`,
+        size: 0,
+      });
+    }
+  };
+
+  const closeViewer = () => {
+    if (viewingFile?.blob) URL.revokeObjectURL(viewingFile.url);
+    setViewingFile(null);
+  };
+
   const removeFile = (id: string) => {
     const gone = files.find((entry) => entry.id === id);
     if (gone?.url) URL.revokeObjectURL(gone.url);
@@ -1138,7 +1174,13 @@ const NewTaskComposer = memo(function NewTaskComposer({
         <div ref={mirrorRef} className={styles.composerMirror} aria-hidden>
           {splitLinkNames(draft, fileNames).map((part, i) =>
             part.link ? (
-              <span key={i} className={styles.composerMirrorLink}>
+              <span
+                key={i}
+                className={styles.composerMirrorLink}
+                title={t("chat.viewFile")}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => openDraftFile(part.text)}
+              >
                 {part.text}
               </span>
             ) : (
@@ -1370,6 +1412,12 @@ const NewTaskComposer = memo(function NewTaskComposer({
         onClose={() => setAttachDialogOpen(false)}
         onAttach={addServerFiles}
       />
+      {viewingFile
+        ? createPortal(
+            <FileViewer file={viewingFile} onClose={closeViewer} />,
+            document.body,
+          )
+        : null}
 
       {/* The paperclip takes the line above: it is not one of the values the
           task starts on, and sharing their line pushed the info and the two

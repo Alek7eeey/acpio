@@ -2756,6 +2756,27 @@ describe("BoardPage file drop", () => {
     expect(group.querySelector(`.${styles.composerMirrorLink}`)?.textContent).toBe("plan.pdf");
   });
 
+  // A click on an attached file's name in the description opens that file —
+  // the chip under the field is not the only door.
+  it("opens a file from its name in the description", async () => {
+    useAppStore.setState({ boardSessions: [] });
+    renderBoard();
+    await screen.findByText("Add task");
+    const group = document.querySelector("[data-group]") as HTMLElement;
+    await userEvent.click(within(group).getByRole("button", { name: "Add task" }));
+    within(group).getByPlaceholderText("Describe the task…");
+
+    dropFile(window, new File(["x"], "plan.pdf", { type: "application/pdf" }));
+    const link = await waitFor(() => {
+      const el = group.querySelector(`.${styles.composerMirrorLink}`);
+      expect(el).toBeTruthy();
+      return el!;
+    });
+
+    fireEvent.click(link);
+    expect(await screen.findByLabelText("File viewer")).toBeTruthy();
+  });
+
   // Every file is named, not only the last one, and each name is painted as
   // its own link — the description says what the task starts on.
   it("names every dropped file in the description", async () => {

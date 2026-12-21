@@ -804,6 +804,22 @@ export async function registerRoutes(app: FastifyInstance) {
     return result;
   });
 
+  /** A file picked for a board task before the task (and its chat) exists:
+   *  the board's field previews it through here. */
+  app.get("/api/fs/file", async (req, reply) => {
+    const q = z.object({ path: z.string().min(1).max(4096) }).parse(req.query);
+    const filePath = path.resolve(q.path);
+    try {
+      if (!(await fsp.stat(filePath)).isFile()) throw new Error("not a file");
+    } catch {
+      return reply.code(404).send({ error: "Not found" });
+    }
+    reply.header("Cache-Control", "no-store");
+    return reply
+      .type(previewMime(filePath) ?? "application/octet-stream")
+      .send(await fsp.readFile(filePath));
+  });
+
   app.post("/api/fs/mkdir", async (req, reply) => {
     const body = z.object({ path: z.string().min(1).max(4096) }).parse(req.body ?? {});
     try {
