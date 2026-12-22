@@ -175,6 +175,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   // jsdom ships no scrollIntoView; the reading-position test installs a spy.
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
@@ -2764,7 +2765,7 @@ describe("BoardPage card chat peek", () => {
     await userEvent.click(within(pane).getByRole("button", { name: "Rework" }));
 
     await waitFor(() =>
-      expect(apiMock.saveTaskFeedback).toHaveBeenCalledWith("t1", "Spell out step 2"),
+      expect(apiMock.saveTaskFeedback).toHaveBeenCalledWith("t1", "- Spell out step 2"),
     );
     await waitFor(() =>
       expect(apiMock.prompt).toHaveBeenCalledWith(
@@ -2775,6 +2776,80 @@ describe("BoardPage card chat peek", () => {
     );
     // The words went to the file; the field starts empty for the next round.
     expect((box as HTMLTextAreaElement).value).toBe("");
+  });
+
+  // Inline remarks left in the report travel with the gate's remarks as one
+  // file: each note carries the quote it points at, and sending it clears both
+  // the note batch and the count the approval bar shows.
+  it("sends inline remarks on the report with the gate's rework", async () => {
+    const gateDetail: TaskDetailDto = {
+      ...detail,
+      task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
+      chats: [{ ...ran, id: "c1", nodeId: null, title: "Orchestrator" }],
+      flow: {
+        cwd: "/projects/app",
+        version: 1,
+        body: {
+          nodes: [
+            { id: "dev", title: "Development", kind: "chat", instructions: "" },
+            { id: "rev", title: "Review", kind: "chat", instructions: "" },
+          ],
+          edges: [{ from: "dev", to: "rev", gate: "human" }],
+        },
+        author: "human",
+        reason: "",
+        createdAt: "2026-09-20T11:00:00.000Z",
+      },
+      stage: { id: "dev", title: "Development" },
+      context: [{ path: "reports/analysis.md", size: 40, link: false }],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        statusText: "OK",
+        arrayBuffer: async () =>
+          new TextEncoder().encode("# Отчёт\n\nПервая строка отчёта\n").buffer,
+      })),
+    );
+    useAppStore.setState({ boardSessions: [ran] });
+    apiMock.getTask.mockResolvedValue(gateDetail);
+    renderBoard();
+
+    fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
+    );
+    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
+    await userEvent.click(within(pane).getByRole("button", { name: /reports\/analysis\.md/ }));
+    const viewer = await screen.findByRole("dialog", { name: "File viewer" });
+    fireEvent.mouseUp(await within(viewer).findByText("Первая строка отчёта"));
+    const composer = await screen.findByRole("dialog", { name: "Comment" });
+    fireEvent.change(within(composer).getByRole("textbox"), {
+      target: { value: "Уточни цифры" },
+    });
+    await userEvent.click(within(composer).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(within(viewer).getByDisplayValue("Уточни цифры")).toBeTruthy());
+    await userEvent.click(within(viewer).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(within(pane).getByText(/Remarks in the report text: 1/)).toBeTruthy(),
+    );
+    await userEvent.click(within(pane).getByRole("button", { name: "Rework" }));
+
+    await waitFor(() =>
+      expect(apiMock.saveTaskFeedback).toHaveBeenCalledWith(
+        "t1",
+        "- «Первая строка отчёта»: Уточни цифры",
+      ),
+    );
+    await waitFor(() =>
+      expect(apiMock.prompt).toHaveBeenCalledWith(
+        "c1",
+        expect.stringContaining("reports/analysis.feedback.md"),
+        expect.objectContaining({ delivery: "queue" }),
+      ),
+    );
+    await waitFor(() => expect(within(pane).queryByText(/Remarks in the report text/)).toBeNull());
   });
 
   // The environment block reads as the mock: the folder name, the ports it

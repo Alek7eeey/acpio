@@ -8,6 +8,7 @@ import { useT } from "../lib/i18n";
 import { useAppStore } from "../lib/store";
 import styles from "./BoardTaskPeek.module.css";
 import { FileViewer } from "./FileViewer";
+import { collectPlanComments, formatPlanComments, type PlanNote } from "./MarkdownComments";
 
 /** Basename of a path, either separator. */
 function lastSegment(p: string): string {
@@ -80,6 +81,9 @@ export function BoardTaskPeek({
   // Remarks on the report behind each human gate, kept per edge so two gates
   // of the flow never share a draft.
   const [feedback, setFeedback] = useState<Record<string, string>>({});
+  // Inline remarks left in the report text, kept per stage node: the same
+  // report answers every gate leaving that stage.
+  const [reportNotes, setReportNotes] = useState<Record<string, PlanNote[]>>({});
 
   const load = useCallback(() => {
     let dropped = false;
@@ -150,10 +154,12 @@ export function BoardTaskPeek({
     setBusy(true);
     setError(null);
     try {
-      const text = remarks.trim();
+      const stageKey = detail?.task.nodeId ?? "";
+      const notes = reportNotes[stageKey] ?? [];
+      const batch = collectPlanComments({ general: remarks, notes });
       let note = t("boardWs.paneReworkNote", { from: fromTitle, to: toTitle });
-      if (text) {
-        const saved = await api.saveTaskFeedback(taskId, text);
+      if (batch.length) {
+        const saved = await api.saveTaskFeedback(taskId, formatPlanComments(batch));
         note = t("boardWs.paneReworkNoteFeedback", {
           from: fromTitle,
           to: toTitle,
@@ -161,8 +167,11 @@ export function BoardTaskPeek({
         });
       }
       await api.prompt(leadId, note, { delivery: "queue" });
-      if (text) {
+      if (batch.length) {
         setFeedback((current) => ({ ...current, [edgeKey]: "" }));
+        if (notes.length) {
+          setReportNotes((current) => ({ ...current, [stageKey]: [] }));
+        }
         await reload();
       }
     } catch (err) {
@@ -196,6 +205,13 @@ export function BoardTaskPeek({
     ? (detail?.flow?.body.edges ?? []).filter((e) => e.from === detail?.task.nodeId)
     : nodes.map((n) => ({ from: "", to: n.id, gate: "auto" }));
   const humanEdges = entries.filter((e) => e.gate === "human");
+  const stageKey = detail?.task.nodeId ?? "";
+  const stageNotes = reportNotes[stageKey] ?? [];
+  const reviewingReport =
+    viewing !== null &&
+    humanEdges.length > 0 &&
+    /\.(md|markdown)$/i.test(viewing.name) &&
+    /(^|[\\/])reports[\\/]/i.test(viewing.name);
 
   // The lead chat has its own section above, so the chat list skips it (mock
   // 7.2 counts only the spawned chats).
@@ -376,6 +392,11 @@ export function BoardTaskPeek({
                         setFeedback((current) => ({ ...current, [edgeKey]: event.target.value }))
                       }
                     />
+                    {stageNotes.length > 0 ? (
+                      <div className={styles.feedbackNotes}>
+                        {t("boardWs.paneFeedbackNotes", { count: stageNotes.length })}
+                      </div>
+                    ) : null}
                     <div className={styles.approveActions}>
                       <button
                         type="button"
@@ -537,7 +558,21 @@ export function BoardTaskPeek({
           </button>
         </div>
       </aside>
-      {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
+      {viewing ? (
+        <FileViewer
+          file={viewing}
+          onClose={() => setViewing(null)}
+          review={
+            reviewingReport
+              ? {
+                  comments: { general: "", notes: stageNotes },
+                  onComments: (next) =>
+                    setReportNotes((current) => ({ ...current, [stageKey]: next.notes })),
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </div>,
     document.body,
   );

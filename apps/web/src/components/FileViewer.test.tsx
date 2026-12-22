@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DEFAULT_SETTINGS } from "@acpio/shared";
 import { useAppStore } from "../lib/store";
 import { I18nProvider } from "../lib/i18n";
@@ -151,5 +151,52 @@ describe("FileViewer", () => {
     fireEvent.keyDown(document, { key: "Escape" });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // A report the pane hands over with `review` can be annotated inline: a click
+  // on a line opens the composer, the note joins the batch, and Escape drops
+  // the composer without closing the viewer itself.
+  it("adds an inline note to a reviewed report and keeps Escape for the composer", async () => {
+    answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
+    const onClose = vi.fn();
+    const onComments = vi.fn();
+    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
+    const view = (comments: { general: string; notes: Array<{ id: string; quote: string; text: string }> }) => (
+      <I18nProvider>
+        <FileViewer
+          file={file}
+          onClose={onClose}
+          review={{ comments, onComments }}
+        />
+      </I18nProvider>
+    );
+    const { rerender } = render(view({ general: "", notes: [] }));
+
+    fireEvent.mouseUp(await screen.findByText("Первый пункт"));
+    const composer = await screen.findByRole("dialog", { name: "Комментарий" });
+    fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "Уточни" } });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Комментарий" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.mouseUp(screen.getByText("Первый пункт"));
+    const again = await screen.findByRole("dialog", { name: "Комментарий" });
+    fireEvent.change(within(again).getByRole("textbox"), { target: { value: "Уточни" } });
+    fireEvent.click(within(again).getByRole("button", { name: "Добавить" }));
+
+    expect(onComments).toHaveBeenCalledTimes(1);
+    const next = onComments.mock.calls[0]![0] as {
+      general: string;
+      notes: Array<{ id: string; quote: string; text: string }>;
+    };
+    expect(next.general).toBe("");
+    expect(next.notes).toHaveLength(1);
+    expect(next.notes[0]).toMatchObject({ quote: "Первый пункт", text: "Уточни" });
+
+    rerender(view(next));
+    await waitFor(() =>
+      expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe("Первый пункт"),
+    );
+    expect(screen.getByDisplayValue("Уточни")).toBeTruthy();
   });
 });

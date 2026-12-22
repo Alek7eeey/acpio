@@ -291,6 +291,12 @@
   color: #a98e68;
 }
 
+.feedbackNotes {
+  font-size: 0.68rem;
+  line-height: 1.35;
+  color: #d8bd93;
+}
+
 .approveActions {
   display: flex;
   justify-content: flex-end;

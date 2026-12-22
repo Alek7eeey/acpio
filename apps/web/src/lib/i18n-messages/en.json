@@ -1770,6 +1770,7 @@
     "paneReworkNoteFeedback": "The person did not approve «{{from}} → {{to}}»: the remarks are in {{path}}. Read them, rework the task and ask for approval again.",
     "paneFeedbackLabel": "Remarks on the report",
     "paneFeedbackPlaceholder": "What to fix in the report… (optional)",
+    "paneFeedbackNotes": "Remarks in the report text: {{count}}. Open the report to edit them.",
     "paneEnv": "Environment",
     "paneEnvHeld": "rented by this task",
     "panePorts": "ports",

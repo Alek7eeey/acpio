@@ -10,6 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../lib/i18n";
 import { isImageFile } from "../lib/pathSegments";
 import { MarkdownContent } from "./MarkdownContent";
+import { MarkdownReview, type PlanComments } from "./MarkdownComments";
 import { OfficePreview, type OfficeKind } from "./OfficePreview";
 import styles from "./MediaDiff.module.css";
 
@@ -84,12 +85,19 @@ function fileName(filePath: string): string {
   return filePath.split(/[\\/]/).pop() || filePath;
 }
 
+/** The comments a reader leaves on a Markdown report, owned by the pane it was opened from. */
+export type FileReview = {
+  comments: PlanComments;
+  onComments: (next: PlanComments) => void;
+};
+
 export function FilePreview({
   url,
   path,
   size,
   kind,
   action,
+  review,
 }: {
   url: string;
   /** The file's name or its path: the card's caption, the download's name. */
@@ -99,6 +107,8 @@ export function FilePreview({
   kind: PreviewKind;
   /** One more way out, drawn beside the download of a card nothing can draw. */
   action?: ReactNode;
+  /** Inline comments on a Markdown report; absent where the reader cannot send them. */
+  review?: FileReview;
 }) {
   if (kind === "image") {
     return <img className={styles.picture} src={url} alt={path} />;
@@ -122,7 +132,7 @@ export function FilePreview({
     return <OfficePreview url={url} bytes={size} kind={kind} />;
   }
   if (kind === "text") return <TextPreview url={url} path={path} size={size} action={action} />;
-  if (kind === "markdown") return <MarkdownPreview url={url} path={path} size={size} />;
+  if (kind === "markdown") return <MarkdownPreview url={url} path={path} size={size} review={review} />;
   return <FileCard url={url} path={path} size={size} action={action} />;
 }
 
@@ -228,7 +238,17 @@ function TextPreview({
  * A Markdown document drawn as the page it describes — the chat's own renderer,
  * so a report reads as formatted text instead of its source.
  */
-function MarkdownPreview({ url, path, size }: { url: string; path: string; size: number }) {
+function MarkdownPreview({
+  url,
+  path,
+  size,
+  review,
+}: {
+  url: string;
+  path: string;
+  size: number;
+  review?: FileReview;
+}) {
   const t = useT();
   const ready = useTextFile(url, size);
 
@@ -245,7 +265,15 @@ function MarkdownPreview({ url, path, size }: { url: string; path: string; size:
   }
   return (
     <div className={styles.markdown}>
-      <MarkdownContent text={ready.text} fitWidth />
+      {review ? (
+        <MarkdownReview
+          text={ready.text}
+          comments={review.comments}
+          onComments={review.onComments}
+        />
+      ) : (
+        <MarkdownContent text={ready.text} fitWidth />
+      )}
     </div>
   );
 }

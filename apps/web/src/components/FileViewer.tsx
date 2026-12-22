@@ -7,7 +7,7 @@
 import { useEffect } from "react";
 import { canOpenInEditor } from "../lib/fileOpen";
 import { useT } from "../lib/i18n";
-import { FilePreview, previewKindOf, type PreviewKind } from "./FilePreview";
+import { FilePreview, previewKindOf, type FileReview, type PreviewKind } from "./FilePreview";
 import styles from "./FileViewer.module.css";
 
 /** The file the reader asked to see, and where its bytes are. */
@@ -32,12 +32,23 @@ export function viewerKindOf(file: ViewerFile): PreviewKind {
   return /\.(md|markdown)$/i.test(file.name) ? "markdown" : "text";
 }
 
-export function FileViewer({ file, onClose }: { file: ViewerFile; onClose: () => void }) {
+export function FileViewer({
+  file,
+  onClose,
+  review,
+}: {
+  file: ViewerFile;
+  onClose: () => void;
+  /** Inline comments on a Markdown report — only the pane that can send them passes this. */
+  review?: FileReview;
+}) {
   const t = useT();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // A draft note's own Escape closes the composer first; the viewer stays.
+      if (document.querySelector("[data-note-composer]")) return;
       // The viewer sits above the chat, whose own Escape handlers must not also
       // read this press.
       event.stopPropagation();
@@ -85,6 +96,7 @@ export function FileViewer({ file, onClose }: { file: ViewerFile; onClose: () =>
             path={file.name}
             size={file.size ?? 0}
             kind={viewerKindOf(file)}
+            review={viewerKindOf(file) === "markdown" ? review : undefined}
           />
         </div>
       </div>
