@@ -183,6 +183,10 @@
   background: color-mix(in srgb, #f59e0b 16%, transparent);
 }
 
+.todoItem[data-plan-note-hover] {
+  background: color-mix(in srgb, #f59e0b 34%, transparent);
+}
+
 /* Typography of the plan as one flowing document: readable paragraphs, accent
    list markers, tinted inline code, compact tables and callout quotes. */
 .planBody p {

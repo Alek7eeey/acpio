@@ -76,11 +76,13 @@ function TodoList({
   notes,
   onEditNote,
   onRemoveNote,
+  onHighlightNote,
 }: {
   todos: PlanTodo[];
   notes?: Map<string, NoteEntry[]>;
   onEditNote: (id: string, text: string) => void;
   onRemoveNote: (id: string) => void;
+  onHighlightNote?: (noteId: string | null) => void;
 }) {
   if (!todos.length) return null;
   return (
@@ -98,6 +100,7 @@ function TodoList({
             className={`${styles.todoItem}${marks?.length ? ` ${styles.todoMarked}` : ""}`}
             data-status={status}
             data-plan-note={marks?.length ? marks.map((entry) => entry.number).join(" ") : undefined}
+            data-plan-note-ids={marks?.length ? marks.map((entry) => entry.note.id).join(" ") : undefined}
           >
             <span className={styles.todoMark} aria-hidden>
               {done ? <CheckIcon /> : i + 1}
@@ -122,6 +125,7 @@ function TodoList({
                   number={entry.number}
                   onChange={(text) => onEditNote(entry.note.id, text)}
                   onRemove={() => onRemoveNote(entry.note.id)}
+                  onHighlight={(on) => onHighlightNote?.(on ? entry.note.id : null)}
                 />
               ))}
             </span>
@@ -155,6 +159,7 @@ export function PlanApprovalBody({
     notesKey,
     annotations: annotationList,
     renderAnnotation,
+    highlightNote,
     onMouseUp,
     editNote,
     removeNote,
@@ -242,6 +247,7 @@ export function PlanApprovalBody({
               notes={stepNotes}
               onEditNote={editNote}
               onRemoveNote={removeNote}
+              onHighlightNote={highlightNote}
             />
           </section>
         ) : null}
@@ -268,6 +274,7 @@ export function PlanApprovalBody({
                 notes={stepNotes}
                 onEditNote={editNote}
                 onRemoveNote={removeNote}
+                onHighlightNote={highlightNote}
               />
             </section>
           );

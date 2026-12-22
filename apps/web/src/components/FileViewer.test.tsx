@@ -288,4 +288,47 @@ describe("FileViewer", () => {
     ).toEqual(["1"]);
     expect(screen.getByDisplayValue("Свяжи строки")).toBeTruthy();
   });
+
+  it("lights up the quoted text while the pointer rests on the note", async () => {
+    answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
+    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
+    const comments = {
+      general: "",
+      notes: [
+        { id: "n1", quote: "Первый", text: "Коротко" },
+        { id: "n2", quote: "Первый пункт", text: "Целиком" },
+      ],
+    };
+    const { container } = render(
+      <I18nProvider>
+        <FileViewer file={file} onClose={() => {}} review={{ comments, onComments: () => {} }} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(container.querySelectorAll("mark[data-plan-note]")).toHaveLength(2));
+    const cards = Array.from(container.querySelectorAll<HTMLElement>("[data-plan-note-ui]"));
+    expect(cards).toHaveLength(2);
+
+    fireEvent.mouseOver(cards[1]!);
+    await waitFor(() =>
+      expect(
+        Array.from(container.querySelectorAll("mark[data-plan-note-hover]"))
+          .map((el) => el.textContent)
+          .join(""),
+      ).toBe("Первый пункт"),
+    );
+
+    fireEvent.mouseOut(cards[1]!, { relatedTarget: document.body });
+    await waitFor(() =>
+      expect(container.querySelectorAll("mark[data-plan-note-hover]")).toHaveLength(0),
+    );
+
+    fireEvent.mouseOver(cards[0]!);
+    await waitFor(() =>
+      expect(
+        Array.from(container.querySelectorAll("mark[data-plan-note-hover]"))
+          .map((el) => el.textContent)
+          .join(""),
+      ).toBe("Первый"),
+    );
+  });
 });

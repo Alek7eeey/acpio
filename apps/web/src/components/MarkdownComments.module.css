@@ -116,6 +116,16 @@
   border-radius: 4px;
   padding: 0 1px;
   box-decoration-break: clone;
+  transition:
+    background 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+/* The pointer rests on a note's text: its quote lights up so the reader sees
+   exactly what the remark is about, even when several notes share a line. */
+.surface mark[data-plan-note][data-plan-note-hover] {
+  background: color-mix(in srgb, #f59e0b 54%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #f59e0b 70%, transparent);
 }
 
 .surface sup[data-plan-note-badge],

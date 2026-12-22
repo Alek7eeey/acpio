@@ -150,18 +150,34 @@ export function InlineNote({
   number,
   onChange,
   onRemove,
+  onHighlight,
 }: {
   note: PlanNote;
   number: number;
   onChange: (text: string) => void;
   onRemove: () => void;
+  /** Lights up the quoted text while the reader points at or edits this note. */
+  onHighlight?: (on: boolean) => void;
 }) {
   const t = useT();
   const [text, setText] = useState(note.text);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const active = hovered || focused;
+  useEffect(() => {
+    onHighlight?.(active);
+    return () => {
+      if (active) onHighlight?.(false);
+    };
+  }, [active, onHighlight]);
   return (
     <span
       className={styles.inlineNote}
       data-plan-note-ui="true"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onMouseUp={(event) => event.stopPropagation()}
     >
       <span className={styles.inlineNoteNum}>{number}</span>
@@ -207,6 +223,7 @@ export function useMarkdownComments({
   notesKey: string;
   annotations: MarkdownAnnotation[] | undefined;
   renderAnnotation: (id: string) => ReactNode;
+  highlightNote: (noteId: string | null) => void;
   onMouseUp: ((event: ReactMouseEvent<HTMLDivElement>) => void) | undefined;
   editNote: (id: string, text: string) => void;
   removeNote: (id: string) => void;
@@ -273,6 +290,25 @@ export function useMarkdownComments({
     },
     [onComments],
   );
+  const highlightNote = useCallback(
+    (noteId: string | null) => {
+      const surface = surfaceRef.current;
+      if (!surface) return;
+      for (const lit of surface.querySelectorAll("[data-plan-note-hover]")) {
+        lit.removeAttribute("data-plan-note-hover");
+      }
+      if (!noteId) return;
+      for (const mark of surface.querySelectorAll("mark[data-plan-note]")) {
+        const ids = (mark.getAttribute("data-plan-note") ?? "").split(" ");
+        if (ids.includes(noteId)) mark.setAttribute("data-plan-note-hover", "true");
+      }
+      for (const row of surface.querySelectorAll("[data-plan-note-ids]")) {
+        const ids = (row.getAttribute("data-plan-note-ids") ?? "").split(" ");
+        if (ids.includes(noteId)) row.setAttribute("data-plan-note-hover", "true");
+      }
+    },
+    [surfaceRef],
+  );
   const renderAnnotation = useCallback(
     (id: string) => {
       const list = notesRef.current;
@@ -285,10 +321,11 @@ export function useMarkdownComments({
           number={index + 1}
           onChange={(text) => editNote(id, text)}
           onRemove={() => removeNote(id)}
+          onHighlight={(on) => highlightNote(on ? id : null)}
         />
       );
     },
-    [editNote, removeNote],
+    [editNote, removeNote, highlightNote],
   );
 
   /** A click on a line (nothing selected) or a text selection inside the
@@ -400,6 +437,7 @@ export function useMarkdownComments({
     notesKey,
     annotations: annotationList,
     renderAnnotation,
+    highlightNote,
     onMouseUp: canComment ? onSurfaceMouseUp : undefined,
     editNote,
     removeNote,
