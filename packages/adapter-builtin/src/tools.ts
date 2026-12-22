@@ -136,6 +136,9 @@ export interface BuiltinToolOptions {
    * a chat an orchestrator, and child chats are built without it.
    */
   orchestrator?: boolean;
+  /** `stage_offer` is declared only for heads frozen after it existed — a chat
+   *  that already sent its tool list keeps the bytes the provider cached. */
+  stageOffer?: boolean;
 }
 
 /**
@@ -635,7 +638,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
     ? { task: makeTaskTool({ ...opts.subagents, readOnly }) }
     : {};
   const boardTools: ToolSet = opts.orchestrator
-    ? makeOrchestratorTools({ host, sessionId, readOnly })
+    ? makeOrchestratorTools({ host, sessionId, readOnly, stageOffer: opts.stageOffer === true })
     : {};
 
   const read = tool({

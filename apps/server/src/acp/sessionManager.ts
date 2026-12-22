@@ -2228,10 +2228,12 @@ async function handleIncomingRequest(rt: SessionRuntime, req: AcpRequest) {
       properties: {},
     }) as ElicitationRequestedSchema;
     const elicitationPayload = elicitationSchemaToQuestionPayload(message, requestedSchema);
+    const acpio = req.params.acpio;
     const uiPayload = {
       title: elicitationPayload.title,
       questions: elicitationPayload.questions,
       elicitation: true,
+      ...(acpio && typeof acpio === "object" && !Array.isArray(acpio) ? { acpio } : {}),
     };
     // Register pending before any await — runTurn can return from session/prompt
     // while elicitation is still in flight; settlePromptStream must see pending>0.
@@ -2767,6 +2769,38 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       const envPath = boardStr(params.path, "path");
       const env = await boardWs.registerEnv(t.id, envPath);
       return { envId: env.id, text: `Окружение ${env.path} привязано к задаче ${t.id} (envId ${env.id}).` };
+    }
+    case "stage_offer": {
+      const t = await pickTask(params.taskId);
+      const to = boardStr(params.to, "to");
+      const flow = await boardWs.flowForTask(t.id);
+      if (!flow) throw new Error("у задачи нет флоу");
+      const from = t.nodeId ?? "";
+      if (!from) throw new Error("задача ещё не на стадии");
+      const target = flow.body.nodes.find((n) => n.id === to);
+      if (!target) throw new Error(`во флоу нет узла ${to}`);
+      const edge = flow.body.edges.find((e) => e.from === from && e.to === to);
+      if (!edge) throw new Error(`перехода ${from} → ${to} нет во флоу`);
+      if (edge.gate !== "human") {
+        throw new Error(`переход ${from} → ${to} не требует подтверждения человека — двигай через stage_move`);
+      }
+      const fromTitle = flow.body.nodes.find((n) => n.id === from)?.title ?? from;
+      return { taskId: t.id, from, fromTitle, to, toTitle: target.title };
+    }
+    case "stage_approve": {
+      const t = await pickTask(params.taskId);
+      const to = boardStr(params.to, "to");
+      const outcome = await boardWs.moveTaskStage(t.id, to, { by: "human" });
+      if (!outcome.ok) throw new Error(outcome.error);
+      const from = outcome.from ?? "старт";
+      if (outcome.node.kind === "chat") {
+        const chat = await openStageChat(t.id, outcome.node, "human");
+        return {
+          chatId: chat?.chatId,
+          text: `Человек подтвердил: стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
+        };
+      }
+      return { text: `Человек подтвердил: стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Узел-решение: чат не открывается.` };
     }
     case "stage_move": {
       const t = await pickTask(params.taskId);

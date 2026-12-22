@@ -24,6 +24,8 @@ export type QuestionPromptPayload = {
   pending?: boolean;
   requestId?: string;
   elicitation?: boolean;
+  /** Host markers: `submitOnChoose` turns options into one-click action buttons. */
+  acpio?: { submitOnChoose?: boolean };
 };
 
 type NavItem = {
@@ -97,6 +99,7 @@ export function ChatQuestionPrompt({
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [freeText, setFreeText] = useState<Record<string, string>>({});
   const [activeNavIndex, setActiveNavIndex] = useState(0);
+  const [instantSent, setInstantSent] = useState(false);
 
   const questions = useMemo(
     () =>
@@ -106,6 +109,7 @@ export function ChatQuestionPrompt({
       })),
     [payload.questions],
   );
+  const submitOnChoose = payload.acpio?.submitOnChoose === true && questions.length === 1;
 
   const navItems = useMemo(() => listNavItems(questions), [questions]);
   const questionResetKey =
@@ -158,6 +162,23 @@ export function ChatQuestionPrompt({
     });
   }, [onAnswer, questions, selected, freeText]);
 
+  const chooseDirect = useCallback(
+    (q: InlineQuestion, optId: string) => {
+      if (instantSent) return;
+      setInstantSent(true);
+      void onAnswer({
+        outcome: {
+          outcome: "answered",
+          answers: questions.map((row) => ({
+            questionId: row.id,
+            selectedOptionIds: row.id === q.id ? [optId] : [],
+          })),
+        },
+      });
+    },
+    [instantSent, onAnswer, questions],
+  );
+
   const applyNavItem = useCallback(
     (item: NavItem, opts?: { toggle?: boolean }) => {
       const q = questionById.get(item.questionId);
@@ -198,6 +219,7 @@ export function ChatQuestionPrompt({
     setActiveNavIndex(0);
     setSelected({});
     setFreeText({});
+    setInstantSent(false);
     const items = listNavItems(questions);
     if (items.length > 0) {
       const first = items[0]!;
@@ -247,7 +269,9 @@ export function ChatQuestionPrompt({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      submitAnswered();
+      // A one-click action must come from a click on its button, not from a
+      // stray Enter on the auto-focused card.
+      if (!submitOnChoose) submitAnswered();
     }
   };
 
@@ -311,13 +335,18 @@ export function ChatQuestionPrompt({
                           else optionRefs.current.delete(key);
                         }}
                         className={`${active ? styles.optActive : styles.opt}${focused ? ` ${styles.optFocused}` : ""}`}
-                        role="radio"
-                        aria-checked={active}
+                        role={submitOnChoose ? undefined : "radio"}
+                        aria-checked={submitOnChoose ? undefined : active}
+                        disabled={submitOnChoose && instantSent}
                         onMouseDown={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
                         }}
-                        onClick={() => selectOption(q, opt.id, false)}
+                        onClick={() =>
+                          submitOnChoose
+                            ? chooseDirect(q, opt.id)
+                            : selectOption(q, opt.id, false)
+                        }
                       >
                         {opt.label}
                       </button>
@@ -361,13 +390,18 @@ export function ChatQuestionPrompt({
                             else optionRefs.current.delete(key);
                           }}
                           className={`${active ? styles.optActive : styles.opt}${focused ? ` ${styles.optFocused}` : ""}`}
-                          role={q.allowMultiple ? "checkbox" : "radio"}
-                          aria-checked={active}
+                          role={submitOnChoose ? undefined : q.allowMultiple ? "checkbox" : "radio"}
+                          aria-checked={submitOnChoose ? undefined : active}
+                          disabled={submitOnChoose && instantSent}
                           onMouseDown={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
                           }}
-                          onClick={() => selectOption(q, opt.id, Boolean(q.allowMultiple))}
+                          onClick={() =>
+                            submitOnChoose
+                              ? chooseDirect(q, opt.id)
+                              : selectOption(q, opt.id, Boolean(q.allowMultiple))
+                          }
                         >
                           <span className={styles.optLabel}>{opt.label}</span>
                           {description ? <span className={styles.optDesc}>{description}</span> : null}
@@ -398,24 +432,26 @@ export function ChatQuestionPrompt({
           );
         })}
       </div>
-      <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.ghost}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={() => void onAnswer({ outcome: { outcome: "skipped" } })}
-        >
-          {t("common.skip")}
-        </button>
-        <button
-          type="button"
-          className={styles.primary}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={() => submitAnswered()}
-        >
-          {t("common.send")}
-        </button>
-      </div>
+      {submitOnChoose ? null : (
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.ghost}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => void onAnswer({ outcome: { outcome: "skipped" } })}
+          >
+            {t("common.skip")}
+          </button>
+          <button
+            type="button"
+            className={styles.primary}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => submitAnswered()}
+          >
+            {t("common.send")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

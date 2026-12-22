@@ -131,4 +131,40 @@ describe("ChatQuestionPrompt", () => {
     const bugbot = screen.getByRole("radio", { name: "Bugbot" });
     expect(bugbot.textContent).toBe("Bugbot");
   });
+
+  it("answers the moment an option is clicked when the question asks for a one-click choice", () => {
+    const onAnswer = vi.fn();
+    render(
+      <I18nProvider>
+        <ChatQuestionPrompt
+          payload={{
+            title: "Перевести задачу на стадию «Разработка»?",
+            acpio: { submitOnChoose: true },
+            questions: [
+              {
+                id: "answer",
+                prompt: "Перевести задачу на стадию «Разработка»?",
+                options: [
+                  { id: "approve", label: "Перевести на «Разработка»" },
+                  { id: "keep", label: "Оставить как есть" },
+                ],
+              },
+            ],
+          }}
+          onAnswer={onAnswer}
+        />
+      </I18nProvider>,
+    );
+
+    // No Send button between the click and the move.
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Перевести на «Разработка»" }));
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer.mock.calls[0]![0]).toEqual({
+      outcome: {
+        outcome: "answered",
+        answers: [{ questionId: "answer", selectedOptionIds: ["approve"] }],
+      },
+    });
+  });
 });

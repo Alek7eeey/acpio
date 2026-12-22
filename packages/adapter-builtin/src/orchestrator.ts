@@ -18,6 +18,8 @@ export interface OrchestratorToolOptions {
   sessionId: string;
   /** Read-only turn (`/ask`): every board tool refuses, the declarations stay. */
   readOnly?: boolean;
+  /** Declare `stage_offer`; frozen in the head so an older chat keeps its tools. */
+  stageOffer?: boolean;
 }
 
 const READ_ONLY_REFUSAL =
@@ -115,8 +117,9 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
 
   const askHuman = tool({
     description:
-      "Ask the human a question and wait for the answer. Use it when the decision is theirs — a `human` gate on the " +
-      "flow, a choice between two approaches, missing access. `options` turns it into a choice list.",
+      "Ask the human a question and wait for the answer. Use it when the decision is theirs — a choice between two " +
+      "approaches, missing access. For a `human` gate on the flow use `stage_offer`: its buttons do the move. " +
+      "`options` turns it into a choice list.",
     inputSchema: z.object({
       question: z.string(),
       options: z.array(z.string()).optional(),
@@ -215,10 +218,77 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     execute: async (input) => call({ op: "register_env", ...input }),
   });
 
+  const stageOffer = tool({
+    description:
+      "Ask the person to approve a `human` gate in the chat: shows two buttons — move the task to `to`, or keep the " +
+      "stage. The task moves only when the person clicks the move button (that click is the human approval), and the " +
+      "next stage chat opens right away. Use it instead of `ask_human` or `stage_move` on a human gate; do not move " +
+      "the task yourself.",
+    inputSchema: z.object({
+      taskId: z.string().optional(),
+      to: z.string(),
+    }),
+    execute: async (input) => {
+      guard();
+      const info = await host.request<{
+        taskId?: string;
+        fromTitle?: string;
+        toTitle?: string;
+        to?: string;
+      }>("builtin/board", {
+        sessionId,
+        op: "stage_offer",
+        ...(input.taskId ? { taskId: input.taskId } : {}),
+        to: input.to,
+      });
+      const taskId = info.taskId ?? input.taskId ?? "";
+      const to = info.to ?? input.to;
+      const fromTitle = info.fromTitle ?? "";
+      const toTitle = info.toTitle ?? to;
+      const question = fromTitle
+        ? `Перевести задачу со стадии «${fromTitle}» на «${toTitle}»?`
+        : `Перевести задачу на стадию «${toTitle}»?`;
+      const questions: AskQuestion[] = [
+        {
+          id: "answer",
+          question,
+          options: [
+            { id: "approve", label: `Перевести на «${toTitle}»` },
+            { id: "keep", label: "Оставить как есть" },
+          ],
+          allow_free_text: false,
+        },
+      ];
+      const res = await host.request<{ action?: string; content?: Record<string, unknown> }>("elicitation/create", {
+        sessionId,
+        mode: "form",
+        message: question,
+        requestedSchema: askRequestedSchema(questions),
+        // The chat card draws these as direct buttons: one click answers the
+        // question and the server moves the task under the person's click.
+        acpio: { submitOnChoose: true },
+      });
+      if (res?.action !== "accept") {
+        return "Человек не подтвердил переход — задача осталась на стадии. Не двигай её без нового согласия.";
+      }
+      const answer = String(res.content?.answer ?? "");
+      if (answer !== "approve") {
+        return `Человек оставил задачу на месте${fromTitle ? ` («${fromTitle}»)` : ""}. Не двигай её без нового согласия.`;
+      }
+      const moved = await host.request<{ text?: string }>("builtin/board", {
+        sessionId,
+        op: "stage_approve",
+        taskId,
+        to,
+      });
+      return asText(moved);
+    },
+  });
+
   const stageMove = tool({
     description:
       "Move a task along its flow: `to` is a node id. The server checks that an edge exists from the current node; " +
-      "an edge with gate `human` refuses an agent — ask with `ask_human` and let the person take it. A `chat` node " +
+      "an edge with gate `human` refuses an agent — use `stage_offer` and let the person click. A `chat` node " +
       "opens its chat and starts it; the node's instruction and the task facts are in that chat's system prompt. " +
       "A `decision` node is a pure choice point: the transition is the whole step.",
     inputSchema: z.object({
@@ -277,6 +347,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     release_env: releaseEnv,
     lease_resource: leaseResource,
     register_env: registerEnv,
+    ...(opts.stageOffer === true ? { stage_offer: stageOffer } : {}),
     stage_move: stageMove,
     flow_edit: flowEdit,
   } as ToolSet;

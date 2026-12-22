@@ -420,6 +420,9 @@ export function systemPrompt(
   /** The server's facts about the task a child chat works on: its env, port,
    *  manifest, context. In the head, where a compaction cannot eat them. */
   taskFacts = "",
+  /** The orchestrator's `stage_offer` tool is declared: talk about it instead
+   *  of `ask_human` for a human gate. Older heads keep the older line. */
+  stageOffer = false,
 ): string {
   // The prompt speaks the UI language: every fixed line below has its Russian
   // twin, so a reader flipping the language reads rules in their own.
@@ -538,10 +541,19 @@ export function systemPrompt(
             "- The task environment is the task's own subfolder, and it is the repository checkout itself: `lease_env` takes it when a chat needs the repo's code — `spawn_chat` without `cwd` and every stage chat run there. A chat that needs only a folder gets one you make with bash: create it (for instance under `workspaces/`) and pass `cwd` to `spawn_chat`; a plain folder takes no env. Working files live in the env folder; the workspace root keeps `.acpio/` — the text, the manifests, the context. You clone the repo with `git clone <url> .` into the env folder root — the place where AGENTS.md and package.json belong — and call `spawn_chat` after that: a chat in an empty env folder is refused. The chat's cwd is the repo root, so its AGENTS.md and rules load by themselves. `.acpio/context` in a clone is a link to the task context, kept out of git. One environment holds several chats at once; a closed task returns it with `release_env`.",
             "- Окружение задачи — её отдельная подпапка и сам клон репозитория: `lease_env` берёт его, когда чату нужен код репозитория, — туда идут `spawn_chat` без `cwd` и все стадийные чаты. Чату, которому нужна просто папка, её делают через bash: создай её (например в `workspaces/`) и передай `cwd` в `spawn_chat` — такая папка обходится без окружения. Рабочие файлы живут в папке окружения; корень воркспейса хранит `.acpio/` — текст, манифесты, контекст. Клонируешь репозиторий ты: `git clone <url> .` в корень папки окружения — туда, где лежат AGENTS.md и package.json, — и после этого `spawn_chat`: в пустой папке окружения чат откажут. cwd чата — корень репозитория, поэтому его AGENTS.md и правила подхватываются сами. `.acpio/context` в клоне — ссылка на контекст задачи, git её игнорирует. В одном окружении может работать несколько чатов сразу; закрытая задача возвращает его через `release_env`.",
           ),
-          t(
-            "- Stages: `stage_move(taskId, to)` — the server checks the edge; a transition with `gate: human` belongs to the person: ask with `ask_human` and let them take it. A `decision` node is a pure choice point: the transition is the whole step.",
-            "- Стадии: `stage_move(taskId, to)` — сервер проверяет переход; переход с `gate: human` — за человеком: спроси через `ask_human` и дай ему нажать. `decision`-узел — чистая точка выбора: переход и есть весь шаг.",
-          ),
+          ...(stageOffer
+            ? [
+                t(
+                  "- Stages: `stage_move(taskId, to)` — the server checks the edge; a transition with `gate: human` belongs to the person: offer it in the chat with `stage_offer(taskId, to)` — its buttons move the task and open the next stage chat. A `decision` node is a pure choice point: the transition is the whole step.",
+                  "- Стадии: `stage_move(taskId, to)` — сервер проверяет переход; переход с `gate: human` — за человеком: предложи его в чате через `stage_offer(taskId, to)` — кнопки в карточке сами переведут задачу и откроют чат следующей стадии. `decision`-узел — чистая точка выбора: переход и есть весь шаг.",
+                ),
+              ]
+            : [
+                t(
+                  "- Stages: `stage_move(taskId, to)` — the server checks the edge; a transition with `gate: human` belongs to the person: ask with `ask_human` and let them take it. A `decision` node is a pure choice point: the transition is the whole step.",
+                  "- Стадии: `stage_move(taskId, to)` — сервер проверяет переход; переход с `gate: human` — за человеком: спроси через `ask_human` и дай ему нажать. `decision`-узел — чистая точка выбора: переход и есть весь шаг.",
+                ),
+              ]),
           t(
             "- Tasks: `create_task` (if the workspace allows it), `task_list`, `task_send`, `task_close`. A closed task's chats are done.",
             "- Задачи: `create_task` (если в воркспейсе разрешено), `task_list`, `task_send`, `task_close`. Закрытая задача — её чаты закончены.",
@@ -1101,6 +1113,9 @@ export class BuiltinAgent implements InProcessAgentTransport {
     subagents: BuiltinSubagentsSetting;
     /** The chat leads a workspace task — orchestrator tools are declared. */
     orchestrator: boolean;
+    /** `stage_offer` is part of this chat's tool list and prompt — frozen with
+     *  the head: an older orchestrator chat keeps the declarations it sent. */
+    stageOffer?: boolean;
     /** The server's facts about the task (env, port, manifest, context) — a
      *  child chat's head block, written once and sent with every request. */
     taskFacts: string;
@@ -2952,6 +2967,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
         respectReasoningHistory: live.builtinRespectReasoningHistory !== false,
         subagents: live.builtinSubagents ?? DEFAULT_BUILTIN_SUBAGENTS,
         orchestrator: this.orchestratorLive,
+        ...(this.orchestratorLive ? { stageOffer: true } : {}),
         taskFacts: this.taskFactsLive,
       };
       this.persist();
@@ -3027,6 +3043,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
       this.frozenRules ?? "",
       head.orchestrator === true,
       head.taskFacts,
+      head.stageOffer === true,
     );
     const tools = {
       ...createBuiltinTools({
@@ -3044,6 +3061,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
         // Only an orchestrator gets the board tools; a child chat never does
         // (its own toolset is built from `createBuiltinTools` with no flag).
         orchestrator: head.orchestrator === true,
+        stageOffer: head.stageOffer === true,
         readOnly: opts.readOnly === true,
         // Same channel as the MCP tools: `read` on a picture hands the bytes to
         // the turn, which puts them right after that call's result.

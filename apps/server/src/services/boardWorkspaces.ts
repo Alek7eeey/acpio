@@ -893,7 +893,7 @@ export function renderFlowMd(flow: FlowVersionDto, stageId: string | null): stri
   }
   lines.push(
     "",
-    "Двигать стадию — `stage_move(taskId, to, note?)`. Править флоу — `flow_edit(patch, reason)`: это только черновик, применить может только человек.",
+    "Двигать стадию — `stage_move(taskId, to, note?)`; переход с human-gate предлагай человеку через `stage_offer(taskId, to)` — кнопки в чате сами переведут стадию. Править флоу — `flow_edit(patch, reason)`: это только черновик, применить может только человек.",
   );
   return lines.join("\n") + "\n";
 }
@@ -1074,7 +1074,7 @@ export async function moveTaskStage(
     edge = flow.body.edges.find((e) => e.from === from && e.to === to);
     if (!edge) return { ok: false, error: `перехода ${from} → ${to} нет во флоу` };
     if (edge.gate === "human" && opts.by !== "human") {
-      return { ok: false, error: `переход «${from} → ${to}» требует подтверждения человека (ask_human)` };
+      return { ok: false, error: `переход «${from} → ${to}» требует подтверждения человека (stage_offer)` };
     }
   }
   await updateTask(taskId, { nodeId: to, ...(task.flowVersion == null ? { flowVersion: flow.version } : {}) });

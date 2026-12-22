@@ -154,6 +154,10 @@ export interface BuiltinStoredSession {
      *  manifest, context) — in the head, so they outlive a compaction: a
      *  compaction rewrites the messages, never `messages[0]`. */
     taskFacts?: string;
+    /** The orchestrator's `stage_offer` tool and its prompt line — declared
+     *  only for heads frozen with it: a chat that already sent its tools gets
+     *  no new declaration mid-session. */
+    stageOffer?: boolean;
   };
   /**
    * The MCP tool declarations this chat's first turn sent — the half of the head
@@ -324,6 +328,7 @@ export function loadBuiltinSession(stateDir: string, sessionId: string): Builtin
             ...(typeof headRaw.taskFacts === "string" && headRaw.taskFacts.trim()
               ? { taskFacts: headRaw.taskFacts }
               : {}),
+            ...(headRaw.stageOffer === true ? { stageOffer: true } : {}),
           }
         : undefined;
     const count = (value: unknown) =>

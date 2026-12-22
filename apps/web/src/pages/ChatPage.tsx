@@ -2534,13 +2534,13 @@ function toolOutputText(part: MessagePartDto): string {
   return text.trim();
 }
 
-/** A chat the orchestrator opened from this call: `spawn_chat` and `stage_move`
- *  answer with the new chat's id inside their result text — the row takes a
- *  chip that jumps to that chat. */
+/** A chat the orchestrator opened from this call: `spawn_chat`, `stage_move`
+ *  and `stage_offer` answer with the new chat's id inside their result text —
+ *  the row takes a chip that jumps to that chat. */
 function spawnedChatId(part: MessagePartDto): string | null {
   const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
   const name = String(raw.toolName ?? "");
-  if (name !== "spawn_chat" && name !== "stage_move") return null;
+  if (name !== "spawn_chat" && name !== "stage_move" && name !== "stage_offer") return null;
   const text = toolOutputText(part);
   const m = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   return m ? m[0] : null;
