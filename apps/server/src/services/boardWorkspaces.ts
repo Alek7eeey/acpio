@@ -726,36 +726,40 @@ export async function listWorkspaceCwds(): Promise<string[]> {
 
 // ── flow ────────────────────────────────────────────────────────────────────
 
-/** The starter flow of a workspace: analysis → development → review → done. */
+/** The starter flow of a workspace: analysis and plan → development and a
+ *  live check → acceptance → done. A person approves the entry into development
+ *  and the acceptance; acceptance can send the task back to development. */
 export function defaultFlowBody(): FlowBody {
   return {
     nodes: [
       {
-        id: "ana",
-        title: "Аналитика",
+        id: "analytics",
+        title: "Аналитика и план",
         kind: "chat",
         instructions:
-          "Изучи задачу и контекст в .acpio/context (brief.md, reports/). Напиши отчёт в reports/analysis.md: что меняем, где, риски.",
+          "Изучи задачу и контекст в .acpio/context (brief.md, reports/). Напиши отчёт в reports/analysis.md: что меняем, где, риски, пошаговый план работ и как проверим результат на живую. Отчёт — основание для апрува человеком перехода к разработке.",
       },
       {
-        id: "dev",
-        title: "Разработка",
+        id: "development",
+        title: "Разработка и проверка на живую",
         kind: "chat",
         instructions:
-          "Прочитай reports/analysis.md и правь ветку в этом клоне. В конце — отчёт в reports/dev.md: что сделано, какие файлы, что проверено.",
+          "Прочитай reports/analysis.md и правь ветку в этом клоне по плану. Затем проверь результат на живую: собери и запусти приложение в окружении, пройди сценарий задачи (UI — в браузере), а не только тестами. В конце — отчёт в reports/dev.md: что сделано, какие файлы, как и чем проверено на живую и что показала проверка.",
       },
       {
-        id: "rev",
-        title: "Ревью",
+        id: "acceptance",
+        title: "Приёмка",
         kind: "chat",
-        instructions: "Проверь изменения в ветке task/<id>, отчёт — в reports/review.md.",
+        instructions:
+          "Проверь изменения в ветке task/<id>, отчёт reports/dev.md и результат на живом окружении; отчёт — в reports/review.md. Если задача визуальная (меняет интерфейс, вёрстку, внешний вид), обязателен показ скриншотов: сохрани скриншоты в reports/ и покажи их в ответе через ![описание](путь); визуальная задача без скриншотов не принимается.",
       },
       { id: "done", title: "Готово", kind: "decision", instructions: "" },
     ],
     edges: [
-      { from: "ana", to: "dev", gate: "auto" },
-      { from: "dev", to: "rev", gate: "auto" },
-      { from: "rev", to: "done", gate: "human" },
+      { from: "analytics", to: "development", gate: "human" },
+      { from: "development", to: "acceptance", gate: "auto" },
+      { from: "acceptance", to: "done", gate: "human" },
+      { from: "acceptance", to: "development", gate: "auto" },
     ],
   };
 }
@@ -908,11 +912,14 @@ const BUILTIN_TEMPLATE_PREFIX = "builtin:";
 /** The standard flows shipped with acpio: every workspace can start from one. */
 export function builtinFlowTemplates(): FlowTemplateDto[] {
   const dev = defaultFlowBody();
+  const first = dev.nodes[0];
+  const last = dev.nodes[dev.nodes.length - 1];
   return [
     {
       id: `${BUILTIN_TEMPLATE_PREFIX}dev`,
       name: "Разработка",
-      description: "Аналитика → разработка → ревью → готово; переход в готово — с апрувом человека.",
+      description:
+        "Аналитика и план → разработка и проверка на живую → приёмка → готово; апрув человека — на входе в разработку и на приёмке.",
       body: dev,
       builtin: true,
       createdAt: null,
@@ -920,10 +927,10 @@ export function builtinFlowTemplates(): FlowTemplateDto[] {
     {
       id: `${BUILTIN_TEMPLATE_PREFIX}research`,
       name: "Исследование",
-      description: "Аналитика → готово: один чат-стадия и решение, без апрувов.",
+      description: "Аналитика и план → готово: один чат-стадия и решение, без апрувов.",
       body: {
-        nodes: [dev.nodes[0], dev.nodes[3]],
-        edges: [{ from: "ana", to: "done", gate: "auto" }],
+        nodes: [first, last],
+        edges: [{ from: first.id, to: last.id, gate: "auto" }],
       },
       builtin: true,
       createdAt: null,

@@ -122,18 +122,26 @@ describe("board workspaces", () => {
     const card = await newCard(boardId, cwd, "Задача");
     const task = (await boardWs.getTask(card.id))!;
 
-    // A task with no stage starts at any node: `ana` is an entry.
-    const first = await boardWs.moveTaskStage(task.id, "ana", { by: "human" });
+    // A task with no stage starts at any node: `analytics` is an entry.
+    const first = await boardWs.moveTaskStage(task.id, "analytics", { by: "human" });
     expect(first.ok).toBe(true);
-    // No edge ana → done exists → refused even for a person.
+    // No edge analytics → done exists → refused even for a person.
     const bad = await boardWs.moveTaskStage(task.id, "done", { by: "human" });
     expect(bad.ok).toBe(false);
-    // `ana → dev` is auto: an agent passes.
-    const second = await boardWs.moveTaskStage(task.id, "dev", { by: "session-1" });
+    // `analytics → development` is a human gate: an agent is refused, a person passes.
+    const denied = await boardWs.moveTaskStage(task.id, "development", { by: "session-1" });
+    expect(denied.ok).toBe(false);
+    expect(!denied.ok && denied.error).toMatch(/человека/);
+    const second = await boardWs.moveTaskStage(task.id, "development", { by: "human" });
     expect(second.ok).toBe(true);
-    // `rev → done` is a human gate: an agent is refused, a person passes.
-    const third = await boardWs.moveTaskStage(task.id, "rev", { by: "session-1" });
+    // `development → acceptance` and the way back are auto: an agent passes.
+    const third = await boardWs.moveTaskStage(task.id, "acceptance", { by: "session-1" });
     expect(third.ok).toBe(true);
+    const back = await boardWs.moveTaskStage(task.id, "development", { by: "session-1" });
+    expect(back.ok).toBe(true);
+    const again = await boardWs.moveTaskStage(task.id, "acceptance", { by: "session-1" });
+    expect(again.ok).toBe(true);
+    // `acceptance → done` is a human gate too.
     const blocked = await boardWs.moveTaskStage(task.id, "done", { by: "session-1" });
     expect(blocked.ok).toBe(false);
     expect(!blocked.ok && blocked.error).toMatch(/человека/);
@@ -141,8 +149,8 @@ describe("board workspaces", () => {
     expect(taken.ok).toBe(true);
 
     const events = await boardWs.listEvents(task.id);
-    expect(events.filter((e) => e.kind === "move").length).toBe(4);
-    expect(events.filter((e) => e.kind === "approve").length).toBe(1);
+    expect(events.filter((e) => e.kind === "move").length).toBe(6);
+    expect(events.filter((e) => e.kind === "approve").length).toBe(2);
     expect((await boardWs.getTask(task.id))?.nodeId).toBe("done");
   });
 
@@ -153,12 +161,16 @@ describe("board workspaces", () => {
     const latest = (await boardWs.latestFlow(cwd))!;
     const body: FlowBody = {
       nodes: [...latest.body.nodes, { id: "qa", title: "QA", kind: "chat", instructions: "Проверь" }],
-      edges: [...latest.body.edges.filter((e) => !(e.from === "rev" && e.to === "done")), { from: "rev", to: "qa", gate: "auto" }, { from: "qa", to: "done", gate: "human" }],
+      edges: [
+        ...latest.body.edges.filter((e) => !(e.from === "acceptance" && e.to === "done")),
+        { from: "acceptance", to: "qa", gate: "auto" },
+        { from: "qa", to: "done", gate: "human" },
+      ],
     };
     const draft = await boardWs.createDraft(cwd, { patch: { nodes: body.nodes, edges: body.edges }, author: "chat-1", reason: "нужен QA" });
     expect(draft.baseVersion).toBe(1);
     // An invalid patch is refused outright.
-    await expect(boardWs.createDraft(cwd, { patch: { edges: [{ from: "ana", to: "nope", gate: "auto" }] }, author: "chat-1" })).rejects.toThrow();
+    await expect(boardWs.createDraft(cwd, { patch: { edges: [{ from: "analytics", to: "nope", gate: "auto" }] }, author: "chat-1" })).rejects.toThrow();
 
     expect((await boardWs.listDrafts(cwd)).map((d) => d.id)).toEqual([draft.id]);
     const accepted = await boardWs.acceptDraft(draft.id);
@@ -175,7 +187,7 @@ describe("board workspaces", () => {
 
     // A draft written against v2 can no longer be accepted once v3 is current.
     const stale = await boardWs.createDraft(cwd, {
-      patch: { nodes: v2.body.nodes.map((n) => (n.id === "ana" ? { ...n, title: "Анализ" } : n)) },
+      patch: { nodes: v2.body.nodes.map((n) => (n.id === "analytics" ? { ...n, title: "Анализ" } : n)) },
       author: "chat-2",
     });
     await boardWs.saveFlowVersion(cwd, v2.body, { author: "human", reason: "правка" });
@@ -323,8 +335,8 @@ describe("board workspaces", () => {
     expect(await boardWs.taskFacts(task2.id, undefined, leased.env.path)).toContain("Контекст задачи — `.acpio/context`");
     // A stage chat's head carries its stage instruction, so its message is only
     // the orchestrator's note — as a person would put it, no form lines.
-    const stageFacts = await boardWs.taskFacts(task2.id, "ana");
-    expect(stageFacts).toContain("Стадия «Аналитика»");
+    const stageFacts = await boardWs.taskFacts(task2.id, "analytics");
+    expect(stageFacts).toContain("Стадия «Аналитика и план»");
     expect(stageFacts).toContain("reports/analysis.md");
     const ana = { id: "ana", title: "Аналитика", kind: "chat" as const, instructions: "Изучи задачу и напиши отчёт." };
     expect(boardWs.nodeBrief(ana, "Проверь отчёт")).toBe("Проверь отчёт");
@@ -374,13 +386,13 @@ describe("board workspaces", () => {
     });
     const card2 = await newCard(boardId, cwd, "Вторая");
     await boardWs.tagSession(card2.id, { taskId: otherTask.id });
-    await boardWs.moveTaskStage(otherTask.id, "ana", { by: "human" });
+    await boardWs.moveTaskStage(otherTask.id, "analytics", { by: "human" });
 
     const cards = await enrichBoardCards(await listBoardSessions(boardId));
     const view = cards.find((c) => c.id === card2.id)!;
     expect(view.leadSessionId).toBe(lead.id);
     expect(view.taskId).toBe(otherTask.id);
-    expect(view.stage).toEqual({ id: "ana", title: "Аналитика" });
+    expect(view.stage).toEqual({ id: "analytics", title: "Аналитика и план" });
     // Its own row is idle: the card reads the orchestrator's life instead.
     expect(view.status).toBe("idle");
     // The chat that leads the task in a workspace is an orchestrator; a card
@@ -446,7 +458,7 @@ describe("board workspaces", () => {
       url: "/api/sessions",
       payload: { provider: "builtin", cwd, title: "Аналитика" },
     })).json() as SessionDto;
-    await boardWs.tagSession(stage.id, { taskId: card.id, nodeId: "ana", parentSessionId: null });
+    await boardWs.tagSession(stage.id, { taskId: card.id, nodeId: "analytics", parentSessionId: null });
 
     // A tab that never listed the chat sees only this frame: without the task
     // frame the chat header has no way back to its orchestrator or the board.
@@ -491,7 +503,7 @@ describe("board workspaces", () => {
       url: "/api/sessions",
       payload: { provider: "builtin", cwd, title: "Аналитика" },
     })).json() as SessionDto;
-    await boardWs.tagSession(stage.id, { taskId: card.id, nodeId: "ana", parentSessionId: null });
+    await boardWs.tagSession(stage.id, { taskId: card.id, nodeId: "analytics", parentSessionId: null });
 
     // A chat spawned by the orchestrator and a stage chat both report to the lead.
     expect(await boardWs.chatOwner(spawned.id)).toBe(card.id);
