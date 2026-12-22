@@ -10154,6 +10154,7 @@ export function ChatPage() {
       </div>
       {taskPaneId ? (
         <BoardTaskPeek
+          key={taskPaneId}
           taskId={taskPaneId}
           fallbackTitle={taskPaneTitle}
           initialReportPath={taskPaneReport}

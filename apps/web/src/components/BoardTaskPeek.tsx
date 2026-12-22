@@ -10,6 +10,80 @@ import styles from "./BoardTaskPeek.module.css";
 import { FileViewer } from "./FileViewer";
 import { collectPlanComments, formatPlanComments, type PlanNote } from "./MarkdownComments";
 
+const TASK_DRAFT_KEY = "acpio.taskDraft.v1";
+
+type TaskDraft = {
+  /** Text typed into a human gate's remarks field, per edge. */
+  feedback: Record<string, string>;
+  /** Inline notes on the stage's report, per stage node. */
+  notes: Record<string, PlanNote[]>;
+};
+
+function draftKey(taskId: string) {
+  return `${TASK_DRAFT_KEY}:${taskId}`;
+}
+
+function isPlanNote(value: unknown): value is PlanNote {
+  if (!value || typeof value !== "object") return false;
+  const note = value as Record<string, unknown>;
+  return (
+    typeof note.id === "string" &&
+    typeof note.quote === "string" &&
+    typeof note.text === "string"
+  );
+}
+
+/**
+ * Unsent remarks belong to the task, not to the lifetime of the card pane:
+ * closing the card or reloading the page must bring them back when the report
+ * or the approval bar is opened again.
+ */
+function readTaskDraft(taskId: string): TaskDraft {
+  const empty: TaskDraft = { feedback: {}, notes: {} };
+  if (typeof localStorage === "undefined") return empty;
+  try {
+    const raw = localStorage.getItem(draftKey(taskId));
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return empty;
+    const stored = parsed as { feedback?: unknown; notes?: unknown };
+    const feedback: Record<string, string> = {};
+    if (stored.feedback && typeof stored.feedback === "object") {
+      for (const [edge, value] of Object.entries(stored.feedback)) {
+        if (typeof value === "string") feedback[edge] = value;
+      }
+    }
+    const notes: Record<string, PlanNote[]> = {};
+    if (stored.notes && typeof stored.notes === "object") {
+      for (const [stage, value] of Object.entries(stored.notes)) {
+        if (!Array.isArray(value)) continue;
+        const list = value.filter(isPlanNote).map((note) => ({
+          id: note.id,
+          quote: note.quote,
+          text: note.text,
+        }));
+        if (list.length) notes[stage] = list;
+      }
+    }
+    return { feedback, notes };
+  } catch {
+    return empty;
+  }
+}
+
+function writeTaskDraft(taskId: string, draft: TaskDraft) {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const empty =
+      Object.values(draft.feedback).every((value) => !value) &&
+      Object.values(draft.notes).every((notes) => !notes.length);
+    if (empty) localStorage.removeItem(draftKey(taskId));
+    else localStorage.setItem(draftKey(taskId), JSON.stringify(draft));
+  } catch {
+    // storage may be unavailable or full; the pane still works in memory
+  }
+}
+
 /** Basename of a path, either separator. */
 function lastSegment(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -85,10 +159,18 @@ export function BoardTaskPeek({
   const [viewing, setViewing] = useState<{ name: string; url: string; size: number } | null>(null);
   // Remarks on the report behind each human gate, kept per edge so two gates
   // of the flow never share a draft.
-  const [feedback, setFeedback] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<Record<string, string>>(
+    () => readTaskDraft(taskId).feedback,
+  );
   // Inline remarks left in the report text, kept per stage node: the same
   // report answers every gate leaving that stage.
-  const [reportNotes, setReportNotes] = useState<Record<string, PlanNote[]>>({});
+  const [reportNotes, setReportNotes] = useState<Record<string, PlanNote[]>>(
+    () => readTaskDraft(taskId).notes,
+  );
+
+  useEffect(() => {
+    writeTaskDraft(taskId, { feedback, notes: reportNotes });
+  }, [taskId, feedback, reportNotes]);
 
   const load = useCallback(() => {
     let dropped = false;

@@ -5357,6 +5357,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
 
       {peek ? (
         <BoardTaskPeek
+          key={peek.taskId ?? peek.id}
           taskId={peek.taskId ?? peek.id}
           fallbackTitle={peek.title}
           fallbackCwd={peek.cwd}

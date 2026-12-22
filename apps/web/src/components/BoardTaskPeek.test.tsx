@@ -3,7 +3,7 @@
 // viewer with the inline-remark layer active for the stage's human gate.
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { TaskDetailDto } from "@acpio/shared";
 import { I18nProvider } from "../lib/i18n";
@@ -53,6 +53,7 @@ const detail = {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.unstubAllGlobals();
   getTask.mockReset();
 });
@@ -93,5 +94,61 @@ describe("a report link opened from the chat", () => {
     fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
     await screen.findByRole("dialog", { name: "Comment" });
     expect(viewer).toBeTruthy();
+  });
+
+  it("brings inline remarks and approval text back when the card is reopened", async () => {
+    getTask.mockResolvedValue(detail);
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      statusText: "OK",
+      arrayBuffer: async () =>
+        new TextEncoder().encode("# Отчёт\n\nПервая строка отчёта\n").buffer,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const view = () => (
+      <MemoryRouter>
+        <I18nProvider>
+          <BoardTaskPeek
+            taskId="t1"
+            initialReportPath="reports/analysis.md"
+            onInitialReportOpened={() => {}}
+            onOpen={() => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    const first = render(view());
+    const viewer = await screen.findByRole("dialog", { name: "File viewer" });
+    await screen.findByText("Первая строка отчёта");
+    fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
+    const composer = await screen.findByRole("dialog", { name: "Comment" });
+    fireEvent.change(within(composer).getByRole("textbox"), {
+      target: { value: "Уточни цифры" },
+    });
+    fireEvent.click(within(composer).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(within(viewer).getByDisplayValue("Уточни цифры")).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText("Remarks on the report"), {
+      target: { value: "Общее замечание" },
+    });
+    await waitFor(() => {
+      const raw = localStorage.getItem("acpio.taskDraft.v1:t1") ?? "";
+      expect(raw).toContain("Уточни цифры");
+      expect(raw).toContain("Общее замечание");
+    });
+
+    first.unmount();
+    render(view());
+    await screen.findByRole("dialog", { name: "File viewer" });
+    await waitFor(() => expect(screen.getByDisplayValue("Уточни цифры")).toBeTruthy());
+    await waitFor(() =>
+      expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe(
+        "Первая строка отчёта",
+      ),
+    );
+    expect((screen.getByLabelText("Remarks on the report") as HTMLTextAreaElement).value).toBe(
+      "Общее замечание",
+    );
   });
 });
