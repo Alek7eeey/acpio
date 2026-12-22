@@ -250,6 +250,25 @@ describe("annotations", () => {
     expect(container.textContent).toContain("The panel freezes.");
   });
 
+  it("marks a quote that spans two blocks in each block", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MarkdownContent
+          text={"First line.\n\nSecond line."}
+          annotations={[{ id: "n1", text: "line. Second", label: "1" }]}
+          renderAnnotation={(id) => <span data-body={id}>comment {id}</span>}
+        />
+      </I18nProvider>,
+    );
+    const blocks = Array.from(container.querySelectorAll("p"));
+    expect(
+      Array.from(container.querySelectorAll("[data-plan-note]")).map((el) => el.textContent),
+    ).toEqual(["line.", "Second"]);
+    expect(container.querySelector("[data-plan-note-badge]")?.textContent).toBe("1");
+    expect(blocks[0]?.querySelector("[data-body]")).toBeNull();
+    expect(blocks[1]?.querySelector("[data-body]")?.textContent).toBe("comment n1");
+  });
+
   it("keeps a note left over already annotated text visible", () => {
     const { container } = render(
       <I18nProvider>

@@ -199,4 +199,93 @@ describe("FileViewer", () => {
     );
     expect(screen.getByDisplayValue("Уточни")).toBeTruthy();
   });
+
+  it("quotes a whole line without the badges and note cards already on it", async () => {
+    answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
+    const onComments = vi.fn();
+    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
+    type Comments = { general: string; notes: Array<{ id: string; quote: string; text: string }> };
+    const view = (comments: Comments) => (
+      <I18nProvider>
+        <FileViewer file={file} onClose={() => {}} review={{ comments, onComments }} />
+      </I18nProvider>
+    );
+    const { container, rerender } = render(
+      view({
+        general: "",
+        notes: [{ id: "n1", quote: "Первый", text: "Уточни" }],
+      }),
+    );
+    await waitFor(() => expect(container.querySelector("p mark")).toBeTruthy());
+    fireEvent.mouseUp(container.querySelector("p")!);
+
+    const composer = await screen.findByRole("dialog", { name: "Комментарий" });
+    expect(composer.textContent).toContain("«Первый пункт»");
+    fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "На всю строку" } });
+    fireEvent.click(within(composer).getByRole("button", { name: "Добавить" }));
+
+    const next = onComments.mock.calls[0]![0] as Comments;
+    expect(next.notes).toHaveLength(2);
+    expect(next.notes[1]).toMatchObject({ quote: "Первый пункт", text: "На всю строку" });
+
+    rerender(view(next));
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll("mark[data-plan-note]"))
+          .map((el) => el.textContent)
+          .join(""),
+      ).toBe("Первый пункт"),
+    );
+    expect(
+      Array.from(document.querySelectorAll("sup[data-plan-note-badge]")).map(
+        (el) => el.textContent,
+      ),
+    ).toEqual(["1", "2"]);
+    expect(screen.getByDisplayValue("На всю строку")).toBeTruthy();
+  });
+
+  it("keeps a note selected across two paragraphs in both of them", async () => {
+    answerWith(new TextEncoder().encode("# Отчёт\n\nПервая строка\n\nВторая строка\n"));
+    const onComments = vi.fn();
+    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
+    type Comments = { general: string; notes: Array<{ id: string; quote: string; text: string }> };
+    const view = (comments: Comments) => (
+      <I18nProvider>
+        <FileViewer file={file} onClose={() => {}} review={{ comments, onComments }} />
+      </I18nProvider>
+    );
+    const { rerender } = render(view({ general: "", notes: [] }));
+    await waitFor(() => expect(document.querySelectorAll("p")).toHaveLength(2));
+    const [first, second] = Array.from(document.querySelectorAll("p"));
+    const range = document.createRange();
+    range.setStart(first!.firstChild!, 7);
+    range.setEnd(second!.firstChild!, 6);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent.mouseUp(first!);
+
+    const composer = await screen.findByRole("dialog", { name: "Комментарий" });
+    expect(composer.textContent).toContain("«строка Вторая»");
+    fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "Свяжи строки" } });
+    fireEvent.click(within(composer).getByRole("button", { name: "Добавить" }));
+
+    const next = onComments.mock.calls[0]![0] as Comments;
+    expect(next.notes[0]).toMatchObject({ quote: "строка Вторая", text: "Свяжи строки" });
+    selection.removeAllRanges();
+    rerender(view(next));
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll("mark[data-plan-note]")).map(
+          (el) => el.textContent,
+        ),
+      ).toEqual(["строка", "Вторая"]),
+    );
+    expect(
+      Array.from(document.querySelectorAll("sup[data-plan-note-badge]")).map(
+        (el) => el.textContent,
+      ),
+    ).toEqual(["1"]);
+    expect(screen.getByDisplayValue("Свяжи строки")).toBeTruthy();
+  });
 });

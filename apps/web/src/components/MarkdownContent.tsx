@@ -761,17 +761,18 @@ type BlockTextItem = {
   segments: Array<{ from: number; to: number; ids: string[]; labels: string[] }>;
 };
 
-/**
- * Wrap the given fragments of one block's text in `<mark data-plan-note>` plus
- * a `<sup data-plan-note-badge>` after the last piece — across inline elements
- * (a quote covering `code` or **bold** included), whitespace collapsed the way
- * the reader sees it.
- */
-function annotateBlock(
-  block: HastNode,
-  annotations: ReadonlyArray<MarkdownAnnotation>,
-  placed: Set<string>,
-) {
+type AnnotationRange = { start: number; end: number; ids: string[]; labels: string[] };
+
+type AnnotationBlock = {
+  node: HastNode;
+  items: BlockTextItem[];
+  text: string;
+  chars: Array<{ item: BlockTextItem; offset: number }>;
+  ranges: AnnotationRange[];
+  bodies: string[];
+};
+
+function collectAnnotationBlock(block: HastNode): AnnotationBlock | null {
   const items: BlockTextItem[] = [];
   const collect = (node: HastNode) => {
     for (const child of node.children ?? []) {
@@ -783,7 +784,7 @@ function annotateBlock(
     }
   };
   collect(block);
-  if (!items.length) return;
+  if (!items.length) return null;
 
   let text = "";
   const chars: Array<{ item: BlockTextItem; offset: number }> = [];
@@ -804,35 +805,23 @@ function annotateBlock(
     text = text.slice(0, -1);
     chars.pop();
   }
-  if (!text) return;
+  if (!text) return null;
+  return { node: block, items, text, chars, ranges: [], bodies: [] };
+}
 
-  const ranges: Array<{ start: number; end: number; ids: string[]; labels: string[] }> = [];
-  const bodies: string[] = [];
-  for (const annotation of annotations) {
-    if (placed.has(annotation.id)) continue;
-    const quote = annotation.text.replace(/\s+/g, " ").trim();
-    if (!quote) continue;
-    const start = text.indexOf(quote);
-    if (start < 0) continue;
-    const end = start + quote.length;
-    const same = ranges.find((range) => range.start === start && range.end === end);
-    if (same) {
-      same.ids.push(annotation.id);
-      same.labels.push(annotation.label);
-      placed.add(annotation.id);
-      bodies.push(annotation.id);
-      continue;
-    }
-    ranges.push({ start, end, ids: [annotation.id], labels: [annotation.label] });
-    placed.add(annotation.id);
-    bodies.push(annotation.id);
-  }
-  if (!ranges.length) return;
-
+/**
+ * Wrap the block's annotated fragments in `<mark data-plan-note>` plus a
+ * `<sup data-plan-note-badge>` after each fragment's last piece — across inline
+ * elements (a quote covering `code` or **bold** included), whitespace collapsed
+ * the way the reader sees it.
+ */
+function applyBlockAnnotations(block: AnnotationBlock) {
+  if (!block.ranges.length) return;
   // A note left on text that already carries one stays visible: split the
   // text at every range edge, mark each span with all notes covering it, and
   // put every note's badge at its own right edge. Skipping an overlapping
   // quote lost the new note and its hanging body altogether.
+  const ranges = block.ranges;
   ranges.sort((a, b) => a.start - b.start || a.end - b.end);
   const bounds = [...new Set(ranges.flatMap((range) => [range.start, range.end]))].sort(
     (a, b) => a - b,
@@ -854,11 +843,11 @@ function annotateBlock(
   for (const span of spans) {
     let cursor = span.start;
     while (cursor < span.end) {
-      const item = chars[cursor]!.item;
-      const from = chars[cursor]!.offset;
+      const item = block.chars[cursor]!.item;
+      const from = block.chars[cursor]!.offset;
       let to = from;
-      while (cursor < span.end && chars[cursor]!.item === item) {
-        to = chars[cursor]!.offset;
+      while (cursor < span.end && block.chars[cursor]!.item === item) {
+        to = block.chars[cursor]!.offset;
         cursor += 1;
       }
       const last = cursor >= span.end;
@@ -871,7 +860,7 @@ function annotateBlock(
     }
   }
 
-  for (const item of items) {
+  for (const item of block.items) {
     if (!item.segments.length) continue;
     item.segments.sort((a, b) => a.from - b.from);
     const parent = item.parent;
@@ -904,11 +893,12 @@ function annotateBlock(
     }
     parent.children?.splice(at, 1, ...out);
   }
-  // The comment itself hangs in the text right after the block it was left on.
-  if (bodies.length) {
-    block.children = block.children ?? [];
-    for (const id of bodies) {
-      block.children.push({
+  // The comment itself hangs in the text right after its last block.
+  if (block.bodies.length) {
+    const node = block.node;
+    node.children = node.children ?? [];
+    for (const id of block.bodies) {
+      node.children.push({
         type: "element",
         tagName: "span",
         properties: { "data-plan-note-body": id },
@@ -920,7 +910,7 @@ function annotateBlock(
 
 function annotateMarkdown(tree: HastNode, annotations: ReadonlyArray<MarkdownAnnotation>) {
   if (!annotations.length) return;
-  const placed = new Set<string>();
+  const blocks: AnnotationBlock[] = [];
   const visit = (node: HastNode) => {
     if (node.type === "element" && node.tagName === "pre") return;
     if (
@@ -932,11 +922,72 @@ function annotateMarkdown(tree: HastNode, annotations: ReadonlyArray<MarkdownAnn
           child.type === "element" && child.tagName && ANNOTATION_CONTAINERS.has(child.tagName),
       )
     ) {
-      annotateBlock(node, annotations, placed);
+      const block = collectAnnotationBlock(node);
+      if (block) blocks.push(block);
     }
     for (const child of node.children ?? []) visit(child);
   };
   visit(tree);
+  if (!blocks.length) return;
+
+  // A selection can cross paragraph, list and table boundaries: match the
+  // quote against the whole document (one space between blocks), then cut the
+  // found span back into per-block ranges. Matching inside one block missed
+  // every multi-line selection and left its note invisible.
+  let doc = "";
+  const map: Array<{ block: number; offset: number }> = [];
+  blocks.forEach((block, index) => {
+    if (doc) {
+      doc += " ";
+      map.push({ block: -1, offset: -1 });
+    }
+    for (let offset = 0; offset < block.text.length; offset += 1) {
+      doc += block.text[offset]!;
+      map.push({ block: index, offset });
+    }
+  });
+
+  const placed = new Set<string>();
+  for (const annotation of annotations) {
+    if (placed.has(annotation.id)) continue;
+    const quote = annotation.text.replace(/\s+/g, " ").trim();
+    if (!quote) continue;
+    const start = doc.indexOf(quote);
+    if (start < 0) continue;
+    const end = start + quote.length;
+    const spans = new Map<number, { start: number; end: number }>();
+    let lastBlock = -1;
+    for (let at = start; at < end; at += 1) {
+      const hit = map[at];
+      if (!hit || hit.block < 0) continue;
+      const span = spans.get(hit.block);
+      if (span) span.end = hit.offset + 1;
+      else spans.set(hit.block, { start: hit.offset, end: hit.offset + 1 });
+      lastBlock = hit.block;
+    }
+    if (lastBlock < 0) continue;
+    for (const [blockIndex, span] of spans) {
+      const block = blocks[blockIndex]!;
+      const same = block.ranges.find(
+        (range) => range.start === span.start && range.end === span.end,
+      );
+      const labels = blockIndex === lastBlock ? [annotation.label] : [];
+      if (same) {
+        same.ids.push(annotation.id);
+        same.labels.push(...labels);
+      } else {
+        block.ranges.push({
+          start: span.start,
+          end: span.end,
+          ids: [annotation.id],
+          labels,
+        });
+      }
+    }
+    blocks[lastBlock]!.bodies.push(annotation.id);
+    placed.add(annotation.id);
+  }
+  for (const block of blocks) applyBlockAnnotations(block);
 }
 
 const remarkPlugins = [remarkGfm];

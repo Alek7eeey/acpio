@@ -91,21 +91,57 @@ function flatText(text: string) {
 /** Blocks a clicked line resolves to inside the rendered Markdown. */
 const LINE_SELECTOR = "p,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre";
 
-/** A line's own words — decorative bits (the step number) stay out of the quote. */
-function lineText(node: Element) {
+/** Formatting bits added by the review layer — never part of a quote. */
+const QUOTE_SKIP_SELECTOR =
+  "[data-plan-note-ui], [data-plan-note-badge], [data-plan-note-body]";
+const QUOTE_BLOCKS = new Set([
+  "P",
+  "LI",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "TD",
+  "TH",
+  "BLOCKQUOTE",
+  "DIV",
+  "UL",
+  "OL",
+  "TABLE",
+  "TR",
+  "THEAD",
+  "TBODY",
+]);
+
+/** A line's or selection's own words — badges, note cards and the step number stay out. */
+function quoteText(node: Node) {
   let out = "";
   const walk = (child: Node) => {
     if (child.nodeType === 3) {
       out += child.nodeValue ?? "";
       return;
     }
-    if (child.nodeType !== 1) return;
+    if (child.nodeType !== 1) {
+      child.childNodes.forEach(walk);
+      return;
+    }
     const element = child as Element;
     if (element.getAttribute("aria-hidden") === "true") return;
+    if (element.matches(QUOTE_SKIP_SELECTOR)) return;
+    const block = QUOTE_BLOCKS.has(element.tagName);
+    if (block) out += " ";
     element.childNodes.forEach(walk);
+    if (block) out += " ";
   };
   node.childNodes.forEach(walk);
   return flatText(out);
+}
+
+function selectionQuote(selection: Selection) {
+  if (!selection.rangeCount) return flatText(selection.toString());
+  return quoteText(selection.getRangeAt(0).cloneContents());
 }
 
 /** The comment itself, hanging in the text right where the reader left it. */
@@ -266,9 +302,8 @@ export function useMarkdownComments({
     // Clicks inside a hanging comment edit it, they do not open a new one.
     if (target?.closest?.("[data-plan-note-ui]")) return;
     const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
-    const selected = selection && !selection.isCollapsed ? selection.toString() : "";
-    if (selected && selection?.anchorNode && surface.contains(selection.anchorNode)) {
-      const quote = fullQuote(selected);
+    if (selection && !selection.isCollapsed && selection.anchorNode && surface.contains(selection.anchorNode)) {
+      const quote = fullQuote(selectionQuote(selection));
       if (quote) {
         setDraft({ quote, text: "", x: event.clientX, y: event.clientY });
         return;
@@ -276,7 +311,7 @@ export function useMarkdownComments({
     }
     const line = target?.closest?.(LINE_SELECTOR) ?? null;
     if (!line || !surface.contains(line)) return;
-    const quote = fullQuote(lineText(line));
+    const quote = fullQuote(quoteText(line));
     if (!quote) return;
     setDraft({ quote, text: "", x: event.clientX, y: event.clientY });
   };
