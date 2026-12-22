@@ -250,6 +250,33 @@ describe("annotations", () => {
     expect(container.textContent).toContain("The panel freezes.");
   });
 
+  it("keeps a note left over already annotated text visible", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MarkdownContent
+          text="Карточка задачи не показывает отчёт стадии: ссылка открывает сырой Markdown."
+          annotations={[
+            { id: "n1", text: "Карточка задачи не показывает отчёт стадии: ссылка открывает", label: "1" },
+            { id: "n2", text: "показывает отчёт стадии", label: "2" },
+          ]}
+          renderAnnotation={(id) => <span data-body={id}>comment {id}</span>}
+        />
+      </I18nProvider>,
+    );
+    const marked = Array.from(container.querySelectorAll("[data-plan-note]"))
+      .map((el) => el.textContent)
+      .join("");
+    expect(marked).toBe("Карточка задачи не показывает отчёт стадии: ссылка открывает");
+    expect(container.querySelector('[data-plan-note="n1 n2"]')?.textContent).toBe(
+      "показывает отчёт стадии",
+    );
+    expect(
+      Array.from(container.querySelectorAll("[data-plan-note-badge]")).map((el) => el.textContent),
+    ).toEqual(["2", "1"]);
+    expect(container.querySelector('[data-body="n1"]')?.textContent).toBe("comment n1");
+    expect(container.querySelector('[data-body="n2"]')?.textContent).toBe("comment n2");
+  });
+
   it("hands each annotation's id to the hanging body renderer after its block", () => {
     const { container } = render(
       <I18nProvider>

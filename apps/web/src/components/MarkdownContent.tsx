@@ -823,30 +823,50 @@ function annotateBlock(
       bodies.push(annotation.id);
       continue;
     }
-    if (ranges.some((range) => start < range.end && end > range.start)) continue;
     ranges.push({ start, end, ids: [annotation.id], labels: [annotation.label] });
     placed.add(annotation.id);
     bodies.push(annotation.id);
   }
   if (!ranges.length) return;
 
-  ranges.sort((a, b) => a.start - b.start);
-  for (const range of ranges) {
-    let cursor = range.start;
-    while (cursor < range.end) {
+  // A note left on text that already carries one stays visible: split the
+  // text at every range edge, mark each span with all notes covering it, and
+  // put every note's badge at its own right edge. Skipping an overlapping
+  // quote lost the new note and its hanging body altogether.
+  ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+  const bounds = [...new Set(ranges.flatMap((range) => [range.start, range.end]))].sort(
+    (a, b) => a - b,
+  );
+  const spans: Array<{ start: number; end: number; ids: string[]; labels: string[] }> = [];
+  for (let i = 0; i + 1 < bounds.length; i += 1) {
+    const start = bounds[i]!;
+    const end = bounds[i + 1]!;
+    if (end <= start) continue;
+    const covering = ranges.filter((range) => range.start <= start && range.end >= end);
+    if (!covering.length) continue;
+    const ids: string[] = [];
+    for (const range of covering) {
+      for (const id of range.ids) if (!ids.includes(id)) ids.push(id);
+    }
+    const labels = covering.filter((range) => range.end === end).flatMap((range) => range.labels);
+    spans.push({ start, end, ids, labels });
+  }
+  for (const span of spans) {
+    let cursor = span.start;
+    while (cursor < span.end) {
       const item = chars[cursor]!.item;
       const from = chars[cursor]!.offset;
       let to = from;
-      while (cursor < range.end && chars[cursor]!.item === item) {
+      while (cursor < span.end && chars[cursor]!.item === item) {
         to = chars[cursor]!.offset;
         cursor += 1;
       }
-      const last = cursor >= range.end;
+      const last = cursor >= span.end;
       item.segments.push({
         from,
         to: to + 1,
-        ids: range.ids,
-        labels: last ? range.labels : [],
+        ids: span.ids,
+        labels: last ? span.labels : [],
       });
     }
   }
