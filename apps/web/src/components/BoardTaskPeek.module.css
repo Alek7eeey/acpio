@@ -255,10 +255,12 @@
   opacity: 1;
 }
 
-/* The approval bar: a human gate waiting for a person. */
+/* The approval bar: a human gate waiting for a person, with the place for
+   remarks on the report the gate reviews. */
 .approve {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 7px;
   padding: 8px 10px;
   border: 1px solid #5c451f;
@@ -267,9 +269,32 @@
 }
 
 .q {
-  flex: 1;
   font-size: 0.72rem;
   color: #f0d8b0;
+}
+
+.feedback {
+  width: 100%;
+  min-height: 54px;
+  padding: 5px 8px;
+  border: 1px solid #5c451f;
+  border-radius: 6px;
+  background: #16110a;
+  color: #f6e7cd;
+  font: inherit;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.feedback::placeholder {
+  color: #a98e68;
+}
+
+.approveActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
 }
 
 .okBtn,

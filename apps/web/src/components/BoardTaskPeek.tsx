@@ -77,6 +77,9 @@ export function BoardTaskPeek({
   const [error, setError] = useState<string | null>(null);
   const [movesOpen, setMovesOpen] = useState(false);
   const [viewing, setViewing] = useState<{ name: string; url: string; size: number } | null>(null);
+  // Remarks on the report behind each human gate, kept per edge so two gates
+  // of the flow never share a draft.
+  const [feedback, setFeedback] = useState<Record<string, string>>({});
 
   const load = useCallback(() => {
     let dropped = false;
@@ -135,13 +138,33 @@ export function BoardTaskPeek({
 
   // "На доработку": the gate stays shut, and the orchestrator is told why —
   // the chat gets the note as a queued prompt, the way any cross-chat text goes.
-  const rework = async (leadId: string, fromTitle: string, toTitle: string) => {
+  // Written remarks go to the stage's report as `reports/<report>.feedback.md`
+  // first: the prompt only names that file, so the agent reads the words whole.
+  const rework = async (
+    leadId: string,
+    fromTitle: string,
+    toTitle: string,
+    edgeKey: string,
+    remarks: string,
+  ) => {
     setBusy(true);
     setError(null);
     try {
-      await api.prompt(leadId, t("boardWs.paneReworkNote", { from: fromTitle, to: toTitle }), {
-        delivery: "queue",
-      });
+      const text = remarks.trim();
+      let note = t("boardWs.paneReworkNote", { from: fromTitle, to: toTitle });
+      if (text) {
+        const saved = await api.saveTaskFeedback(taskId, text);
+        note = t("boardWs.paneReworkNoteFeedback", {
+          from: fromTitle,
+          to: toTitle,
+          path: saved.path,
+        });
+      }
+      await api.prompt(leadId, note, { delivery: "queue" });
+      if (text) {
+        setFeedback((current) => ({ ...current, [edgeKey]: "" }));
+        await reload();
+      }
     } catch (err) {
       setError(String((err as { message?: string })?.message ?? err));
     } finally {
@@ -331,6 +354,8 @@ export function BoardTaskPeek({
             {humanEdges.map((e) => {
               const fromTitle = nodeTitle(detail.task.nodeId);
               const toTitle = nodeTitle(e.to);
+              const edgeKey = `${e.from}>${e.to}`;
+              const remarks = feedback[edgeKey] ?? "";
               return (
                 <section key={`appr-${e.to}`} className={styles.sec}>
                   <h4>
@@ -341,24 +366,36 @@ export function BoardTaskPeek({
                     <div className={styles.q}>
                       {t("boardWs.paneApprovalAsk", { from: fromTitle, to: toTitle })}
                     </div>
-                    <button
-                      type="button"
-                      className={styles.okBtn}
-                      disabled={busy}
-                      onClick={() => void move(e.to)}
-                    >
-                      {t("boardWs.paneApprove")}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.warnBtn}
-                      disabled={busy || !lead}
-                      onClick={() => {
-                        if (lead) void rework(lead.id, fromTitle, toTitle);
-                      }}
-                    >
-                      {t("boardWs.paneRework")}
-                    </button>
+                    <textarea
+                      className={styles.feedback}
+                      aria-label={t("boardWs.paneFeedbackLabel")}
+                      placeholder={t("boardWs.paneFeedbackPlaceholder")}
+                      rows={3}
+                      value={remarks}
+                      onChange={(event) =>
+                        setFeedback((current) => ({ ...current, [edgeKey]: event.target.value }))
+                      }
+                    />
+                    <div className={styles.approveActions}>
+                      <button
+                        type="button"
+                        className={styles.okBtn}
+                        disabled={busy}
+                        onClick={() => void move(e.to)}
+                      >
+                        {t("boardWs.paneApprove")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.warnBtn}
+                        disabled={busy || !lead}
+                        onClick={() => {
+                          if (lead) void rework(lead.id, fromTitle, toTitle, edgeKey, remarks);
+                        }}
+                      >
+                        {t("boardWs.paneRework")}
+                      </button>
+                    </div>
                   </div>
                 </section>
               );

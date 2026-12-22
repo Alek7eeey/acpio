@@ -9,11 +9,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../lib/i18n";
 import { isImageFile } from "../lib/pathSegments";
+import { MarkdownContent } from "./MarkdownContent";
 import { OfficePreview, type OfficeKind } from "./OfficePreview";
 import styles from "./MediaDiff.module.css";
 
 /** How a file is drawn, by its own type where this build has a reader for it. */
-export type PreviewKind = "image" | "video" | "audio" | "pdf" | OfficeKind | "text" | "file";
+export type PreviewKind = "image" | "video" | "audio" | "pdf" | OfficeKind | "text" | "markdown" | "file";
 
 /** The office formats the readers handle; anything else stays a card. */
 const OFFICE_KIND: Record<string, OfficeKind> = {
@@ -121,6 +122,7 @@ export function FilePreview({
     return <OfficePreview url={url} bytes={size} kind={kind} />;
   }
   if (kind === "text") return <TextPreview url={url} path={path} size={size} action={action} />;
+  if (kind === "markdown") return <MarkdownPreview url={url} path={path} size={size} />;
   return <FileCard url={url} path={path} size={size} action={action} />;
 }
 
@@ -160,23 +162,8 @@ function FileCard({
   );
 }
 
-/**
- * A text file read as it is. The bytes decide, not the extension: a name that
- * says nothing (`.log`, `.dat`, no extension at all) is still read, and bytes
- * that are not text at all fall back to the card instead of drawing mojibake.
- */
-function TextPreview({
-  url,
-  path,
-  size,
-  action,
-}: {
-  url: string;
-  path: string;
-  size: number;
-  action?: ReactNode;
-}) {
-  const t = useT();
+/** Text bytes both the plain and the Markdown drawing read, `null` until they arrive. */
+function useTextFile(url: string, size: number) {
   const [loaded, setLoaded] = useState<{ key: string; text?: string; failed?: boolean } | null>(null);
   const key = url;
 
@@ -201,10 +188,31 @@ function TextPreview({
     };
   }, [key, size, url]);
 
+  return loaded?.key === key ? loaded : null;
+}
+
+/**
+ * A text file read as it is. The bytes decide, not the extension: a name that
+ * says nothing (`.log`, `.dat`, no extension at all) is still read, and bytes
+ * that are not text at all fall back to the card instead of drawing mojibake.
+ */
+function TextPreview({
+  url,
+  path,
+  size,
+  action,
+}: {
+  url: string;
+  path: string;
+  size: number;
+  action?: ReactNode;
+}) {
+  const t = useT();
+  const ready = useTextFile(url, size);
+
   if (size > MAX_TEXT_BYTES) {
     return <FileCard url={url} path={path} size={size} action={action} note={t("fileViewer.textTooLarge")} />;
   }
-  const ready = loaded?.key === key ? loaded : null;
   if (ready?.failed) return <FileCard url={url} path={path} size={size} action={action} />;
   if (ready?.text === undefined) {
     return (
@@ -214,4 +222,30 @@ function TextPreview({
     );
   }
   return <pre className={styles.text}>{ready.text}</pre>;
+}
+
+/**
+ * A Markdown document drawn as the page it describes — the chat's own renderer,
+ * so a report reads as formatted text instead of its source.
+ */
+function MarkdownPreview({ url, path, size }: { url: string; path: string; size: number }) {
+  const t = useT();
+  const ready = useTextFile(url, size);
+
+  if (size > MAX_TEXT_BYTES) {
+    return <FileCard url={url} path={path} size={size} note={t("fileViewer.textTooLarge")} />;
+  }
+  if (ready?.failed) return <FileCard url={url} path={path} size={size} />;
+  if (ready?.text === undefined) {
+    return (
+      <div className={styles.note} role="status">
+        {t("common.loading")}
+      </div>
+    );
+  }
+  return (
+    <div className={styles.markdown}>
+      <MarkdownContent text={ready.text} fitWidth />
+    </div>
+  );
 }

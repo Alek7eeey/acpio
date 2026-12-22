@@ -92,6 +92,7 @@ const apiMock = vi.hoisted(() => {
     }),
     // The card pane's stage moves and environment returns.
     moveTaskStage: vi.fn(async () => ({ ok: true })),
+    saveTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
     releaseWorkspaceEnv: vi.fn(async () => ({ id: "e1" })),
   };
 });
@@ -2723,6 +2724,57 @@ describe("BoardPage card chat peek", () => {
     await userEvent.click(within(pane).getByRole("button", { name: "Agree" }));
 
     await waitFor(() => expect(apiMock.moveTaskStage).toHaveBeenCalledWith("t1", "rev"));
+  });
+
+  // "Rework" with remarks writes them next to the report and names that file
+  // to the orchestrator, instead of sending only the canned refusal.
+  it("writes the remarks of a human gate to the report and names the file to the orchestrator", async () => {
+    const gateDetail: TaskDetailDto = {
+      ...detail,
+      task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
+      chats: [{ ...ran, id: "c1", nodeId: null, title: "Orchestrator" }],
+      flow: {
+        cwd: "/projects/app",
+        version: 1,
+        body: {
+          nodes: [
+            { id: "dev", title: "Development", kind: "chat", instructions: "" },
+            { id: "rev", title: "Review", kind: "chat", instructions: "" },
+          ],
+          edges: [{ from: "dev", to: "rev", gate: "human" }],
+        },
+        author: "human",
+        reason: "",
+        createdAt: "2026-09-20T11:00:00.000Z",
+      },
+      stage: { id: "dev", title: "Development" },
+    };
+    useAppStore.setState({ boardSessions: [ran] });
+    apiMock.getTask.mockResolvedValue(gateDetail);
+    renderBoard();
+
+    fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
+    );
+    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
+    await waitFor(() => expect(within(pane).getByText("Approval")).toBeTruthy());
+    const box = within(pane).getByRole("textbox", { name: "Remarks on the report" });
+    await userEvent.type(box, "Spell out step 2");
+    await userEvent.click(within(pane).getByRole("button", { name: "Rework" }));
+
+    await waitFor(() =>
+      expect(apiMock.saveTaskFeedback).toHaveBeenCalledWith("t1", "Spell out step 2"),
+    );
+    await waitFor(() =>
+      expect(apiMock.prompt).toHaveBeenCalledWith(
+        "c1",
+        expect.stringContaining("reports/analysis.feedback.md"),
+        expect.objectContaining({ delivery: "queue" }),
+      ),
+    );
+    // The words went to the file; the field starts empty for the next round.
+    expect((box as HTMLTextAreaElement).value).toBe("");
   });
 
   // The environment block reads as the mock: the folder name, the ports it

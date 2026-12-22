@@ -302,6 +302,16 @@
   overflow-wrap: anywhere;
 }
 
+/* A Markdown document read as the page it describes: scrolls inside the pane
+   the way a text file does. */
+.markdown {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 20px 28px;
+  overflow: auto;
+}
+
 /* Slides: drawn at their own size, then scaled as a whole, so a deck keeps the
    arrangement its author placed. */
 .slidesZoom {

@@ -1722,6 +1722,16 @@ export async function registerRoutes(app: FastifyInstance) {
     return reply.type(previewMime(filePath) ?? "text/plain; charset=utf-8").send(await fsp.readFile(filePath));
   });
 
+  // The person's remarks on the current stage's report: stored beside it as
+  // `reports/<report>.feedback.md`, the file the agent is told to read.
+  app.post("/api/tasks/:id/feedback", async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const body = z.object({ text: z.string().max(20000) }).parse(req.body ?? {});
+    const outcome = await boardWs.saveTaskFeedback(id, body.text);
+    if (!outcome.ok) return reply.code(400).send({ error: outcome.error });
+    return outcome;
+  });
+
   // A person taking a stage: the move is theirs (a `human` gate lets a person
   // through), and a `chat` node opens its chat right away.
   app.post("/api/tasks/:id/stage", async (req, reply) => {

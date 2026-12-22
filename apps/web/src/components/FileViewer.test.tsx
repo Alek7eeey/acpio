@@ -48,7 +48,7 @@ describe("viewerKindOf", () => {
   // where to start, and the bytes decide in the end (see the test below).
   it("takes what the editor would take as text, and the rest as a card", () => {
     expect(viewerKindOf({ name: "build.log", url: "" })).toBe("text");
-    expect(viewerKindOf({ name: "notes.md", url: "" })).toBe("text");
+    expect(viewerKindOf({ name: "notes.md", url: "" })).toBe("markdown");
     expect(viewerKindOf({ name: "bundle.zip", url: "" })).toBe("file");
   });
 });
@@ -82,6 +82,22 @@ describe("FileViewer", () => {
     const { container } = renderViewer({ name: "build.log", url: "/api/x/build.log", size: 40 });
 
     await waitFor(() => expect(container.querySelector("pre")?.textContent).toContain("первая строка"));
+  });
+
+  // A report is read as the page it describes: the viewer draws Markdown the
+  // way the chat does, not as a wall of source text.
+  it("draws a Markdown document as formatted text", async () => {
+    answerWith(new TextEncoder().encode("# Отчёт\n\n- первый пункт\n"));
+
+    const { container } = renderViewer({
+      name: "reports/analysis.md",
+      url: "/api/tasks/t1/context-file?path=reports%2Fanalysis.md",
+      size: 40,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Отчёт" })).toBeTruthy();
+    expect(screen.getByText("первый пункт")).toBeTruthy();
+    expect(container.querySelector("pre")).toBeNull();
   });
 
   // The name is a guess; the bytes are not. A binary file called `.log` (or a

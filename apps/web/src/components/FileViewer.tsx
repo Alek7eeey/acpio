@@ -23,11 +23,13 @@ export type ViewerFile = {
 /**
  * How the viewer draws a file: the media kinds by its own type, and — a file
  * nothing draws — the text, if it is one. Reading the bytes is what tells a log
- * from an archive, so the extension is only the first guess.
+ * from an archive, so the extension is only the first guess. A Markdown file
+ * is drawn as the page it describes rather than as its source.
  */
 export function viewerKindOf(file: ViewerFile): PreviewKind {
   const kind = previewKindOf(file.name, file.mime ?? null);
-  return kind === "file" && canOpenInEditor(file.name) ? "text" : kind;
+  if (kind !== "file" || !canOpenInEditor(file.name)) return kind;
+  return /\.(md|markdown)$/i.test(file.name) ? "markdown" : "text";
 }
 
 export function FileViewer({ file, onClose }: { file: ViewerFile; onClose: () => void }) {

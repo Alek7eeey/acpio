@@ -197,6 +197,51 @@ describe("board workspaces", () => {
     expect(await boardWs.listDrafts(cwd)).toHaveLength(0);
   });
 
+  it("stage feedback lands beside the stage's report for the agent to read", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+    const task = (await boardWs.getTask(card.id))!;
+    await boardWs.moveTaskStage(task.id, "analytics", { by: "human" });
+
+    const saved = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${task.id}/feedback`,
+      payload: { text: "Шаг 2 расписать подробнее; проверка только тестами." },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ ok: true, path: "reports/analysis.feedback.md" });
+    const file = path.join(boardWs.contextDirFor(task.id), "reports", "analysis.feedback.md");
+    const written = fs.readFileSync(file, "utf8");
+    expect(written).toContain("reports/analysis.md");
+    expect(written).toContain("Шаг 2 расписать подробнее");
+    const viaRoute = await app.inject({
+      method: "GET",
+      url: `/api/tasks/${task.id}/context-file?path=reports/analysis.feedback.md`,
+    });
+    expect(viaRoute.body).toContain("Шаг 2 расписать подробнее");
+
+    // The acceptance stage has its own report; its remarks land beside that one.
+    await boardWs.moveTaskStage(task.id, "development", { by: "human" });
+    await boardWs.moveTaskStage(task.id, "acceptance", { by: "session-1" });
+    const review = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${task.id}/feedback`,
+      payload: { text: "Скриншот не показывает меню." },
+    });
+    expect(review.json()).toEqual({ ok: true, path: "reports/review.feedback.md" });
+
+    // Empty words are not written.
+    const empty = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${task.id}/feedback`,
+      payload: { text: "   " },
+    });
+    expect(empty.statusCode).toBe(400);
+  });
+
   it("flow templates: standard ones ship with acpio, a saved flow is reusable and deletable", async () => {
     const list = await app.inject({ method: "GET", url: "/api/flows/templates" });
     expect(list.statusCode).toBe(200);
