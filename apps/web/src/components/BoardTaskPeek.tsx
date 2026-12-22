@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import type { SessionDto, TaskDetailDto, TaskEventDto } from "@acpio/shared";
@@ -172,6 +172,90 @@ export function BoardTaskPeek({
     writeTaskDraft(taskId, { feedback, notes: reportNotes });
   }, [taskId, feedback, reportNotes]);
 
+  const draftSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftSyncText = useRef<string | null>(null);
+  const draftSyncChain = useRef<Promise<void>>(Promise.resolve());
+  const draftRestored = useRef(false);
+
+  const draftTextFor = useCallback(
+    (nextFeedback: Record<string, string>, nextNotes: Record<string, PlanNote[]>) => {
+      if (!detail) return "";
+      const stage = detail.task.nodeId ?? "";
+      const notes = nextNotes[stage] ?? [];
+      const humanEdges = new Set(
+        (detail.flow?.body.edges ?? [])
+          .filter((edge) => edge.from === detail.task.nodeId && edge.gate === "human")
+          .map((edge) => `${edge.from}>${edge.to}`),
+      );
+      const general = Object.entries(nextFeedback)
+        .filter(([edge]) => humanEdges.has(edge))
+        .map(([, text]) => text.trim())
+        .filter(Boolean)
+        .join("\n");
+      return formatPlanComments(collectPlanComments({ general, notes }));
+    },
+    [detail],
+  );
+
+  const sendDraftText = useCallback(
+    (text: string) => {
+      const job = async () => {
+        try {
+          if (text.trim()) await api.saveTaskFeedback(taskId, text);
+          else await api.clearTaskFeedback(taskId);
+        } catch (err) {
+          setError(String((err as { message?: string })?.message ?? err));
+        }
+      };
+      draftSyncChain.current = draftSyncChain.current.then(job, job);
+    },
+    [taskId],
+  );
+
+  const flushDraftSync = useCallback(() => {
+    if (draftSyncTimer.current !== null) {
+      clearTimeout(draftSyncTimer.current);
+      draftSyncTimer.current = null;
+    }
+    const pending = draftSyncText.current;
+    draftSyncText.current = null;
+    if (pending !== null) sendDraftText(pending);
+  }, [sendDraftText]);
+
+  const cancelDraftSync = useCallback(() => {
+    if (draftSyncTimer.current !== null) {
+      clearTimeout(draftSyncTimer.current);
+      draftSyncTimer.current = null;
+    }
+    draftSyncText.current = null;
+  }, []);
+
+  // Every remark goes into `reports/<report>.feedback.md` as it is written:
+  // the file is the draft's home, and the agent reads it only when the person
+  // presses Rework. A short pause keeps a burst of typing to one write.
+  const scheduleDraftSync = useCallback(
+    (nextFeedback: Record<string, string>, nextNotes: Record<string, PlanNote[]>) => {
+      if (!detail) return;
+      draftSyncText.current = draftTextFor(nextFeedback, nextNotes);
+      if (draftSyncTimer.current !== null) clearTimeout(draftSyncTimer.current);
+      draftSyncTimer.current = setTimeout(() => {
+        draftSyncTimer.current = null;
+        const pending = draftSyncText.current;
+        draftSyncText.current = null;
+        if (pending !== null) sendDraftText(pending);
+      }, 250);
+    },
+    [detail, draftTextFor, sendDraftText],
+  );
+
+  useEffect(() => {
+    if (!detail || draftRestored.current) return;
+    draftRestored.current = true;
+    if (draftTextFor(feedback, reportNotes)) scheduleDraftSync(feedback, reportNotes);
+  }, [detail, draftTextFor, feedback, reportNotes, scheduleDraftSync]);
+
+  useEffect(() => () => flushDraftSync(), [flushDraftSync]);
+
   const load = useCallback(() => {
     let dropped = false;
     api.getTask(taskId).then(
@@ -254,6 +338,7 @@ export function BoardTaskPeek({
   ) => {
     setBusy(true);
     setError(null);
+    cancelDraftSync();
     try {
       const stageKey = detail?.task.nodeId ?? "";
       const notes = reportNotes[stageKey] ?? [];
@@ -496,9 +581,11 @@ export function BoardTaskPeek({
                       placeholder={t("boardWs.paneFeedbackPlaceholder")}
                       rows={3}
                       value={remarks}
-                      onChange={(event) =>
-                        setFeedback((current) => ({ ...current, [edgeKey]: event.target.value }))
-                      }
+                      onChange={(event) => {
+                        const nextFeedback = { ...feedback, [edgeKey]: event.target.value };
+                        setFeedback(nextFeedback);
+                        scheduleDraftSync(nextFeedback, reportNotes);
+                      }}
                     />
                     {stageNotes.length > 0 ? (
                       <div className={styles.feedbackNotes}>
@@ -674,8 +761,11 @@ export function BoardTaskPeek({
             reviewingReport
               ? {
                   comments: { general: "", notes: stageNotes },
-                  onComments: (next) =>
-                    setReportNotes((current) => ({ ...current, [stageKey]: next.notes })),
+                  onComments: (next) => {
+                    const nextNotes = { ...reportNotes, [stageKey]: next.notes };
+                    setReportNotes(nextNotes);
+                    scheduleDraftSync(feedback, nextNotes);
+                  },
                 }
               : undefined
           }

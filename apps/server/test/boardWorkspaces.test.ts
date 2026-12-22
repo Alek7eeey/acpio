@@ -240,6 +240,16 @@ describe("board workspaces", () => {
       payload: { text: "   " },
     });
     expect(empty.statusCode).toBe(400);
+
+    // The reader erased the draft: its file goes away.
+    const cleared = await app.inject({
+      method: "DELETE",
+      url: `/api/tasks/${task.id}/feedback`,
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(fs.existsSync(path.join(boardWs.contextDirFor(task.id), "reports", "review.feedback.md"))).toBe(
+      false,
+    );
   });
 
   it("flow templates: standard ones ship with acpio, a saved flow is reusable and deletable", async () => {

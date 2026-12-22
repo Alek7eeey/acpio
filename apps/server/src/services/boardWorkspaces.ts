@@ -222,13 +222,12 @@ export async function listContextFiles(
  * own report last in its instruction (it reads the previous report first),
  * so the last `reports/*.md` mention is the one being reviewed.
  */
-export async function saveTaskFeedback(
+async function feedbackTarget(
   taskId: string,
-  text: string,
-): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
-  const remark = text.trim();
-  if (!remark) return { ok: false, error: "пустые замечания" };
-  if (remark.length > 20000) return { ok: false, error: "замечания длиннее 20000 знаков" };
+): Promise<
+  | { ok: true; dir: string; rel: string; report: string; title: string }
+  | { ok: false; error: string }
+> {
   const task = await taskRow(taskId);
   if (!task) return { ok: false, error: `задачи ${taskId} нет` };
   if (task.state === "closed") return { ok: false, error: "задача закрыта" };
@@ -240,19 +239,45 @@ export async function saveTaskFeedback(
   for (const match of node.instructions.matchAll(/reports\/([A-Za-z0-9_.-]+)\.md/g)) {
     report = match[1]!;
   }
-  const rel = `reports/${report}.feedback.md`;
-  const dir = contextDirFor(taskId);
-  fs.mkdirSync(path.join(dir, "reports"), { recursive: true });
+  return {
+    ok: true,
+    dir: contextDirFor(taskId),
+    rel: `reports/${report}.feedback.md`,
+    report,
+    title: node.title,
+  };
+}
+
+export async function saveTaskFeedback(
+  taskId: string,
+  text: string,
+): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const remark = text.trim();
+  if (!remark) return { ok: false, error: "пустые замечания" };
+  if (remark.length > 20000) return { ok: false, error: "замечания длиннее 20000 знаков" };
+  const target = await feedbackTarget(taskId);
+  if (!target.ok) return target;
+  fs.mkdirSync(path.join(target.dir, "reports"), { recursive: true });
   const lines = [
-    `# Замечания к reports/${report}.md`,
+    `# Замечания к reports/${target.report}.md`,
     "",
-    `Стадия «${node.title}» не одобрена человеком.`,
+    `Стадия «${target.title}» не одобрена человеком.`,
     "",
     remark,
     "",
   ];
-  fs.writeFileSync(path.join(dir, rel), lines.join("\n"), "utf8");
-  return { ok: true, path: rel };
+  fs.writeFileSync(path.join(target.dir, target.rel), lines.join("\n"), "utf8");
+  return { ok: true, path: target.rel };
+}
+
+/** The reader took the remarks back before sending: the draft file goes away. */
+export async function clearTaskFeedback(
+  taskId: string,
+): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const target = await feedbackTarget(taskId);
+  if (!target.ok) return target;
+  fs.rmSync(path.join(target.dir, target.rel), { force: true });
+  return { ok: true, path: target.rel };
 }
 
 /** Ports the task's environment holds (`resource_leases` of kind `port`). */

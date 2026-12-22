@@ -507,6 +507,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
+  clearTaskFeedback: (id: string) =>
+    request<{ ok: boolean; path: string }>(`/api/tasks/${id}/feedback`, {
+      method: "DELETE",
+    }),
   closeTask: (id: string, note?: string) =>
     request<{ ok: boolean; task: BoardTaskDto }>(`/api/tasks/${id}/close`, {
       method: "POST",

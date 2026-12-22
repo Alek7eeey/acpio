@@ -1732,6 +1732,13 @@ export async function registerRoutes(app: FastifyInstance) {
     return outcome;
   });
 
+  app.delete("/api/tasks/:id/feedback", async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const outcome = await boardWs.clearTaskFeedback(id);
+    if (!outcome.ok) return reply.code(400).send({ error: outcome.error });
+    return outcome;
+  });
+
   // A person taking a stage: the move is theirs (a `human` gate lets a person
   // through), and a `chat` node opens its chat right away.
   app.post("/api/tasks/:id/stage", async (req, reply) => {

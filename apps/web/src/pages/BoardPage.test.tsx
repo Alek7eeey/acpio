@@ -93,6 +93,7 @@ const apiMock = vi.hoisted(() => {
     // The card pane's stage moves and environment returns.
     moveTaskStage: vi.fn(async () => ({ ok: true })),
     saveTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
+    clearTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
     releaseWorkspaceEnv: vi.fn(async () => ({ id: "e1" })),
   };
 });

@@ -9,8 +9,12 @@ import type { TaskDetailDto } from "@acpio/shared";
 import { I18nProvider } from "../lib/i18n";
 import { BoardTaskPeek } from "./BoardTaskPeek";
 
-const { getTask } = vi.hoisted(() => ({ getTask: vi.fn() }));
-vi.mock("../lib/api", () => ({ api: { getTask } }));
+const { getTask, saveTaskFeedback, clearTaskFeedback } = vi.hoisted(() => ({
+  getTask: vi.fn(),
+  saveTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
+  clearTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
+}));
+vi.mock("../lib/api", () => ({ api: { getTask, saveTaskFeedback, clearTaskFeedback } }));
 
 const detail = {
   task: {
@@ -56,6 +60,8 @@ afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
   getTask.mockReset();
+  saveTaskFeedback.mockClear();
+  clearTaskFeedback.mockClear();
 });
 
 describe("a report link opened from the chat", () => {
@@ -137,6 +143,14 @@ describe("a report link opened from the chat", () => {
       expect(raw).toContain("Уточни цифры");
       expect(raw).toContain("Общее замечание");
     });
+    // The draft is written to the stage's `.feedback.md` as soon as it exists,
+    // not only when Rework is pressed.
+    await waitFor(() =>
+      expect(saveTaskFeedback).toHaveBeenLastCalledWith(
+        "t1",
+        "- «Первая строка отчёта»: Уточни цифры\n- Общее замечание",
+      ),
+    );
 
     first.unmount();
     render(view());
