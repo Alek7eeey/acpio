@@ -435,7 +435,12 @@ type AppState = {
    * thrown to the board and back.
    */
   taskPaneId: string | null;
+  /** A report link the chat clicked: the card pane opens this context file. */
+  taskPaneReport: string | null;
   openTaskPane: (taskId: string) => void;
+  /** Open a task's context report (e.g. the link the agent put in its reply). */
+  openTaskReport: (taskId: string, report: string) => void;
+  consumeTaskReport: () => void;
   closeTaskPane: () => void;
   connected: boolean;
   /** Fine-grained socket state for the toolbar chip; `connected` mirrors it. */
@@ -2599,6 +2604,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   boardFilterCwd: readStoredBoardFilterCwd(),
   boardFavoritesOnly: {},
   taskPaneId: null,
+  taskPaneReport: null,
   connected: false,
   connection: "connecting",
   agentAvailable: false,
@@ -4240,11 +4246,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   openTaskPane(taskId) {
-    set({ taskPaneId: taskId });
+    set({ taskPaneId: taskId, taskPaneReport: null });
+  },
+
+  openTaskReport(taskId, report) {
+    set({ taskPaneId: taskId, taskPaneReport: report });
+  },
+
+  consumeTaskReport() {
+    set({ taskPaneReport: null });
   },
 
   closeTaskPane() {
-    set({ taskPaneId: null });
+    set({ taskPaneId: null, taskPaneReport: null });
   },
 
   setConnection(connection) {

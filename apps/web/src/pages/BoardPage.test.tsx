@@ -2791,7 +2791,12 @@ describe("BoardPage card chat peek", () => {
         version: 1,
         body: {
           nodes: [
-            { id: "dev", title: "Development", kind: "chat", instructions: "" },
+            {
+              id: "dev",
+              title: "Development",
+              kind: "chat",
+              instructions: "Напиши отчёт в reports/analysis.md.",
+            },
             { id: "rev", title: "Review", kind: "chat", instructions: "" },
           ],
           edges: [{ from: "dev", to: "rev", gate: "human" }],

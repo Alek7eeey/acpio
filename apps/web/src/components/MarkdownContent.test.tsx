@@ -2,11 +2,13 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { I18nProvider } from "../lib/i18n";
+import { useAppStore } from "../lib/store";
 import { MarkdownContent } from "./MarkdownContent";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  useAppStore.setState({ activeSession: null, taskPaneId: null, taskPaneReport: null });
 });
 
 function renderMarkdown(text: string, sessionId: string | null = "s1") {
@@ -128,6 +130,34 @@ describe("a link to a file in agent markdown", () => {
     const { container } = renderMarkdown("[https://example.com/a/b](https://example.com/a/b)");
 
     expect(container.querySelector("a")?.textContent).toBe("https://example.com/a/b");
+  });
+
+  it("opens a stage report link in the task's report viewer, not a browser tab", () => {
+    useAppStore.setState({
+      activeSession: { id: "s1", cwd: "/w", taskId: "t1", messages: [] } as never,
+    });
+    const { container } = renderMarkdown("[reports/analysis.md](reports/analysis.md)");
+    const link = container.querySelector("a")!;
+
+    const allowed = fireEvent.click(link);
+
+    expect(allowed).toBe(false);
+    expect(useAppStore.getState().taskPaneId).toBe("t1");
+    expect(useAppStore.getState().taskPaneReport).toBe("reports/analysis.md");
+  });
+
+  it("resolves a context-folder link to the report in reports/", () => {
+    useAppStore.setState({
+      activeSession: { id: "s1", cwd: "/w", taskId: "t1", messages: [] } as never,
+    });
+    const { container } = renderMarkdown(
+      "[Открыть отчёт](.acpio/context/reports/dev.md)",
+    );
+    const link = container.querySelector("a")!;
+
+    fireEvent.click(link);
+
+    expect(useAppStore.getState().taskPaneReport).toBe("reports/dev.md");
   });
 });
 

@@ -777,21 +777,21 @@ export function defaultFlowBody(): FlowBody {
         title: "Аналитика и план",
         kind: "chat",
         instructions:
-          "Изучи задачу и контекст в .acpio/context (brief.md, reports/). Напиши отчёт в reports/analysis.md: что меняем, где, риски, пошаговый план работ и как проверим результат на живую. Отчёт — основание для апрува человеком перехода к разработке.",
+          "Изучи задачу и контекст в .acpio/context (brief.md, reports/). Напиши отчёт в reports/analysis.md: что меняем, где, риски, пошаговый план работ и как проверим результат на живую. Отчёт — основание для апрува человеком перехода к разработке. В ответе дай ссылку на отчёт: [reports/analysis.md](reports/analysis.md).",
       },
       {
         id: "development",
         title: "Разработка и проверка на живую",
         kind: "chat",
         instructions:
-          "Прочитай reports/analysis.md и правь ветку в этом клоне по плану. Затем проверь результат на живую: собери и запусти приложение в окружении, пройди сценарий задачи (UI — в браузере), а не только тестами. В конце — отчёт в reports/dev.md: что сделано, какие файлы, как и чем проверено на живую и что показала проверка.",
+          "Прочитай reports/analysis.md и правь ветку в этом клоне по плану. Затем проверь результат на живую: собери и запусти приложение в окружении, пройди сценарий задачи (UI — в браузере), а не только тестами. В конце — отчёт в reports/dev.md: что сделано, какие файлы, как и чем проверено на живую и что показала проверка. В ответе дай ссылку на отчёт: [reports/dev.md](reports/dev.md).",
       },
       {
         id: "acceptance",
         title: "Приёмка",
         kind: "chat",
         instructions:
-          "Проверь изменения в ветке task/<id>, отчёт reports/dev.md и результат на живом окружении; отчёт — в reports/review.md. Если задача визуальная (меняет интерфейс, вёрстку, внешний вид), обязателен показ скриншотов: сохрани скриншоты в reports/ и покажи их в ответе через ![описание](путь); визуальная задача без скриншотов не принимается.",
+          "Проверь изменения в ветке task/<id>, отчёт reports/dev.md и результат на живом окружении; отчёт — в reports/review.md. Если задача визуальная (меняет интерфейс, вёрстку, внешний вид), обязателен показ скриншотов: сохрани скриншоты в reports/ и покажи их в ответе через ![описание](путь); визуальная задача без скриншотов не принимается. В ответе дай ссылку на отчёт: [reports/review.md](reports/review.md).",
       },
       { id: "done", title: "Готово", kind: "decision", instructions: "" },
     ],
@@ -1098,6 +1098,9 @@ export async function taskFacts(taskId: string, nodeId?: string, cwd?: string): 
   }
   const ctx = contextRelPath(cwd ?? task.cwd, taskId);
   facts.push(`Контекст задачи — \`${ctx}\` (brief.md, reports/); результат — файлом в \`${ctx}/reports/\`.`);
+  facts.push(
+    "Отчёт человеку показывай ссылкой вида [reports/<файл>.md](reports/<файл>.md) — по клику он откроет просмотрщик отчёта и оставит замечания.",
+  );
   if (nodeId) {
     // The stage instruction comes from the flow version the task is pinned to,
     // the same one its `flow.md` shows — not from whatever the workspace moved on to.

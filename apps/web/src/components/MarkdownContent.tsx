@@ -391,6 +391,52 @@ function pathLabel(text: string): string | null {
   return name && name !== trimmed ? name : null;
 }
 
+/**
+ * The task-context report a link points at, relative to `.acpio/context`, or
+ * null. Stage reports live in `reports/`, and the chat folder reaches that
+ * folder as `reports/<file>.md`, `.acpio/context/reports/<file>.md` or
+ * `.acpio/tasks/<taskId>/reports/<file>.md`. Such a link opens the report in
+ * the viewer where the reader leaves remarks for the agent — not the code pane
+ * or a browser tab it has no URL for.
+ */
+function contextReportPath(
+  text: string,
+  href: string | undefined,
+  taskId: string | null,
+): string | null {
+  if (!taskId) return null;
+  const candidates = [isPathText(text) ? text : "", href ?? ""];
+  for (const raw of candidates) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    // A web address is not a file link (a Windows drive letter is not a scheme).
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^[a-z]:[\\/]/i.test(trimmed)) continue;
+    let path = trimmed.replace(/\\/g, "/").split(/[?#]/)[0] ?? "";
+    try {
+      path = decodeURI(path);
+    } catch {
+      /* keep the raw spelling */
+    }
+    path = path.replace(/^\.\//, "");
+    const direct = path.match(/^reports\/([^/]+\.(?:md|markdown))$/i);
+    if (direct) return `reports/${direct[1]}`;
+    const known = path.match(
+      /(?:^|\/)\.acpio\/(?:context|tasks\/[^/]+)\/reports\/([^/]+\.(?:md|markdown))$/i,
+    );
+    if (known) {
+      const owner = path.match(/\.acpio\/tasks\/([^/]+)\//i);
+      if (owner && owner[1]!.toLowerCase() !== taskId.toLowerCase()) continue;
+      return `reports/${known[1]}`;
+    }
+    // An absolute path straight into the task's context folder.
+    if (isAbsolutePath(trimmed) && path.toLowerCase().includes(`/${taskId.toLowerCase()}/`)) {
+      const abs = path.replace(/\/{2,}/g, "/").match(/\/reports\/([^/]+\.(?:md|markdown))$/i);
+      if (abs) return `reports/${abs[1]}`;
+    }
+  }
+  return null;
+}
+
 /** A link in agent text. One that points at a file says the file's name. */
 function MarkdownLink({
   href,
@@ -407,6 +453,12 @@ function MarkdownLink({
   const cwd = useAppStore((s) =>
     sessionId ? (selectLiveSessionDetail(s, sessionId)?.cwd ?? null) : null,
   );
+  const taskId = useAppStore((s) => {
+    if (!sessionId) return null;
+    const detail = selectLiveSessionDetail(s, sessionId);
+    return detail?.taskId ?? (detail?.tasks?.length === 1 ? detail.tasks[0]!.id : null);
+  });
+  const openTaskReport = useAppStore((s) => s.openTaskReport);
   /** The path the link names: its own text when that is a path, the destination otherwise. */
   const target = isPathText(text) ? text : (href ?? "");
   return (
@@ -417,6 +469,12 @@ function MarkdownLink({
       className={styles.link}
       title={name ? text : undefined}
       onClick={(e) => {
+        const report = contextReportPath(text, href, taskId);
+        if (report && taskId) {
+          e.preventDefault();
+          openTaskReport(taskId, report);
+          return;
+        }
         if (!target) return;
         const abs = isAbsolutePath(target)
           ? target

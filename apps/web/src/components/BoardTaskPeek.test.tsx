@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+// A stage agent's report link in chat: clicking it opens that report in the
+// viewer with the inline-remark layer active for the stage's human gate.
+
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import type { TaskDetailDto } from "@acpio/shared";
+import { I18nProvider } from "../lib/i18n";
+import { BoardTaskPeek } from "./BoardTaskPeek";
+
+const { getTask } = vi.hoisted(() => ({ getTask: vi.fn() }));
+vi.mock("../lib/api", () => ({ api: { getTask } }));
+
+const detail = {
+  task: {
+    id: "t1",
+    boardId: "b1",
+    cwd: "/w",
+    title: "Задача",
+    description: "",
+    leadSessionId: "c1",
+    nodeId: "dev",
+    externalRef: null,
+    createdAt: "2026-10-12T10:00:00.000Z",
+  },
+  chats: [],
+  flow: {
+    cwd: "/w",
+    version: 1,
+    body: {
+      nodes: [
+        {
+          id: "dev",
+          title: "Development",
+          kind: "chat",
+          instructions: "Напиши отчёт в reports/analysis.md.",
+        },
+        { id: "rev", title: "Review", kind: "chat", instructions: "" },
+      ],
+      edges: [{ from: "dev", to: "rev", gate: "human" }],
+    },
+    author: "human",
+    reason: "",
+    createdAt: "2026-10-12T10:00:00.000Z",
+  },
+  stage: { id: "dev", title: "Development" },
+  context: [{ path: "reports/analysis.md", size: 40, link: false }],
+  env: null,
+  ports: [],
+  events: [],
+} as unknown as TaskDetailDto;
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  getTask.mockReset();
+});
+
+describe("a report link opened from the chat", () => {
+  it("shows the report in the viewer with remarks available for the stage", async () => {
+    getTask.mockResolvedValue(detail);
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      statusText: "OK",
+      arrayBuffer: async () =>
+        new TextEncoder().encode("# Отчёт\n\nПервая строка отчёта\n").buffer,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const opened = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <BoardTaskPeek
+            taskId="t1"
+            initialReportPath="reports/analysis.md"
+            onInitialReportOpened={opened}
+            onOpen={() => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    const viewer = await screen.findByRole("dialog", { name: "File viewer" });
+    await screen.findByText("Первая строка отчёта");
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain(
+      "/api/tasks/t1/context-file?path=reports%2Fanalysis.md",
+    );
+
+    fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
+    await screen.findByRole("dialog", { name: "Comment" });
+    expect(viewer).toBeTruthy();
+  });
+});

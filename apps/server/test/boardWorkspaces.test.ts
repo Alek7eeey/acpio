@@ -250,6 +250,15 @@ describe("board workspaces", () => {
     expect(templates.some((t) => t.id === "builtin:research")).toBe(true);
 
     const body = boardWs.defaultFlowBody();
+    expect(body.nodes.find((n) => n.id === "analytics")?.instructions).toContain(
+      "[reports/analysis.md](reports/analysis.md)",
+    );
+    expect(body.nodes.find((n) => n.id === "development")?.instructions).toContain(
+      "[reports/dev.md](reports/dev.md)",
+    );
+    expect(body.nodes.find((n) => n.id === "acceptance")?.instructions).toContain(
+      "[reports/review.md](reports/review.md)",
+    );
     body.nodes.push({ id: "qa", title: "QA", kind: "chat", instructions: "Проверь" });
     const saved = await app.inject({
       method: "POST",
@@ -383,6 +392,8 @@ describe("board workspaces", () => {
     const stageFacts = await boardWs.taskFacts(task2.id, "analytics");
     expect(stageFacts).toContain("Стадия «Аналитика и план»");
     expect(stageFacts).toContain("reports/analysis.md");
+    // The agent is told the link shape the chat turns into the report viewer.
+    expect(stageFacts).toContain("[reports/<файл>.md](reports/<файл>.md)");
     const ana = { id: "ana", title: "Аналитика", kind: "chat" as const, instructions: "Изучи задачу и напиши отчёт." };
     expect(boardWs.nodeBrief(ana, "Проверь отчёт")).toBe("Проверь отчёт");
     expect(boardWs.nodeBrief(ana)).toBe("Приступай к стадии «Аналитика».");

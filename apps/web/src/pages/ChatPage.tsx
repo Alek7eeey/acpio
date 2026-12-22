@@ -10069,6 +10069,8 @@ export function ChatPage() {
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const selectSession = useAppStore((s) => s.selectSession);
   const taskPaneId = useAppStore((s) => s.taskPaneId);
+  const taskPaneReport = useAppStore((s) => s.taskPaneReport);
+  const consumeTaskReport = useAppStore((s) => s.consumeTaskReport);
   const closeTaskPane = useAppStore((s) => s.closeTaskPane);
   const taskPaneTitle = useAppStore((s) =>
     s.taskPaneId ? s.activeSession?.tasks?.find((x) => x.id === s.taskPaneId)?.title : undefined,
@@ -10154,6 +10156,8 @@ export function ChatPage() {
         <BoardTaskPeek
           taskId={taskPaneId}
           fallbackTitle={taskPaneTitle}
+          initialReportPath={taskPaneReport}
+          onInitialReportOpened={consumeTaskReport}
           onOpen={(chatId) => {
             closeTaskPane();
             void selectSession(chatId);

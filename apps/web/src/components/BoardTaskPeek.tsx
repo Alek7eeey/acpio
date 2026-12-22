@@ -58,6 +58,8 @@ export function BoardTaskPeek({
   onOpen,
   onClose,
   onTaskChanged,
+  initialReportPath,
+  onInitialReportOpened,
 }: {
   taskId: string;
   /** The card's title and folder while the task detail is still on its way. */
@@ -68,6 +70,9 @@ export function BoardTaskPeek({
   onClose: () => void;
   /** A stage move from the pane landed: the board re-reads its cards. */
   onTaskChanged?: () => void;
+  /** A report link the chat clicked: open this context file once the card loads. */
+  initialReportPath?: string | null;
+  onInitialReportOpened?: () => void;
 }) {
   const t = useT();
   const navigate = useNavigate();
@@ -104,6 +109,20 @@ export function BoardTaskPeek({
   }, [taskId]);
 
   useEffect(() => load(), [load]);
+
+  // A report link in the chat opens the viewer straight away; the card pane
+  // stays behind it so closing the report leaves the reader at the approval bar.
+  useEffect(() => {
+    const path = initialReportPath?.trim();
+    if (!detail || !path) return;
+    const file = detail.context?.find((f) => f.path === path);
+    setViewing({
+      name: path,
+      url: `/api/tasks/${encodeURIComponent(taskId)}/context-file?path=${encodeURIComponent(path)}`,
+      size: file?.size ?? 0,
+    });
+    onInitialReportOpened?.();
+  }, [detail, initialReportPath, onInitialReportOpened, taskId]);
 
   // Escape dismisses the pane; a press on the backdrop does the same.
   useEffect(() => {
@@ -207,11 +226,18 @@ export function BoardTaskPeek({
   const humanEdges = entries.filter((e) => e.gate === "human");
   const stageKey = detail?.task.nodeId ?? "";
   const stageNotes = reportNotes[stageKey] ?? [];
+  const stageNode = detail?.task.nodeId
+    ? nodes.find((n) => n.id === detail.task.nodeId)
+    : null;
+  // The stage's own report is the last `reports/*.md` its instruction names —
+  // the same file the server writes remarks beside.
+  const stageReports = (stageNode?.instructions ?? "").match(/reports\/[A-Za-z0-9_.-]+\.md/g);
+  const stageReport = stageReports?.length ? stageReports[stageReports.length - 1]! : null;
   const reviewingReport =
     viewing !== null &&
     humanEdges.length > 0 &&
-    /\.(md|markdown)$/i.test(viewing.name) &&
-    /(^|[\\/])reports[\\/]/i.test(viewing.name);
+    stageReport !== null &&
+    viewing.name.replace(/\\/g, "/") === stageReport;
 
   // The lead chat has its own section above, so the chat list skips it (mock
   // 7.2 counts only the spawned chats).
