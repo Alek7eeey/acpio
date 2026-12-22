@@ -36,7 +36,6 @@ import {
   type WorkspaceDto,
 } from "@acpio/shared";
 import { AttachDialog } from "../components/AttachDialog";
-import { BoardFlowView } from "../components/BoardFlowView";
 import { WorkspaceModal } from "../components/WorkspaceModal";
 import { BoardColumnsDialog, pickBoardColumn } from "../components/BoardColumnsDialog";
 import { BoardTaskPeek } from "../components/BoardTaskPeek";
@@ -1795,10 +1794,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     null,
   );
 
-  /** Board | Flow view: the same cards grouped by the chat's life or by the
-   *  task's stage on the workspace flow. */
-  const [boardView, setBoardView] = useState<"board" | "flow">("board");
-  /** Folders made workspaces (stage badges, the flow view, the folder menu). */
+  /** Folders made workspaces (stage badges, the folder menu). */
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [workspaceCwd, setWorkspaceCwd] = useState<string | null>(null);
   const loadWorkspaces = useCallback(() => {
@@ -4559,46 +4555,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           </div>
         )}
 
-        {/* Board | Flow: the same cards grouped by the chat's life or by the
-            task's stage. */}
-        <div className={styles.viewSwitch} role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={boardView === "board"}
-            className={`${styles.viewSwitchBtn} ${boardView === "board" ? styles.viewSwitchOn : ""}`}
-            onClick={() => setBoardView("board")}
-          >
-            {t("boardWs.viewBoard")}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={boardView === "flow"}
-            className={`${styles.viewSwitchBtn} ${boardView === "flow" ? styles.viewSwitchOn : ""}`}
-            onClick={() => setBoardView("flow")}
-          >
-            {t("boardWs.viewFlow")}
-          </button>
-        </div>
-        {boardView === "flow" && (
-          <BoardFlowView
-            cwds={groups.map((g) => g.cwd)}
-            workspaces={workspaces}
-            tasks={visibleTasks}
-            onOpenTask={(task) => void openTask(task)}
-            onChanged={() => {
-              if (boardId) void refreshBoardSessions(boardId);
-            }}
-          />
-        )}
-
-        <div
-          ref={columnsRef}
-          className={styles.columns}
-          onScroll={saveScroll}
-          style={boardView === "flow" ? { display: "none" } : undefined}
-        >
+        <div ref={columnsRef} className={styles.columns} onScroll={saveScroll}>
           {boardColumns.map((column) => {
             const lane = columns[column.id] ?? EMPTY_TASKS;
             const cards = filterCwd ? lane.filter((task) => task.cwd === filterCwd) : lane;

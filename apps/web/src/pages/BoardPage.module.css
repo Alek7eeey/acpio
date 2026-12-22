@@ -1382,35 +1382,6 @@
   color: var(--text);
 }
 
-/* Board | Flow switch, floating over the corner of the lanes area. */
-.viewSwitch {
-  position: absolute;
-  top: 8px;
-  right: 16px;
-  z-index: 6;
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.viewSwitchBtn {
-  border: 0;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 0.74rem;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-
-.viewSwitchOn {
-  background: var(--bg-tertiary);
-  color: var(--text);
-  font-weight: 650;
-}
-
 /* The small heart a starred card wears next to its folder: a mark, not a
    button — the star is set and dropped from the card's menu. */
 .favoriteMark {

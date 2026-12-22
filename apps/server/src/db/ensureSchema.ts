@@ -407,6 +407,17 @@ export async function ensureSchema() {
     )
   `);
 
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS flow_templates (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+
   try {
     db.run(sql`ALTER TABLE sessions ADD COLUMN task_id TEXT`);
   } catch (err) {

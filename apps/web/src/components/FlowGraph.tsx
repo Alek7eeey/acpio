@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { FlowBody } from "@acpio/shared";
 import { useT } from "../lib/i18n";
 import styles from "./FlowGraph.module.css";
@@ -248,6 +249,9 @@ export function FlowGraph({
 }) {
   const t = useT();
   const layout = layoutFlow(body);
+  // The workspace dialog draws the current flow and the draft's preview on one
+  // page: a shared marker id would point both arrowheads at the first svg.
+  const markerId = `flow-arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <div
       className={styles.canvas}
@@ -259,7 +263,7 @@ export function FlowGraph({
         <svg className={styles.edges} width={layout.width} height={layout.height} aria-hidden>
           <defs>
             <marker
-              id="flow-arrow"
+              id={markerId}
               viewBox="0 0 8 8"
               refX="7"
               refY="4"
@@ -278,7 +282,7 @@ export function FlowGraph({
               stroke="currentColor"
               strokeWidth={1.4}
               strokeDasharray={e.back ? "4 3" : undefined}
-              markerEnd="url(#flow-arrow)"
+              markerEnd={`url(#${markerId})`}
               data-gate={e.gate}
             />
           ))}

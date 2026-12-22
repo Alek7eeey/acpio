@@ -241,6 +241,20 @@ export const flowDrafts = sqliteTable("flow_drafts", {
     .$defaultFn(() => new Date()),
 });
 
+/** Reusable flows saved by the reader. The standard templates ship in code
+ *  (`builtinFlowTemplates`), not as rows here. */
+export const flowTemplates = sqliteTable("flow_templates", {
+  id: id(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  /** JSON FlowBody. */
+  body: text("body", { mode: "json" }).notNull(),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 /** The board's configured project folders, in display/group order. */
 export const boardFolders = sqliteTable("board_folders", {
   id: id(),

@@ -3820,6 +3820,15 @@ export interface FlowPatch {
   edges?: FlowEdge[];
 }
 
+/** Apply a draft's patch to a flow body. Shared so the preview the person
+ *  sees before accepting draws the very body an accept would save. */
+export function applyFlowPatch(base: FlowBody, patch: FlowPatch): FlowBody {
+  return {
+    nodes: patch.nodes ?? base.nodes,
+    edges: patch.edges ?? base.edges,
+  };
+}
+
 export interface FlowVersionDto {
   cwd: string;
   version: number;
@@ -3841,6 +3850,18 @@ export interface FlowDraftDto {
   status: FlowDraftStatus;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A reusable flow: one of the standard templates shipped with acpio or one
+ *  the person saved from a workspace's flow. */
+export interface FlowTemplateDto {
+  id: string;
+  name: string;
+  description: string;
+  body: FlowBody;
+  /** Shipped with acpio — always listed, cannot be deleted. */
+  builtin: boolean;
+  createdAt: string | null;
 }
 
 export type WorkspaceEnvState = "new" | "ready" | "used" | "unknown";

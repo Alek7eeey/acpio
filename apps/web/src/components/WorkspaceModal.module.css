@@ -273,6 +273,69 @@
   color: var(--text-secondary);
 }
 
+.hist {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.hist summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.histList {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.tplRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tplRow select,
+.tplRow input {
+  max-width: 280px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+}
+
+.draftCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+}
+
+.draftHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.draftGraph {
+  display: flex;
+  height: 260px;
+  min-height: 0;
+}
+
+.draftGraph > * {
+  flex: 1;
+}
+
 .graph {
   display: flex;
   align-items: stretch;

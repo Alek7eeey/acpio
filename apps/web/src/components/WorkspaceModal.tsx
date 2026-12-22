@@ -1,19 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FlowBody, FlowDraftDto, FlowVersionDto, WorkspaceDto, WorkspaceEnvItemDto } from "@acpio/shared";
+import { applyFlowPatch } from "@acpio/shared";
+import type { FlowBody, FlowDraftDto, FlowTemplateDto, FlowVersionDto, WorkspaceDto, WorkspaceEnvItemDto } from "@acpio/shared";
 import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { flowProblems, FlowGraph } from "./FlowGraph";
 import styles from "./WorkspaceModal.module.css";
 
 type Tab = "general" | "flow" | "envs";
-
-const DRAFT_STATUS_KEY: Record<string, string> = {
-  draft: "boardWs.flowDraft",
-  accepted: "boardWs.flowAccepted",
-  rejected: "boardWs.flowRejected",
-  stale: "boardWs.flowStale",
-};
 
 /**
  * The workspace of a board folder: its own text (`.acpio/workspace.md` — repo
@@ -215,21 +209,92 @@ function FlowTab({ cwd }: { cwd: string }) {
   const t = useT();
   const [versions, setVersions] = useState<FlowVersionDto[]>([]);
   const [drafts, setDrafts] = useState<FlowDraftDto[]>([]);
+  const [fallback, setFallback] = useState<FlowBody>({ nodes: [], edges: [] });
   const [body, setBody] = useState<FlowBody>({ nodes: [], edges: [] });
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<FlowTemplateDto[]>([]);
+  const [pickedTemplate, setPickedTemplate] = useState<string | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  /** The reason the last picked template filled in, so picking another one
+   *  replaces it while a reason the human typed stays theirs. */
+  const autoReasonRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     const g = await api.getFlow(cwd);
     setVersions(g.versions);
     setDrafts(g.drafts);
+    setFallback(g.default);
     setBody(g.latest?.body ?? g.default);
   }, [cwd]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void api.listFlowTemplates().then(setTemplates).catch(() => undefined);
+  }, []);
+
+  /** "human" or the session id of the agent that wrote the version. */
+  const authorLabel = (author: string) =>
+    author === "human" ? t("boardWs.flowAuthorHuman") : t("boardWs.flowAuthorAgent");
+  /** The body a draft's patch lands on: its base version (0 = the starter). */
+  const baseBodyFor = (version: number): FlowBody =>
+    version === 0 ? fallback : (versions.find((v) => v.version === version)?.body ?? fallback);
+
+  const reject = async (id: string) => {
+    setMessage(null);
+    try {
+      await api.rejectFlowDraft(id);
+    } catch (err) {
+      setMessage(String((err as { message?: string })?.message ?? err));
+    }
+    await load();
+  };
+
+  const pickTemplate = (id: string) => {
+    const tpl = templates.find((x) => x.id === id);
+    if (!tpl) return;
+    setPickedTemplate(id);
+    setBody(tpl.body);
+    setSelected(null);
+    const nextReason = t("boardWs.flowTemplateReason", { name: tpl.name });
+    if (!reason.trim() || reason === autoReasonRef.current) {
+      autoReasonRef.current = nextReason;
+      setReason(nextReason);
+    }
+    setMessage(t("boardWs.flowTemplateLoaded", { name: tpl.name }));
+  };
+
+  const saveTemplate = async () => {
+    const name = templateName.trim();
+    if (!name) return;
+    setMessage(null);
+    try {
+      await api.saveFlowTemplate({ name, body });
+      setTemplates(await api.listFlowTemplates());
+      setTemplateName("");
+      setSavingTemplate(false);
+      setMessage(t("boardWs.flowTemplateSaved", { name }));
+    } catch (err) {
+      setMessage(String((err as { message?: string })?.message ?? err));
+    }
+  };
+
+  const removeTemplate = async (id: string) => {
+    setMessage(null);
+    try {
+      await api.deleteFlowTemplate(id);
+      setPickedTemplate(null);
+      setTemplates(await api.listFlowTemplates());
+      setMessage(t("boardWs.flowTemplateDeleted"));
+    } catch (err) {
+      setMessage(String((err as { message?: string })?.message ?? err));
+    }
+  };
 
   const patchNode = (id: string, patch: Partial<FlowBody["nodes"][number]>) =>
     setBody((b) => ({ ...b, nodes: b.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }));
@@ -311,6 +376,8 @@ function FlowTab({ cwd }: { cwd: string }) {
     gates: problems.gates,
   });
   const last = versions[versions.length - 1] ?? null;
+  const pendingDrafts = drafts.filter((d) => d.status === "draft");
+  const picked = templates.find((x) => x.id === pickedTemplate) ?? null;
   const incoming = sel
     ? body.edges
         .filter((e) => e.to === sel.id)
@@ -324,32 +391,116 @@ function FlowTab({ cwd }: { cwd: string }) {
         <span className={styles.flowVer}>{t("boardWs.flowVersion", { n: last?.version ?? 0 })}</span>
         {last ? (
           <span className={styles.flowSub}>
-            {last.author} · {new Date(last.createdAt).toLocaleDateString()} · {last.reason}
+            {authorLabel(last.author)} · {new Date(last.createdAt).toLocaleDateString()}
           </span>
         ) : null}
       </div>
-      {drafts.filter((d) => d.status === "draft").length > 0 && (
+      {versions.length > 0 && (
+        <details className={styles.hist}>
+          <summary>{t("boardWs.flowHistory")}</summary>
+          <ul className={styles.histList}>
+            {[...versions].reverse().map((v) => (
+              <li key={v.version}>
+                <b>v{v.version}</b> · {authorLabel(v.author)} · {new Date(v.createdAt).toLocaleString()}
+                {v.reason ? ` · ${v.reason}` : ""}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className={styles.tplRow}>
+        <select aria-label={t("boardWs.flowTemplate")} value="" onChange={(e) => pickTemplate(e.target.value)}>
+          <option value="">{t("boardWs.flowTemplatePick")}</option>
+          <optgroup label={t("boardWs.flowTemplateBuiltin")}>
+            {templates
+              .filter((tpl) => tpl.builtin)
+              .map((tpl) => (
+                <option key={tpl.id} value={tpl.id} title={tpl.description}>
+                  {tpl.name}
+                </option>
+              ))}
+          </optgroup>
+          {templates.some((tpl) => !tpl.builtin) && (
+            <optgroup label={t("boardWs.flowTemplateUser")}>
+              {templates
+                .filter((tpl) => !tpl.builtin)
+                .map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name}
+                  </option>
+                ))}
+            </optgroup>
+          )}
+        </select>
+        <button
+          type="button"
+          className={styles.linkBtn}
+          disabled={blocking}
+          onClick={() => setSavingTemplate(true)}
+        >
+          {t("boardWs.flowTemplateSave")}
+        </button>
+        {picked && !picked.builtin && (
+          <button
+            type="button"
+            className={styles.linkBtn + " " + styles.linkDanger}
+            onClick={() => void removeTemplate(picked.id)}
+          >
+            {t("boardWs.flowTemplateDelete")}
+          </button>
+        )}
+        {savingTemplate && (
+          <span className={styles.row}>
+            <input
+              placeholder={t("boardWs.flowTemplateName")}
+              value={templateName}
+              onChange={(e) => setTemplateName(e.target.value)}
+            />
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={!templateName.trim() || blocking}
+              onClick={() => void saveTemplate()}
+            >
+              {t("common.save")}
+            </button>
+            <button
+              type="button"
+              className={styles.linkBtn}
+              onClick={() => {
+                setSavingTemplate(false);
+                setTemplateName("");
+              }}
+            >
+              {t("common.cancel")}
+            </button>
+          </span>
+        )}
+      </div>
+      {pendingDrafts.length > 0 && (
         <div className={styles.col}>
           <b>{t("boardWs.flowDrafts")}</b>
-          {drafts.map((d) => (
-            <div key={d.id} className={styles.item}>
-              <span className={styles.itemMain}>
-                v{d.baseVersion} → {d.reason || d.author} · {t(DRAFT_STATUS_KEY[d.status] ?? "boardWs.flowDraft")}
-              </span>
-              {d.status === "draft" && (
-                <>
-                  <button type="button" className={styles.linkBtn} onClick={() => void accept(d.id)}>
-                    {t("boardWs.flowAccept")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.linkBtn}
-                    onClick={() => void api.rejectFlowDraft(d.id).then(load)}
-                  >
-                    {t("boardWs.flowReject")}
-                  </button>
-                </>
-              )}
+          {pendingDrafts.map((d) => (
+            <div key={d.id} className={styles.draftCard}>
+              <div className={styles.draftHead}>
+                <span className={styles.draftText}>
+                  v{d.baseVersion} → v{d.baseVersion + 1} · {d.reason || authorLabel(d.author)}
+                </span>
+                <button type="button" className={styles.linkBtn} onClick={() => void accept(d.id)}>
+                  {t("boardWs.flowAccept")}
+                </button>
+                <button type="button" className={styles.linkBtn} onClick={() => void reject(d.id)}>
+                  {t("boardWs.flowReject")}
+                </button>
+              </div>
+              <span className={styles.flowSub}>{t("boardWs.flowDraftPreview", { n: d.baseVersion + 1 })}</span>
+              <div className={styles.draftGraph}>
+                <FlowGraph
+                  body={applyFlowPatch(baseBodyFor(d.baseVersion), d.patch)}
+                  selected={null}
+                  onSelect={() => undefined}
+                />
+              </div>
             </div>
           ))}
         </div>

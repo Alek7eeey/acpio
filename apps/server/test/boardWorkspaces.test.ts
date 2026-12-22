@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import type { FlowBody, SessionDto, TaskDetailDto, WorkspaceDto, WsServerEvent } from "@acpio/shared";
+import type { FlowBody, FlowTemplateDto, SessionDto, TaskDetailDto, WorkspaceDto, WsServerEvent } from "@acpio/shared";
 import { buildApp, useResetDb } from "./test-utils.js";
 import { db } from "../src/db/client.js";
 import { sessions as sessionsTable } from "../src/db/schema.js";
@@ -160,12 +160,18 @@ describe("board workspaces", () => {
     // An invalid patch is refused outright.
     await expect(boardWs.createDraft(cwd, { patch: { edges: [{ from: "ana", to: "nope", gate: "auto" }] }, author: "chat-1" })).rejects.toThrow();
 
+    expect((await boardWs.listDrafts(cwd)).map((d) => d.id)).toEqual([draft.id]);
     const accepted = await boardWs.acceptDraft(draft.id);
     expect(accepted.ok).toBe(true);
     const v2 = (await boardWs.latestFlow(cwd))!;
     expect(v2.version).toBe(2);
     expect(v2.body.nodes.some((n) => n.id === "qa")).toBe(true);
     expect(v2.author).toBe("chat-1");
+    // An applied draft is no longer an offer: its comment stops hanging over
+    // the flow, and the list carries only what still waits for a person.
+    expect(await boardWs.listDrafts(cwd)).toHaveLength(0);
+    const flowList = await app.inject({ method: "GET", url: `/api/flows?cwd=${encodeURIComponent(cwd)}` });
+    expect((flowList.json() as { drafts: unknown[] }).drafts).toHaveLength(0);
 
     // A draft written against v2 can no longer be accepted once v3 is current.
     const stale = await boardWs.createDraft(cwd, {
@@ -176,6 +182,50 @@ describe("board workspaces", () => {
     const refused = await boardWs.acceptDraft(stale.id);
     expect(refused.ok).toBe(false);
     expect(!refused.ok && refused.draft.status).toBe("stale");
+    expect(await boardWs.listDrafts(cwd)).toHaveLength(0);
+  });
+
+  it("flow templates: standard ones ship with acpio, a saved flow is reusable and deletable", async () => {
+    const list = await app.inject({ method: "GET", url: "/api/flows/templates" });
+    expect(list.statusCode).toBe(200);
+    const { templates } = list.json() as { templates: FlowTemplateDto[] };
+    expect(templates.filter((t) => t.builtin).map((t) => t.id)).toContain("builtin:dev");
+    expect(templates.some((t) => t.id === "builtin:research")).toBe(true);
+
+    const body = boardWs.defaultFlowBody();
+    body.nodes.push({ id: "qa", title: "QA", kind: "chat", instructions: "Проверь" });
+    const saved = await app.inject({
+      method: "POST",
+      url: "/api/flows/templates",
+      payload: { name: "С QA", body },
+    });
+    expect(saved.statusCode).toBe(200);
+    const tpl = saved.json() as FlowTemplateDto;
+    expect(tpl.builtin).toBe(false);
+    expect(tpl.body.nodes.some((n) => n.id === "qa")).toBe(true);
+
+    const after = (await app.inject({ method: "GET", url: "/api/flows/templates" })).json() as {
+      templates: FlowTemplateDto[];
+    };
+    expect(after.templates.some((t) => t.id === tpl.id)).toBe(true);
+
+    // A template is a whole flow: an edge to nowhere is refused outright.
+    const bad = await app.inject({
+      method: "POST",
+      url: "/api/flows/templates",
+      payload: { name: "Плохой", body: { nodes: [], edges: [{ from: "a", to: "b", gate: "auto" }] } },
+    });
+    expect(bad.statusCode).toBe(400);
+
+    // The standard templates are not the reader's to delete.
+    const delBuiltin = await app.inject({ method: "DELETE", url: "/api/flows/templates/builtin%3Adev" });
+    expect(delBuiltin.statusCode).toBe(404);
+    const del = await app.inject({ method: "DELETE", url: `/api/flows/templates/${tpl.id}` });
+    expect(del.statusCode).toBe(200);
+    const gone = (await app.inject({ method: "GET", url: "/api/flows/templates" })).json() as {
+      templates: FlowTemplateDto[];
+    };
+    expect(gone.templates.some((t) => t.id === tpl.id)).toBe(false);
   });
 
   it("the workspace text is a file; ports come from the range; the pool returns the env", async () => {
@@ -338,6 +388,34 @@ describe("board workspaces", () => {
     expect(cards.find((c) => c.id === lead.id)!.orchestrator).toBe(true);
     expect(view.orchestrator).toBe(false);
     expect(leadTask.leadSessionId).toBe(lead.id);
+  });
+
+  it("the row a card is handed in carries its orchestrator chips from the start", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    // The board adds the created card to its list from this very answer: the
+    // chips (◆ Оркестратор and the task card button) are read off the row.
+    const card = await newCard(boardId, cwd, "Задача");
+    expect(card.orchestrator).toBe(true);
+    expect(card.leadSessionId).toBe(card.id);
+    expect(card.taskId).toBe(card.id);
+    // Moving it into «In Progress» answers with the card's row as well, and the
+    // turn starting writes the row again — no door may leave the card bare.
+    const moved = await app.inject({
+      method: "PATCH",
+      url: `/api/sessions/${card.id}`,
+      payload: { boardColumnId: "progress" },
+    });
+    expect(moved.statusCode).toBe(200);
+    const parked = moved.json() as SessionDto;
+    expect(parked.orchestrator).toBe(true);
+    expect(parked.leadSessionId).toBe(card.id);
+    const running = (await updateSession(card.id, { status: "running" }))!;
+    expect(running.orchestrator).toBe(true);
+    expect(running.leadSessionId).toBe(card.id);
+    expect(running.stage).toBeNull();
   });
 
   it("an orchestrator is a chat that leads a task in a workspace", async () => {

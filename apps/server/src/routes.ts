@@ -1631,6 +1631,32 @@ export async function registerRoutes(app: FastifyInstance) {
     return flow;
   });
 
+  app.get("/api/flows/templates", async () => ({ templates: await boardWs.listFlowTemplates() }));
+
+  app.post("/api/flows/templates", async (req, reply) => {
+    const body = z
+      .object({
+        name: z.string().min(1).max(120),
+        description: z.string().max(500).optional(),
+        body: z.unknown(),
+      })
+      .parse(req.body ?? {});
+    const flowBody = body.body as Parameters<typeof boardWs.saveFlowVersion>[1];
+    const invalid = boardWs.validateFlowBody(flowBody);
+    if (invalid) return reply.code(400).send({ error: `шаблон не сохранён: ${invalid}` });
+    return boardWs.saveFlowTemplate({
+      name: body.name,
+      description: body.description,
+      body: flowBody,
+    });
+  });
+
+  app.delete("/api/flows/templates/:id", async (req, reply) => {
+    const gone = await boardWs.deleteFlowTemplate((req.params as { id: string }).id);
+    if (!gone) return reply.code(404).send({ error: "Not found" });
+    return { ok: true };
+  });
+
   app.post("/api/flows/drafts/:id/accept", async (req, reply) => {
     const outcome = await boardWs.acceptDraft((req.params as { id: string }).id);
     if (!outcome.ok) return reply.code(409).send({ error: outcome.error, draft: outcome.draft });

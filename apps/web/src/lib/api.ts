@@ -34,6 +34,7 @@ import type {
   FlowBody,
   FlowDraftDto,
   FlowNode,
+  FlowTemplateDto,
   FlowVersionDto,
   TaskDetailDto,
   WorkspaceDto,
@@ -489,6 +490,12 @@ export const api = {
     }),
   rejectFlowDraft: (id: string) =>
     request<FlowDraftDto>(`/api/flows/drafts/${id}/reject`, { method: "POST" }),
+  listFlowTemplates: () =>
+    request<{ templates: FlowTemplateDto[] }>("/api/flows/templates").then((r) => r.templates),
+  saveFlowTemplate: (input: { name: string; description?: string; body: FlowBody }) =>
+    request<FlowTemplateDto>("/api/flows/templates", { method: "POST", body: JSON.stringify(input) }),
+  deleteFlowTemplate: (id: string) =>
+    request<{ ok: boolean }>(`/api/flows/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getTask: (id: string) => request<TaskDetailDto>(`/api/tasks/${id}`),
   moveTaskStage: (id: string, to: string, note?: string) =>
     request<{ ok: boolean; task: BoardTaskDto; chatId?: string; node: FlowNode; gate: string | null }>(

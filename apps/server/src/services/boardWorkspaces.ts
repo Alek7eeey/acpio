@@ -20,17 +20,19 @@ import type {
   FlowEdge,
   FlowNode,
   FlowPatch,
+  FlowTemplateDto,
   FlowVersionDto,
   TaskEventDto,
   WorkspaceDto,
   WorkspaceEnvDto,
   WorkspaceEnvItemDto,
 } from "@acpio/shared";
-import { canonicalCwd } from "@acpio/shared";
+import { applyFlowPatch, canonicalCwd } from "@acpio/shared";
 import { db, DATA_DIR } from "../db/client.js";
 import {
   boardTasks,
   flowDrafts,
+  flowTemplates,
   flowVersions,
   resourceLeases,
   sessions,
@@ -587,11 +589,14 @@ export async function listFlowVersions(cwd: string): Promise<FlowVersionDto[]> {
   return rows.map(mapFlow);
 }
 
+/** Pending drafts of a workspace. A resolved one (accepted, rejected, stale)
+ *  stays in the table for the record but is no longer an offer: listing it kept
+ *  the agent's comment hanging over the flow after the person had applied it. */
 export async function listDrafts(cwd: string): Promise<FlowDraftDto[]> {
   const rows = await db
     .select()
     .from(flowDrafts)
-    .where(eq(flowDrafts.cwd, canonicalCwd(cwd)))
+    .where(and(eq(flowDrafts.cwd, canonicalCwd(cwd)), eq(flowDrafts.status, "draft")))
     .orderBy(desc(flowDrafts.createdAt));
   return rows.map(mapDraft);
 }
@@ -600,10 +605,7 @@ export async function workspaceDto(cwd: string): Promise<WorkspaceDto | null> {
   const key = canonicalCwd(cwd);
   const ws = await workspaceRow(key);
   if (!ws) return null;
-  const [drafts, flow] = await Promise.all([
-    db.select().from(flowDrafts).where(eq(flowDrafts.cwd, key)).orderBy(desc(flowDrafts.createdAt)),
-    latestFlow(key),
-  ]);
+  const [drafts, flow] = await Promise.all([listDrafts(key), latestFlow(key)]);
   return {
     cwd: ws.cwd,
     flowVersion: flow?.version ?? 0,
@@ -614,7 +616,7 @@ export async function workspaceDto(cwd: string): Promise<WorkspaceDto | null> {
     portFrom: ws.portFrom,
     portTo: ws.portTo,
     portsPerTask: ws.portsPerTask,
-    drafts: drafts.map(mapDraft),
+    drafts,
     createdAt: ws.createdAt.toISOString(),
     updatedAt: ws.updatedAt.toISOString(),
   };
@@ -781,14 +783,6 @@ export function validateFlowBody(body: FlowBody): string | null {
   return null;
 }
 
-/** Apply a draft patch: the keys it carries replace the base arrays. */
-export function applyFlowPatch(base: FlowBody, patch: FlowPatch): FlowBody {
-  return {
-    nodes: patch.nodes ?? base.nodes,
-    edges: patch.edges ?? base.edges,
-  };
-}
-
 export async function saveFlowVersion(
   cwd: string,
   body: FlowBody,
@@ -905,6 +899,78 @@ export async function rejectDraft(id: string): Promise<FlowDraftDto | null> {
     .where(eq(flowDrafts.id, id))
     .returning();
   return row ? mapDraft(row) : null;
+}
+
+// ── flow templates ──────────────────────────────────────────────────────────
+
+const BUILTIN_TEMPLATE_PREFIX = "builtin:";
+
+/** The standard flows shipped with acpio: every workspace can start from one. */
+export function builtinFlowTemplates(): FlowTemplateDto[] {
+  const dev = defaultFlowBody();
+  return [
+    {
+      id: `${BUILTIN_TEMPLATE_PREFIX}dev`,
+      name: "Разработка",
+      description: "Аналитика → разработка → ревью → готово; переход в готово — с апрувом человека.",
+      body: dev,
+      builtin: true,
+      createdAt: null,
+    },
+    {
+      id: `${BUILTIN_TEMPLATE_PREFIX}research`,
+      name: "Исследование",
+      description: "Аналитика → готово: один чат-стадия и решение, без апрувов.",
+      body: {
+        nodes: [dev.nodes[0], dev.nodes[3]],
+        edges: [{ from: "ana", to: "done", gate: "auto" }],
+      },
+      builtin: true,
+      createdAt: null,
+    },
+  ];
+}
+
+function mapTemplate(row: typeof flowTemplates.$inferSelect): FlowTemplateDto {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    body: row.body as FlowBody,
+    builtin: false,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/** Standard templates first, then the reader's own, oldest first. */
+export async function listFlowTemplates(): Promise<FlowTemplateDto[]> {
+  const rows = await db.select().from(flowTemplates).orderBy(asc(flowTemplates.createdAt));
+  return [...builtinFlowTemplates(), ...rows.map(mapTemplate)];
+}
+
+/** Save a workspace's flow as a reusable template, usable in any workspace. */
+export async function saveFlowTemplate(input: {
+  name: string;
+  description?: string;
+  body: FlowBody;
+}): Promise<FlowTemplateDto> {
+  const name = input.name.trim();
+  if (!name) throw new Error("у шаблона должно быть имя");
+  if (name.length > 120) throw new Error("имя шаблона длиннее 120 знаков");
+  const err = validateFlowBody(input.body);
+  if (err) throw new Error(`шаблон не сохранён: ${err}`);
+  const [row] = await db
+    .insert(flowTemplates)
+    .values({ name, description: (input.description ?? "").trim().slice(0, 500), body: input.body })
+    .returning();
+  return mapTemplate(row);
+}
+
+/** Delete a reader's template; the standard ones ship in code and stay. */
+export async function deleteFlowTemplate(id: string): Promise<boolean> {
+  if (id.startsWith(BUILTIN_TEMPLATE_PREFIX)) return false;
+  const rows = await db.delete(flowTemplates).where(eq(flowTemplates.id, id)).returning({ id: flowTemplates.id });
+  return rows.length > 0;
 }
 
 // ── stage moves ─────────────────────────────────────────────────────────────
