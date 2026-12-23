@@ -70,6 +70,10 @@
   border-bottom: 1px solid var(--border);
 }
 
+.tasksSec + .sub {
+  padding-top: 8px;
+}
+
 .stageWrap {
   position: relative;
   display: inline-flex;
@@ -161,6 +165,14 @@
 .sec {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
+}
+
+/* The task switch stays above the selected task's stage row: choosing a task
+   comes first, its status and moves follow. */
+.tasksSec {
+  flex-shrink: 0;
+  max-height: 28vh;
+  overflow-y: auto;
 }
 
 .sec:last-child {

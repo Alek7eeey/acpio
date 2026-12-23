@@ -125,7 +125,11 @@ describe("a report link opened from the chat", () => {
       </MemoryRouter>,
     );
 
-    await screen.findByText("Orchestrator tasks");
+    const tasksHeading = await screen.findByText("Orchestrator tasks");
+    const stageChip = screen.getByRole("button", { name: "Development" });
+    expect(
+      tasksHeading.compareDocumentPosition(stageChip) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const first = screen.getByRole("button", { name: /Первая/ });
     const second = screen.getByRole("button", { name: /Вторая/ });
     const done = screen.getByRole("button", { name: /Готовая/ });
