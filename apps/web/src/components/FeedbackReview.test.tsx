@@ -75,6 +75,20 @@ function applyAction(journal: FeedbackJournalDto, action: FeedbackActionDto): Fe
           { role: "human", round: journal.round, text: action.text },
         ],
       }));
+    case "edit":
+      return mapThread(action.threadId, (thread) => {
+        let at = -1;
+        thread.messages.forEach((message, index) => {
+          if (message.role === "human") at = index;
+        });
+        if (at < 0) return thread;
+        return {
+          ...thread,
+          messages: thread.messages.map((message, index) =>
+            index === at ? { ...message, text: action.text } : message,
+          ),
+        };
+      });
     case "delete":
       return { ...journal, threads: journal.threads.filter((t) => t.id !== action.threadId) };
     default:
@@ -292,6 +306,49 @@ describe("FeedbackReview journal layer", () => {
     expect(screen.getByText(/Текст не найден после правки/)).toBeTruthy();
   });
 
+  it("lets the person fix a remark before the agent has answered", async () => {
+    const onAction = vi.fn();
+    const initial: FeedbackJournalDto = {
+      ...emptyJournal(),
+      threads: [
+        {
+          id: "r1",
+          resolved: false,
+          quote: "Первый пункт",
+          anchor: {
+            quote: "Первый пункт",
+            prefix: "Отчёт",
+            suffix: "",
+            section: "Отчёт",
+            rev: "test",
+            start: 0,
+            end: 12,
+            detached: false,
+          },
+          messages: [{ role: "human", round: 1, text: "Опечатка" }],
+        },
+      ],
+    };
+    render(<Harness text={"# Отчёт\n\nПервый пункт\n"} initial={initial} onAction={onAction} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Изменить замечание" }));
+    const area = screen.getByRole("textbox", { name: "Изменить замечание" });
+    fireEvent.keyDown(area, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Изменить замечание" })).toBeNull();
+    expect(onAction).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Изменить замечание" }));
+    const again = screen.getByRole("textbox", { name: "Изменить замечание" });
+    fireEvent.change(again, { target: { value: "Исправлено" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(onAction).toHaveBeenCalled());
+    expect(onAction.mock.calls[0]![0]).toEqual({
+      action: "edit",
+      threadId: "r1",
+      text: "Исправлено",
+    });
+    await waitFor(() => expect(screen.getByText("Исправлено")).toBeTruthy());
+  });
+
   it("resolves, reopens and replies in a thread; the status follows the messages", async () => {
     const initial: FeedbackJournalDto = {
       ...emptyJournal(),
@@ -320,6 +377,8 @@ describe("FeedbackReview journal layer", () => {
     render(<Harness text={"# Отчёт\n\nПервый пункт\n"} initial={initial} />);
     await waitFor(() => expect(screen.getByText("Уточнил")).toBeTruthy());
     expect(screen.getByText("Ждёт проверки")).toBeTruthy();
+    // Once the agent has answered, the remark is history: no editing it.
+    expect(screen.queryByRole("button", { name: "Изменить замечание" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Решено" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Вернуть" })).toBeTruthy());

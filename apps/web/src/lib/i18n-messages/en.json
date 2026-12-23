@@ -1725,6 +1725,8 @@
     "statusResolved": "Resolved",
     "resolve": "Resolve",
     "reopen": "Reopen",
+    "edit": "Edit",
+    "editLabel": "Edit remark",
     "delete": "Delete remark",
     "followUp": "Follow up or reply…",
     "send": "Reply",

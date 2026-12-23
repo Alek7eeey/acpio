@@ -122,6 +122,39 @@
   padding: 2px 6px !important;
 }
 
+.editInput {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 0.76rem;
+  resize: vertical;
+}
+
+.editActions {
+  display: flex;
+  gap: 4px;
+}
+
+.editActions button {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 3px 8px;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.editActions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .replyRow {
   display: flex;
   gap: 4px;

@@ -75,8 +75,9 @@ export function FileViewer({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // A draft note's own Escape closes the composer first; the viewer stays.
-      if (document.querySelector("[data-note-composer]")) return;
+      // A draft note's or an edited remark's own Escape closes only that field;
+      // the viewer stays.
+      if (document.querySelector("[data-note-composer], [data-feedback-edit]")) return;
       // The viewer sits above the chat, whose own Escape handlers must not also
       // read this press.
       event.stopPropagation();

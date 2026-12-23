@@ -140,8 +140,14 @@ export function FeedbackThreadCard({
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState("");
   const state = feedbackThreadState(thread);
   const hasAgent = thread.messages.some((m) => m.role === "agent");
+  // The server edits the latest human message while no agent has answered yet.
+  const editAt = hasAgent
+    ? -1
+    : thread.messages.reduce((at, message, index) => (message.role === "human" ? index : at), -1);
   const quote = thread.anchor?.quote ?? thread.quote;
   const detached = Boolean(thread.anchor?.detached);
 
@@ -164,6 +170,24 @@ export function FeedbackThreadCard({
     const text = reply.trim();
     if (!text) return;
     if (await run({ action: "reply", threadId: thread.id, text })) setReply("");
+  };
+
+  const startEdit = () => {
+    if (editAt < 0) return;
+    setEditText(thread.messages[editAt]!.text);
+    setLocalError(null);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    setEditing(false);
+    setLocalError(null);
+  };
+
+  const saveEdit = async () => {
+    const text = editText.trim();
+    if (!text) return;
+    if (await run({ action: "edit", threadId: thread.id, text })) setEditing(false);
   };
 
   const statusLabel =
@@ -202,7 +226,49 @@ export function FeedbackThreadCard({
               {message.role === "human" ? t("feedback.whoHuman") : t("feedback.whoAgent")} ·{" "}
               {t("feedback.round", { round: message.round })}
             </span>
-            <span className={styles.messageText}>{message.text}</span>
+            {editing && index === editAt ? (
+              <>
+                <textarea
+                  className={styles.editInput}
+                  data-feedback-edit="true"
+                  aria-label={t("feedback.editLabel")}
+                  value={editText}
+                  rows={2}
+                  autoFocus
+                  onChange={(event) => setEditText(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      cancelEdit();
+                    } else if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      void saveEdit();
+                    }
+                  }}
+                />
+                <span className={styles.editActions}>
+                  <button
+                    type="button"
+                    className={styles.sendBtn}
+                    disabled={busy || !editText.trim()}
+                    onClick={() => void saveEdit()}
+                  >
+                    {t("common.save")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.cancelBtn}
+                    disabled={busy}
+                    onClick={cancelEdit}
+                  >
+                    {t("common.cancel")}
+                  </button>
+                </span>
+              </>
+            ) : (
+              <span className={styles.messageText}>{message.text}</span>
+            )}
           </span>
         ))}
       </span>
@@ -225,6 +291,18 @@ export function FeedbackThreadCard({
             onClick={() => void run({ action: "reopen", threadId: thread.id })}
           >
             {t("feedback.reopen")}
+          </button>
+        ) : null}
+        {!hasAgent && editAt >= 0 && !editing ? (
+          <button
+            type="button"
+            className={styles.editBtn}
+            disabled={busy}
+            title={t("feedback.editLabel")}
+            aria-label={t("feedback.editLabel")}
+            onClick={startEdit}
+          >
+            {t("feedback.edit")}
           </button>
         ) : null}
         {!hasAgent ? (
