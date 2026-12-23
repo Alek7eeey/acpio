@@ -222,9 +222,31 @@ export function FeedbackThreadCard({
       <span className={styles.messages}>
         {thread.messages.map((message, index) => (
           <span key={`${thread.id}-${index}`} className={styles.message}>
-            <span className={styles.who}>
-              {message.role === "human" ? t("feedback.whoHuman") : t("feedback.whoAgent")} ·{" "}
-              {t("feedback.round", { round: message.round })}
+            <span className={styles.messageHead}>
+              <span className={styles.who}>
+                {message.role === "human" ? t("feedback.whoHuman") : t("feedback.whoAgent")} ·{" "}
+                {t("feedback.round", { round: message.round })}
+              </span>
+              {!editing && index === editAt ? (
+                <button
+                  type="button"
+                  className={styles.editIcon}
+                  disabled={busy}
+                  title={t("feedback.editLabel")}
+                  aria-label={t("feedback.editLabel")}
+                  onClick={startEdit}
+                >
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                    <path
+                      d="M11.5 2.5a1.6 1.6 0 0 1 2.3 2.3l-7.6 7.6-3 .7.7-3 7.6-7.6z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              ) : null}
             </span>
             {editing && index === editAt ? (
               <>
@@ -291,18 +313,6 @@ export function FeedbackThreadCard({
             onClick={() => void run({ action: "reopen", threadId: thread.id })}
           >
             {t("feedback.reopen")}
-          </button>
-        ) : null}
-        {!hasAgent && editAt >= 0 && !editing ? (
-          <button
-            type="button"
-            className={styles.editBtn}
-            disabled={busy}
-            title={t("feedback.editLabel")}
-            aria-label={t("feedback.editLabel")}
-            onClick={startEdit}
-          >
-            {t("feedback.edit")}
           </button>
         ) : null}
         {!hasAgent ? (

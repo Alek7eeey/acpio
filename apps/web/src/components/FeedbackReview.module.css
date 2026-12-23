@@ -75,10 +75,41 @@
   gap: 1px;
 }
 
+.messageHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .who {
   color: var(--text-secondary);
   font-size: 0.62rem;
   font-weight: 600;
+}
+
+.editIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.editIcon:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.editIcon:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .messageText {
