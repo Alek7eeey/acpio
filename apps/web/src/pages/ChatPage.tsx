@@ -6999,7 +6999,11 @@ function ChatThread() {
 
   /** Shift on its own over the field steps the mode, through the same door the
    *  menu row takes — a queued request keeps its own mode either way. */
-  const shiftMode = useShiftModeCycle(composerMode, chooseComposerMode);
+  const shiftMode = useShiftModeCycle(
+    composerMode,
+    chooseComposerMode,
+    settings.chatShiftModeCycle !== false,
+  );
 
   /**
    * Every row of the input's right-click menu writes itself into the field and

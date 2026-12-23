@@ -2201,6 +2201,23 @@ describe("BoardPage new task form", () => {
     expect(pillMode()).toBeNull();
   });
 
+  // The switch in Settings → Hotkeys → Composer turns that press off here too:
+  // the board reads the same setting the chat's field does.
+  it("leaves the task's mode alone on a Shift press when the switch is off", async () => {
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, chatShiftModeCycle: false },
+    });
+    renderBoard();
+    await screen.findByText("Fix the login bug");
+    const group = document.querySelector("[data-group]") as HTMLElement;
+    await userEvent.click(within(group).getByLabelText("New task"));
+    const field = within(group).getByPlaceholderText("Describe the task…");
+
+    fireEvent.keyDown(field, { key: "Shift", shiftKey: true });
+    fireEvent.keyUp(field, { key: "Shift" });
+    expect(within(group).queryByRole("button", { name: "Plan" })).toBeNull();
+  });
+
   // A phone has no right button, so the form's paperclip keeps its two doors:
   // a tap picks a file from the device, a long press (the browser's own
   // contextmenu) from the server. The mode never answers either of them — on a

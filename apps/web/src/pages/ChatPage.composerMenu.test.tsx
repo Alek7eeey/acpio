@@ -401,6 +401,26 @@ describe("right click in the composer", () => {
     expect(input.value).toBe("переписать парсер");
   }, 20_000);
 
+  // The switch in Settings → Hotkeys → Composer: off, Shift is a plain
+  // modifier and the press over an empty field leaves the mode alone.
+  it("leaves the mode alone on a Shift press when the switch is off", async () => {
+    useAppStore.setState({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        locale: "ru",
+        chatMetaChips: ["promptMode"],
+        chatShiftModeCycle: false,
+      },
+    } as never);
+    const { container } = renderChat();
+    const input = container.querySelector("textarea")!;
+
+    fireEvent.keyDown(input, { key: "Shift", shiftKey: true });
+    fireEvent.keyUp(input, { key: "Shift" });
+    expect(useAppStore.getState().composerModes["s1"] ?? "agent").toBe("agent");
+    expect(screen.getByRole("button", { name: "Режим промпта: Агент" })).toBeTruthy();
+  }, 20_000);
+
   // The pencil in the queue hands a request's text down to the field. The mode
   // it was written in comes with it: the chip over the words is that request's,
   // and a pick rewrites the request — the chat's own mode never moves.
