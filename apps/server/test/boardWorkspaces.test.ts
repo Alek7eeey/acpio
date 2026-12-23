@@ -15,7 +15,7 @@ import { sessions as sessionsTable } from "../src/db/schema.js";
 import { disposeRuntime } from "../src/acp/sessionManager.js";
 import * as boardWs from "../src/services/boardWorkspaces.js";
 import { enrichBoardCards } from "../src/services/boardCards.js";
-import { listBoardSessions, updateSession } from "../src/services/sessions.js";
+import { claimBoardTaskTurn, listBoardSessions, updateSession } from "../src/services/sessions.js";
 import { addWsClient } from "../src/services/wsHub.js";
 
 let app: FastifyInstance;
@@ -422,6 +422,88 @@ describe("board workspaces", () => {
     expect(fs.existsSync(leased.env.path)).toBe(false);
     expect(fs.existsSync(path.join(wsDir, ".acpio", "envs", `${leased.env.id}.md`))).toBe(false);
     expect(await boardWs.listEnvs(wsDir)).toEqual([]);
+  });
+
+  it("a task reaching the terminal stage closes and returns its env to the pool", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+    const task = (await boardWs.getTask(card.id))!;
+    await boardWs.moveTaskStage(task.id, "analytics", { by: "human" });
+    const leased = await boardWs.leaseEnv(task.id);
+    expect(leased.ok).toBe(true);
+    if (!leased.ok) return;
+    await boardWs.moveTaskStage(task.id, "development", { by: "human" });
+    await boardWs.moveTaskStage(task.id, "acceptance", { by: "session-1" });
+    const done = await boardWs.moveTaskStage(task.id, "done", { by: "human" });
+    expect(done.ok).toBe(true);
+    if (!done.ok) return;
+    expect(done.closed).toBe(true);
+
+    const closed = await boardWs.getTask(task.id);
+    expect(closed?.state).toBe("closed");
+    expect(closed?.nodeId).toBe("done");
+    expect(await boardWs.taskEnv(task.id)).toBeNull();
+    expect(await boardWs.listTaskLeases(task.id)).toEqual([]);
+    const listed = (await boardWs.listEnvs(cwd)).find((e) => e.id === leased.env.id);
+    expect(listed?.taskId).toBeNull();
+    expect(listed?.state).toBe("used");
+    expect((await boardWs.listEvents(task.id)).some((e) => e.kind === "closed")).toBe(true);
+    const cardRow = (await listBoardSessions(boardId)).find((c) => c.id === card.id);
+    expect(cardRow?.doneAt).toBeTruthy();
+
+    // Writing into the card reopens the task; the released env is still free
+    // and the next lease takes it from the pool.
+    await claimBoardTaskTurn(task.id);
+    expect((await boardWs.getTask(task.id))?.state).toBe("open");
+    expect(await boardWs.taskEnv(task.id)).toBeNull();
+    const again = await boardWs.leaseEnv(task.id);
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.reused).toBe(true);
+  });
+
+  it("Done on the board closes the task and frees its env; Reopen brings the task back open", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+    const task = (await boardWs.getTask(card.id))!;
+    const leased = await boardWs.leaseEnv(task.id);
+    expect(leased.ok).toBe(true);
+    if (!leased.ok) return;
+
+    const done = await app.inject({
+      method: "PATCH",
+      url: `/api/sessions/${card.id}`,
+      payload: { doneAt: new Date().toISOString(), boardColumnId: null },
+    });
+    expect(done.statusCode).toBe(200);
+    expect((await boardWs.getTask(task.id))?.state).toBe("closed");
+    expect(await boardWs.taskEnv(task.id)).toBeNull();
+    expect(await boardWs.listTaskLeases(task.id)).toEqual([]);
+    expect((await boardWs.listEnvs(cwd)).find((e) => e.id === leased.env.id)?.taskId).toBeNull();
+
+    const reopened = await app.inject({
+      method: "PATCH",
+      url: `/api/sessions/${card.id}`,
+      payload: { doneAt: null },
+    });
+    expect(reopened.statusCode).toBe(200);
+    expect((await boardWs.getTask(task.id))?.state).toBe("open");
+    expect(await boardWs.taskEnv(task.id)).toBeNull();
+    expect((await boardWs.listEvents(task.id)).some((e) => e.kind === "reopened")).toBe(true);
+
+    // Closing the task outright takes back the env leased again for it.
+    const again = await boardWs.leaseEnv(task.id);
+    expect(again.ok).toBe(true);
+    const closed = await app.inject({ method: "POST", url: `/api/tasks/${task.id}/close`, payload: {} });
+    expect(closed.statusCode).toBe(200);
+    expect((await boardWs.getTask(task.id))?.state).toBe("closed");
+    expect(await boardWs.taskEnv(task.id)).toBeNull();
+    expect(await boardWs.listTaskLeases(task.id)).toEqual([]);
   });
 
   it("a card deleted takes its task with it", async () => {

@@ -482,15 +482,37 @@ export async function updateTask(
     .where(eq(boardTasks.id, id));
 }
 
-/** Close a task: the card, context, chats and incoming `from` links live on. */
+/** Close a task: the card, context, chats and incoming `from` links live on,
+ *  while its envs and port leases go back to the pool. */
 export async function closeTask(id: string, by = "human", note = ""): Promise<boolean> {
   const task = await taskRow(id);
   if (!task) return false;
-  await updateTask(id, { state: "closed" });
-  await db.update(sessions).set({ doneAt: new Date() }).where(eq(sessions.taskId, id));
-  await appendEvent({ taskId: id, kind: "closed", by, note });
+  if (task.state !== "closed") {
+    await updateTask(id, { state: "closed" });
+    await db.update(sessions).set({ doneAt: new Date() }).where(eq(sessions.taskId, id));
+    await appendEvent({ taskId: id, kind: "closed", by, note });
+  }
   // The orchestrator stops leading it: its `.acpio/tasks/<id>` link is spent.
   await unlinkLeadTaskLink(task.leadSessionId, id);
+  // A finished task leaves no workspace busy: envs return to the pool and
+  // their ports are freed, whether the task was closed by hand, by the
+  // orchestrator or by reaching the terminal stage.
+  const envs = await db.select().from(workspaceEnvs).where(eq(workspaceEnvs.taskId, id));
+  for (const env of envs) await releaseEnv(env.id, "used");
+  await db.delete(resourceLeases).where(eq(resourceLeases.taskId, id));
+  return true;
+}
+
+/** Reopen a closed task (a Reopen on the board or a prompt written into the
+ *  card). The env went back to the pool on close; the next lease takes one. */
+export async function reopenTask(id: string, by = "human"): Promise<boolean> {
+  const task = await taskRow(id);
+  if (!task) return false;
+  if (task.state === "open") return true;
+  await updateTask(id, { state: "open" });
+  await db.update(sessions).set({ doneAt: null }).where(eq(sessions.taskId, id));
+  await appendEvent({ taskId: id, kind: "reopened", by });
+  await linkLeadTaskLink(task.leadSessionId, id);
   return true;
 }
 
@@ -504,6 +526,20 @@ async function unlinkLeadTaskLink(leadSessionId: string | null, taskId: string):
     .where(eq(sessions.id, leadSessionId))
     .limit(1);
   if (lead[0]?.cwd) removeLink(path.join(lead[0].cwd, ".acpio", "tasks", taskId));
+}
+
+/** Bring the lead chat's `.acpio/tasks/<id>` link back when its task reopens. */
+async function linkLeadTaskLink(leadSessionId: string | null, taskId: string): Promise<void> {
+  if (!leadSessionId) return;
+  const lead = await db
+    .select({ cwd: sessions.cwd })
+    .from(sessions)
+    .where(eq(sessions.id, leadSessionId))
+    .limit(1);
+  if (lead[0]?.cwd) {
+    fs.mkdirSync(path.join(contextDirFor(taskId), "reports"), { recursive: true });
+    linkDir(contextDirFor(taskId), path.join(lead[0].cwd, ".acpio", "tasks", taskId));
+  }
 }
 
 /** Delete a task: chats archived, incoming `from` links gone, env back to pool. */
@@ -1048,7 +1084,15 @@ export async function deleteFlowTemplate(id: string): Promise<boolean> {
 // ── stage moves ─────────────────────────────────────────────────────────────
 
 export type StageMoveOutcome =
-  | { ok: true; moved: string; node: FlowNode; flow: FlowVersionDto; from: string | null; edgeGate: FlowEdge["gate"] | null }
+  | {
+      ok: true;
+      moved: string;
+      node: FlowNode;
+      flow: FlowVersionDto;
+      from: string | null;
+      edgeGate: FlowEdge["gate"] | null;
+      closed: boolean;
+    }
   | { ok: false; error: string };
 
 /**
@@ -1090,7 +1134,11 @@ export async function moveTaskStage(
     await appendEvent({ taskId, kind: "approve", fromNode: from, toNode: to, by: "human" });
   }
   await writeFlowMd(taskId);
-  return { ok: true, moved: to, node: target, flow, from, edgeGate: edge?.gate ?? null };
+  // A decision node with no way out is the end of the flow: the task is
+  // finished, so it closes now and gives its workspace env back to the pool.
+  const closed = target.kind === "decision" && !flow.body.edges.some((e) => e.from === target.id);
+  if (closed) await closeTask(taskId, opts.by, opts.note ?? "");
+  return { ok: true, moved: to, node: target, flow, from, edgeGate: edge?.gate ?? null, closed };
 }
 
 /** Brief handed to the chat a `chat`-node opens: node instruction + note. The
@@ -1231,6 +1279,7 @@ export async function leaseEnv(
 ): Promise<{ ok: true; env: WorkspaceEnvDto; reused: boolean; leases: Array<{ kind: string; value: string }> } | { ok: false; error: string }> {
   const task = await taskRow(taskId);
   if (!task) return { ok: false, error: `задачи ${taskId} нет` };
+  if (task.state === "closed") return { ok: false, error: "задача закрыта" };
   const cwd = task.cwd;
   const free = await db
     .select()
@@ -1391,6 +1440,7 @@ export async function deleteEnv(envId: string): Promise<{ ok: true } | { ok: fal
 export async function registerEnv(taskId: string, envPath: string): Promise<WorkspaceEnvDto> {
   const task = await taskRow(taskId);
   if (!task) throw new Error(`задачи ${taskId} нет`);
+  if (task.state === "closed") throw new Error("задача закрыта");
   const abs = path.resolve(task.cwd, envPath);
   const [existing] = await db.select().from(workspaceEnvs).where(eq(workspaceEnvs.path, abs)).limit(1);
   if (existing) {

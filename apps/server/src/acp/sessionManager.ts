@@ -2800,6 +2800,10 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
           text: `Человек подтвердил: стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
         };
       }
+      if (outcome.closed) {
+        await stopTaskChats(t.id, { except: sessionId, by: "orchestrator" });
+        return { text: `Человек подтвердил: стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Задача закрыта, её чаты остановлены, окружение возвращено в пул.` };
+      }
       return { text: `Человек подтвердил: стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Узел-решение: чат не открывается.` };
     }
     case "stage_move": {
@@ -2815,6 +2819,10 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
           chatId: chat?.chatId,
           text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
         };
+      }
+      if (outcome.closed) {
+        await stopTaskChats(t.id, { except: sessionId, by: "orchestrator" });
+        return { text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Задача закрыта, её чаты остановлены, окружение возвращено в пул.` };
       }
       return { text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Узел-решение: чат не открывается.` };
     }

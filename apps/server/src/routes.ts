@@ -1751,6 +1751,7 @@ export async function registerRoutes(app: FastifyInstance) {
       const chat = await openStageChat(id, outcome.node, "human", body.note);
       chatId = chat?.chatId;
     }
+    if (outcome.closed) await stopTaskChats(id);
     return { ok: true, task: await boardWs.getTask(id), chatId, node: outcome.node, gate: outcome.edgeGate };
   });
 
@@ -1888,6 +1889,15 @@ export async function registerRoutes(app: FastifyInstance) {
     // The files are the task's own column (bound above), not a field of the
     // session patch; the rest — the text, the model — is the row itself.
     const { doneAt, provider, attachments: _files, ...rest } = body;
+    // Done on the board finishes the task (closes it and returns its env);
+    // Reopen or a prompt brings it back open.
+    if (doneAt !== undefined) {
+      if (doneAt === null) {
+        await boardWs.reopenTask(id, "human");
+      } else if (await boardWs.closeTask(id, "human", "")) {
+        await stopTaskChats(id);
+      }
+    }
     // Neither a star nor a card moving between columns is activity: the board's
     // log lanes order by their own stamps, so a write that only places the card
     // must leave `updatedAt` alone and keep it where it stands.

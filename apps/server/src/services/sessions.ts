@@ -40,6 +40,7 @@ import { adapters } from "../adapters/registry.js";
 import { boardFolders, chatFolders, messageParts, messages, sessions } from "../db/schema.js";
 import { boardColumnKeepsOnRun } from "./boards.js";
 import { enrichTaskChats } from "./boardCards.js";
+import { reopenTask } from "./boardWorkspaces.js";
 import { broadcastToSession } from "./wsHub.js";
 import { getSettings } from "./settings.js";
 import { rememberFolders } from "./folders.js";
@@ -468,7 +469,7 @@ export async function claimBoardTaskTurn(id: string): Promise<void> {
   // placement alone. A lane switched to hand its cards over (`keepOnRun` off)
   // returns them to the workflow at a turn start, the same promise Done keeps.
   const parked = await db
-    .select({ boardId: sessions.boardId, boardColumnId: sessions.boardColumnId })
+    .select({ boardId: sessions.boardId, boardColumnId: sessions.boardColumnId, taskId: sessions.taskId })
     .from(sessions)
     .where(eq(sessions.id, id))
     .limit(1);
@@ -477,6 +478,9 @@ export async function claimBoardTaskTurn(id: string): Promise<void> {
   if (parkedIn && boardId && !(await boardColumnKeepsOnRun(boardId, parkedIn))) {
     await db.update(sessions).set({ boardColumnId: null }).where(eq(sessions.id, id));
   }
+  // A finished task closed on Done or at the terminal stage comes back to
+  // work when its chat is written into, not only when Reopen is pressed.
+  if (parked[0]?.taskId) await reopenTask(parked[0].taskId).catch(() => {});
   await db
     .update(sessions)
     .set({ doneAt: null })
