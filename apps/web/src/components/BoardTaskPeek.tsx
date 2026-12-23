@@ -120,10 +120,12 @@ function statusText(t: TranslateFn, status: SessionDto["status"]): string {
 
 /**
  * The task card pane: a right-hand drawer (410px) over the dimmed board, laid
- * out like mock 7.2 — the stage chip with its moves, the orchestrator, the
- * approval bar when a human gate waits, chats grouped by flow node, the
- * context folder, the environment and the journal. A press outside or Escape
- * closes it; a chat row opens that chat, "go to chat" opens the task's chat.
+ * out like mock 7.2 — the orchestrator's task list when it leads several
+ * tasks, the stage chip with its moves, the orchestrator, the approval bar
+ * when a human gate waits, chats grouped by flow node, the context folder,
+ * the environment and the journal. A press outside or Escape closes it; a
+ * task row switches the pane to that task, a chat row opens that chat, "go to
+ * chat" opens the task's chat.
  */
 export function BoardTaskPeek({
   taskId,
@@ -132,6 +134,7 @@ export function BoardTaskPeek({
   onOpen,
   onClose,
   onTaskChanged,
+  onSelectTask,
   initialReportPath,
   onInitialReportOpened,
 }: {
@@ -144,6 +147,8 @@ export function BoardTaskPeek({
   onClose: () => void;
   /** A stage move from the pane landed: the board re-reads its cards. */
   onTaskChanged?: () => void;
+  /** Switch the pane to another task of the same orchestrator. */
+  onSelectTask?: (taskId: string) => void;
   /** A report link the chat clicked: open this context file once the card loads. */
   initialReportPath?: string | null;
   onInitialReportOpened?: () => void;
@@ -427,6 +432,8 @@ export function BoardTaskPeek({
   const ports = detail?.ports ?? [];
   const envName = env ? lastSegment(env.path) : "";
   const events = detail?.events ?? [];
+  const orchestratorTasks = detail?.orchestratorTasks ?? [];
+  const currentTaskId = detail?.task.id ?? null;
 
   // A chat's meta tag: the environment it runs in, else its status.
   const chatMeta = (c: SessionDto) => (c.nodeId && envName ? envName : statusText(t, c.status));
@@ -558,6 +565,37 @@ export function BoardTaskPeek({
           <p className={styles.note}>{t("common.loading")}</p>
         ) : (
           <div className={styles.scroll}>
+            {orchestratorTasks.length > 1 ? (
+              <section className={styles.sec}>
+                <h4>
+                  {t("boardWs.paneTasks")}
+                  <span>
+                    {t("boardWs.paneTasksCount", { count: orchestratorTasks.length })}
+                  </span>
+                </h4>
+                {orchestratorTasks.map((item) => {
+                  const current = item.id === currentTaskId;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`${styles.orow} ${styles.orowBtn}`}
+                      aria-current={current ? "true" : undefined}
+                      title={item.title}
+                      onClick={() => {
+                        if (!current) onSelectTask?.(item.id);
+                      }}
+                    >
+                      <span className={styles.nm}>{item.title}</span>
+                      <span className={styles.stt}>
+                        {item.stage ? item.stage.title : t("boardWs.stageNone")}
+                        {item.state === "closed" ? ` · ${t("boardWs.statusClosed")}` : ""}
+                      </span>
+                    </button>
+                  );
+                })}
+              </section>
+            ) : null}
             <section className={styles.sec}>
               <h4>
                 {t("boardWs.paneOrchestrators")}

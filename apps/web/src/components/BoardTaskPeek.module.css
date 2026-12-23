@@ -204,6 +204,24 @@
   margin-bottom: 0;
 }
 
+.orowBtn {
+  width: 100%;
+  box-sizing: border-box;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orowBtn:hover {
+  background: var(--bg-tertiary);
+}
+
+.orowBtn[aria-current="true"] {
+  border-color: var(--accent);
+  cursor: default;
+}
+
 .nm {
   flex: 1;
   min-width: 0;

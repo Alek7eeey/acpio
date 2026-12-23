@@ -5370,6 +5370,21 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             void openTask(task);
           }}
           onClose={() => setPeek(null)}
+          onSelectTask={(nextTaskId) => {
+            const pick = () =>
+              useAppStore
+                .getState()
+                .boardSessions.find((c) => (c.taskId ?? c.id) === nextTaskId);
+            const next = pick();
+            if (next) {
+              setPeek(next);
+            } else if (boardId) {
+              void refreshBoardSessions(boardId).then(() => {
+                const fresh = pick();
+                if (fresh) setPeek(fresh);
+              });
+            }
+          }}
           onTaskChanged={() => {
             if (boardId) void refreshBoardSessions(boardId);
           }}

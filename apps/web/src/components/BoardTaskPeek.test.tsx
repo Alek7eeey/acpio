@@ -102,6 +102,42 @@ describe("a report link opened from the chat", () => {
     expect(viewer).toBeTruthy();
   });
 
+  it("lists the orchestrator's tasks and switches the card to another one", async () => {
+    getTask.mockResolvedValue({
+      ...detail,
+      orchestratorTasks: [
+        { id: "t1", title: "Первая", state: "open", stage: { id: "dev", title: "Разработка" } },
+        { id: "t2", title: "Вторая", state: "open", stage: { id: "ana", title: "Аналитика" } },
+        { id: "t3", title: "Готовая", state: "closed", stage: null },
+      ],
+    } as unknown as TaskDetailDto);
+    const select = vi.fn();
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <BoardTaskPeek
+            taskId="t1"
+            onSelectTask={select}
+            onOpen={() => {}}
+            onClose={() => {}}
+          />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Orchestrator tasks");
+    const first = screen.getByRole("button", { name: /Первая/ });
+    const second = screen.getByRole("button", { name: /Вторая/ });
+    const done = screen.getByRole("button", { name: /Готовая/ });
+    expect(first.getAttribute("aria-current")).toBe("true");
+    expect(second.getAttribute("aria-current")).toBeNull();
+    expect(done.textContent).toContain("closed");
+    fireEvent.click(first);
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(second);
+    expect(select).toHaveBeenCalledWith("t2");
+  });
+
   it("brings inline remarks and approval text back when the card is reopened", async () => {
     getTask.mockResolvedValue(detail);
     const fetchMock = vi.fn(async () => ({

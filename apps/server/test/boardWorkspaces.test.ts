@@ -550,6 +550,40 @@ describe("board workspaces", () => {
     expect(leadTask.leadSessionId).toBe(lead.id);
   });
 
+  it("a task detail lists the tasks its orchestrator leads", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const lead = await newCard(boardId, cwd, "Оркестратор");
+    const other = await boardWs.createTask({
+      boardId,
+      cwd,
+      title: "Вторая",
+      leadSessionId: lead.id,
+    });
+    await boardWs.moveTaskStage(other.id, "analytics", { by: "human" });
+
+    const detail = (
+      await app.inject({ method: "GET", url: `/api/tasks/${other.id}` })
+    ).json() as TaskDetailDto;
+    expect(
+      (detail.orchestratorTasks ?? []).map((row) => ({
+        id: row.id,
+        title: row.title,
+        state: row.state,
+        stage: row.stage?.title ?? null,
+      })),
+    ).toEqual([
+      { id: lead.id, title: "Оркестратор", state: "open", stage: null },
+      { id: other.id, title: "Вторая", state: "open", stage: "Аналитика и план" },
+    ]);
+    const own = (
+      await app.inject({ method: "GET", url: `/api/tasks/${lead.id}` })
+    ).json() as TaskDetailDto;
+    expect(own.orchestratorTasks?.map((row) => row.id)).toEqual([lead.id, other.id]);
+  });
+
   it("the row a card is handed in carries its orchestrator chips from the start", async () => {
     const cwd = path.join(tmp, "ws");
     fs.mkdirSync(cwd, { recursive: true });

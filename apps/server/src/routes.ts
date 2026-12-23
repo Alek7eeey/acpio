@@ -1683,6 +1683,7 @@ export async function registerRoutes(app: FastifyInstance) {
       boardWs.listContextFiles(id),
       boardWs.taskPorts(id),
     ]);
+    const orchestratorTasks = await boardWs.orchestratorTaskList(task, flow);
     const node = task.nodeId ? flow?.body.nodes.find((n) => n.id === task.nodeId) : undefined;
     return {
       task,
@@ -1691,6 +1692,7 @@ export async function registerRoutes(app: FastifyInstance) {
       env,
       flow,
       stage: task.nodeId ? { id: task.nodeId, title: node?.title ?? task.nodeId } : null,
+      orchestratorTasks,
       fromTasks: boardWs.listTaskFrom(id),
       context,
       ports,

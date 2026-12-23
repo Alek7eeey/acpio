@@ -3946,6 +3946,14 @@ export interface TaskEventDto {
   at: string;
 }
 
+/** One task in the orchestrator's task list inside the card pane. */
+export interface TaskSummaryDto {
+  id: string;
+  title: string;
+  state: BoardTaskState;
+  stage: { id: string; title: string } | null;
+}
+
 /** Everything the task peek inspector draws. */
 export interface TaskDetailDto {
   task: BoardTaskDto;
@@ -3954,6 +3962,8 @@ export interface TaskDetailDto {
   env: WorkspaceEnvDto | null;
   flow: FlowVersionDto | null;
   stage: { id: string; title: string } | null;
+  /** Tasks led by this task's orchestrator (the current one included). */
+  orchestratorTasks?: TaskSummaryDto[];
   /** Tasks this one reads from (`from/<id>` junctions). */
   fromTasks: string[];
   /** Files of the task's context folder (`data/task-context/<id>`). */

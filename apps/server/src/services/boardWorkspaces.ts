@@ -23,6 +23,7 @@ import type {
   FlowTemplateDto,
   FlowVersionDto,
   TaskEventDto,
+  TaskSummaryDto,
   WorkspaceDto,
   WorkspaceEnvDto,
   WorkspaceEnvItemDto,
@@ -365,6 +366,27 @@ export async function listTasksByLead(sessionId: string): Promise<BoardTaskDto[]
     .where(eq(boardTasks.leadSessionId, sessionId))
     .orderBy(asc(boardTasks.createdAt));
   return rows.map(mapTask);
+}
+
+/** The orchestrator's tasks as its card lists them: stage title and state. */
+export async function orchestratorTaskList(
+  task: BoardTaskDto,
+  currentFlow: FlowVersionDto | null,
+): Promise<TaskSummaryDto[]> {
+  const list = task.leadSessionId ? await listTasksByLead(task.leadSessionId) : [];
+  if (!list.some((t) => t.id === task.id)) list.unshift(task);
+  return Promise.all(
+    list.map(async (t) => {
+      const flow = t.id === task.id ? currentFlow : await flowForTask(t.id);
+      const node = t.nodeId ? flow?.body.nodes.find((n) => n.id === t.nodeId) : undefined;
+      return {
+        id: t.id,
+        title: t.title,
+        state: t.state,
+        stage: t.nodeId ? { id: t.nodeId, title: node?.title ?? t.nodeId } : null,
+      };
+    }),
+  );
 }
 
 /** Tie a chat to a task (and to the node/parent it belongs to). */
