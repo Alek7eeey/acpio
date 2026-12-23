@@ -2032,7 +2032,12 @@ export async function registerRoutes(app: FastifyInstance) {
         mode: session.mode,
       });
     }
-    return session;
+    // The board adds this row to its cards as it stands: it is the card the
+    // list would hand out — with the task's id, its lead and whether this chat
+    // is the orchestrator — not the bare chat the task was born on. A plain
+    // chat passes through untouched.
+    const [card] = await enrichBoardCards([session]);
+    return card;
   });
 
   app.get("/api/themes", async () => listThemes());

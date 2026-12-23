@@ -39,7 +39,7 @@ import { db, REPO_ROOT } from "../db/client.js";
 import { adapters } from "../adapters/registry.js";
 import { boardFolders, chatFolders, messageParts, messages, sessions } from "../db/schema.js";
 import { boardColumnKeepsOnRun } from "./boards.js";
-import { enrichTaskChats } from "./boardCards.js";
+import { enrichBoardCards, enrichTaskChats } from "./boardCards.js";
 import { reopenTask } from "./boardWorkspaces.js";
 import { broadcastToSession } from "./wsHub.js";
 import { getSettings } from "./settings.js";
@@ -417,8 +417,14 @@ export async function updateSession(
   // list and detail endpoints add (`tasks`, `leadSessionId`): a chat the
   // orchestrator opens mid-session reaches the tab only here, and without it
   // its header has no crumb to the task, the orchestrator or the board.
-  const [enriched] = await enrichTaskChats([dto]);
-  const session = enriched ?? dto;
+  // A board card is not a bare session row either: the stage and the
+  // orchestrator that leads it are what its chips read. Answering a write (a
+  // column drop, a star) or mirroring the row over WS with the bare DTO left
+  // the card without those chips until the board was reloaded. Plain chats
+  // pass through both — the enrichments ask nothing of a row without a board.
+  const [card] = await enrichBoardCards([dto]);
+  const [enriched] = await enrichTaskChats([card ?? dto]);
+  const session = enriched ?? card ?? dto;
   broadcastToSession(id, { type: "session.updated", sessionId: id, session });
   return session;
 }
