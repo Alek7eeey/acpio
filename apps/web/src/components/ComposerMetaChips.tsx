@@ -648,9 +648,13 @@ export function ComposerMetaChips({
             aria-label={t("boardWs.taskCardHint")}
             onClick={taskCardChip.onClick}
           >
-            <span className={styles.metaChipLabel}>
-              ▤ {t("boardWs.taskCardChip")}
+            <span className={styles.metaChipIcon} aria-hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="2.4" stroke="currentColor" strokeWidth="1.7" />
+                <path d="M3.5 9.5h17M9.5 9.5v10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+              </svg>
             </span>
+            <span className={styles.metaChipLabel}>{t("boardWs.taskCardChip")}</span>
           </button>
         ),
       });

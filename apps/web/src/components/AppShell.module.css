@@ -4457,6 +4457,241 @@
   box-shadow: 0 0 0 2px var(--bg);
 }
 
+/* Phone header: the toolbar cluster's pills live in a slide-in drawer behind
+   this ⋯ button, so the bar keeps room for the title row and the agent chip
+   (five 32px pills beside a long board name overlapped them on a phone). */
+.mobileMenuBtn {
+  display: none;
+  place-items: center;
+  width: calc(var(--header-tool-size) + 4px);
+  height: calc(var(--header-tool-size) + 4px);
+  min-width: calc(var(--header-tool-size) + 4px);
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 46%, transparent);
+  backdrop-filter: blur(16px) saturate(1.08);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 8%, transparent),
+    0 1px 3px color-mix(in srgb, var(--bg) 10%, transparent);
+  color: var(--text-secondary);
+  flex: 0 0 auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background var(--motion),
+    color var(--motion),
+    border-color var(--motion);
+}
+
+.mobileMenuBtn svg {
+  display: block;
+}
+
+.mobileMenuBtn:hover,
+.mobileMenuBtn:active {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+}
+
+.mobileMenuLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 350;
+}
+
+.mobileMenuBackdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: rgba(8, 12, 20, 0.45);
+  backdrop-filter: blur(2px);
+  cursor: default;
+  animation: mobileMenuFade 0.2s ease both;
+}
+
+.mobileMenu {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 92vw);
+  display: flex;
+  flex-direction: column;
+  padding: max(10px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px))
+    max(12px, env(safe-area-inset-bottom, 0px)) 8px;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: -14px 0 40px rgba(0, 0, 0, 0.3);
+  animation: mobileMenuSlide 0.28s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@keyframes mobileMenuSlide {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes mobileMenuFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mobileMenuHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 0 4px 8px 12px;
+}
+
+.mobileMenuTitle {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.mobileMenuClose {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.mobileMenuClose:hover {
+  color: var(--text);
+  background: var(--bg-tertiary);
+}
+
+.mobileMenuList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mobileMenuRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 550;
+  text-align: left;
+}
+
+button.mobileMenuRow:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.mobileMenuRowActive {
+  color: var(--accent);
+}
+
+.mobileMenuRowActive .mobileMenuIcon {
+  color: var(--accent);
+}
+
+.mobileMenuIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 18px;
+  color: var(--text-secondary);
+}
+
+.mobileMenuIcon svg {
+  display: block;
+}
+
+.mobileMenuLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobileMenuBadge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.mobileMenuSeg {
+  display: inline-flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.mobileMenuSegBtn {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+}
+
+.mobileMenuSegBtnOn {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobileMenu,
+  .mobileMenuBackdrop {
+    animation: none;
+  }
+}
+
 .header .iconBtn {
   width: var(--header-tool-size);
   height: var(--header-tool-size);
@@ -4497,6 +4732,7 @@
 :global([data-theme="light"]) .toolClusterBtn,
 :global([data-theme="light"]) .toolClusterLocale,
 :global([data-theme="light"]) .agentChip,
+:global([data-theme="light"]) .mobileMenuBtn,
 :global([data-theme="light"]) .header .iconBtn,
 :global([data-theme="light"]) .headerBrandSlot .headerBrand,
 :global([data-theme="light"]) .headerChatCtx,
@@ -4896,6 +5132,45 @@
     max-width: min(52%, 20rem);
   }
 
+  /* A task chat keeps its way out on a phone: one crumb pill that fills the
+     row between the back pill and the actions and opens the task card (stage,
+     env, chats) — the frame this chat was opened from. A chat it spawned keeps
+     its parent one tap away inside that card; the folder, title and badges
+     stay on desktop, where the row has room for them. */
+  .headerChatCtx.headerChatCtxCrumbs {
+    display: flex;
+    /* Zero basis: the pill takes the free room up to its cap and shrinks,
+       while the back pill keeps its own width. */
+    flex: 1 1 0%;
+    width: auto;
+    max-width: min(56%, 20rem);
+    min-width: 0;
+    align-items: center;
+    padding: 4px 10px;
+    font-size: 0.78rem;
+  }
+
+  /* The spacer gives way: the crumbs pill fills its share of the row. */
+  .headerChatCtxCrumbs + .headerSpacerMobile {
+    display: none;
+  }
+
+  .headerChatCtxCrumbs .headerChatTask ~ .headerChatTask,
+  .headerChatCtxCrumbs .headerChatSep,
+  .headerChatCtxCrumbs .headerChatFolder,
+  .headerChatCtxCrumbs .headerChatTitle,
+  .headerChatCtxCrumbs .headerChatStage,
+  .headerChatCtxCrumbs .headerChatAgent {
+    display: none;
+  }
+
+  .headerChatCtxCrumbs .headerChatTask {
+    max-width: 100%;
+    padding: 5px 0;
+    font-size: 0.78rem;
+    font-weight: 550;
+  }
+
   .headerSpacerMobile {
     display: block;
     flex: 1;
@@ -5200,6 +5475,12 @@
     margin-left: 0;
   }
 
+  /* Reconnecting pill keeps the dot only: the label would push the ⋯ button
+     off a phone beside the title row. */
+  .connBadgeLabel {
+    display: none;
+  }
+
   .folderPickerModal .recentFolderItem {
     min-height: 48px;
     padding: 10px 12px;
@@ -5234,18 +5515,14 @@
     align-self: center;
   }
 
+  /* The toolbar cluster moves into the drawer: its pills sat beside the title
+     row and the agent chip and overlapped them on a phone. */
   .toolCluster {
-    gap: 8px;
-    padding: 0;
-    border-radius: 0;
-    flex-shrink: 0;
+    display: none !important;
   }
 
-  .toolClusterLocale {
-    width: var(--toolbar-btn-size) !important;
-    min-width: var(--toolbar-btn-size) !important;
-    padding: 0 !important;
-    gap: 0 !important;
+  .mobileMenuBtn {
+    display: inline-grid;
   }
 
   .collapseBtn {

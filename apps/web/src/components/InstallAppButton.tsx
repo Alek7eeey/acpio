@@ -12,6 +12,8 @@ import styles from "./InstallAppButton.module.css";
 
 type InstallAppButtonProps = {
   className?: string;
+  /** Full-width labeled row, for the phone header's toolbar drawer. */
+  row?: boolean;
 };
 
 function isIosDevice() {
@@ -22,7 +24,7 @@ function isIosDevice() {
   return iOS || iPadOs;
 }
 
-export function InstallAppButton({ className }: InstallAppButtonProps) {
+export function InstallAppButton({ className, row }: InstallAppButtonProps) {
   const t = useT();
   const [deferredReady, setDeferredReady] = useState(() => Boolean(getDeferredInstallPrompt()));
   const [installed, setInstalled] = useState(() => isPwaInstalled());
@@ -137,10 +139,10 @@ export function InstallAppButton({ className }: InstallAppButtonProps) {
   };
 
   return (
-    <div className={styles.wrap} ref={wrapRef}>
+    <div className={`${styles.wrap}${row ? ` ${styles.wrapRow}` : ""}`} ref={wrapRef}>
       <button
         type="button"
-        className={`${styles.btn}${className ? ` ${className}` : ""}${open ? ` ${styles.btnActive}` : ""}`}
+        className={`${styles.btn}${row ? ` ${styles.btnRow}` : ""}${className ? ` ${className}` : ""}${open ? ` ${styles.btnActive}` : ""}`}
         title={t("common.installApp")}
         aria-label={t("common.installApp")}
         aria-expanded={open}
@@ -163,6 +165,7 @@ export function InstallAppButton({ className }: InstallAppButtonProps) {
             strokeLinecap="round"
           />
         </svg>
+        {row ? <span className={styles.btnRowLabel}>{t("common.installApp")}</span> : null}
       </button>
       {open
         ? createPortal(

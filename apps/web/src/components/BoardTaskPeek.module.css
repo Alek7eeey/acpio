@@ -77,6 +77,9 @@
 
 /* The stage chip: a press opens the allowed moves. */
 .stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 1px 7px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -85,6 +88,13 @@
   font: inherit;
   font-size: 0.7rem;
   cursor: pointer;
+}
+
+.stage svg,
+.chip svg {
+  display: block;
+  flex: 0 0 auto;
+  opacity: 0.8;
 }
 
 .stage:disabled {
@@ -132,6 +142,9 @@
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 1px 7px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -465,4 +478,34 @@
 
 .open:hover {
   background: var(--bg-tertiary);
+}
+
+@media (max-width: 899px) {
+  /* Phone: the drawer leaves a strip of the dimmed board/chat beside it, so a
+     tap outside closes it — the 22px × alone was the only way back and sat
+     under the status bar in a standalone app. A finger-sized × and the safe
+     area make the top row tappable too. */
+  .drawer {
+    width: min(410px, calc(100vw - 28px));
+  }
+
+  .head {
+    padding: max(10px, env(safe-area-inset-top, 0px)) max(4px, env(safe-area-inset-right, 0px)) 6px
+      14px;
+  }
+
+  .close {
+    width: 40px;
+    height: 40px;
+    font-size: 1.3rem;
+  }
+
+  .foot {
+    padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .open {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
 }

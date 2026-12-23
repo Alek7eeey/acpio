@@ -603,6 +603,25 @@ export function AppShell() {
     setSearchTab(tab);
     setSearchOpen(true);
   }, []);
+  const setLocale = useAppStore((s) => s.setLocale);
+  /**
+   * Phone toolbar drawer: below 900px the header's icon cluster folds into one
+   * ⋯ button — the pills beside a long board name or on a 320px screen used to
+   * overlap the title and the agent chip.
+   */
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (searchOpen) return;
@@ -2140,7 +2159,14 @@ export function AppShell() {
             </div>
           ) : !isSettings && headerSession ? (
             <>
-              <HoverTip as="div" wrap className={styles.headerChatCtx} text={headerTitle}>
+              <HoverTip
+                as="div"
+                wrap
+                className={`${styles.headerChatCtx}${
+                  headerTaskFrame || headerParent ? ` ${styles.headerChatCtxCrumbs}` : ""
+                }`}
+                text={headerTitle}
+              >
                 {headerTaskFrame ? (
                   <>
                     <button
@@ -2207,6 +2233,16 @@ export function AppShell() {
               className={`${styles.connBadge} ${connection === "offline" ? styles.connBadgeOffline : ""}`}
               role="status"
               aria-live="polite"
+              aria-label={
+                connection === "offline"
+                  ? t("common.connOffline")
+                  : t("common.connReconnecting")
+              }
+              title={
+                connection === "offline"
+                  ? t("common.connOffline")
+                  : t("common.connReconnecting")
+              }
             >
               <span className={styles.connBadgeDot} aria-hidden />
               <span className={styles.connBadgeLabel}>
@@ -2447,8 +2483,217 @@ export function AppShell() {
                 </svg>
               </button>
             </div>
+            <button
+              type="button"
+              className={styles.mobileMenuBtn}
+              aria-label={t("common.more")}
+              title={t("common.more")}
+              aria-haspopup="dialog"
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <circle cx="12" cy="5.4" r="1.7" />
+                <circle cx="12" cy="12" r="1.7" />
+                <circle cx="12" cy="18.6" r="1.7" />
+              </svg>
+            </button>
           </div>
         </header>
+        {/* Phone toolbar drawer: the icon cluster's actions as labeled rows. */}
+        {mobileMenuOpen
+          ? createPortal(
+              <div className={styles.mobileMenuLayer}>
+                <button
+                  type="button"
+                  className={styles.mobileMenuBackdrop}
+                  aria-label={t("common.closeMenu")}
+                  onClick={closeMobileMenu}
+                />
+                <div
+                  className={styles.mobileMenu}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={t("common.toolbar")}
+                >
+                  <div className={styles.mobileMenuHead}>
+                    <span className={styles.mobileMenuTitle}>{t("common.toolbar")}</span>
+                    <button
+                      type="button"
+                      className={styles.mobileMenuClose}
+                      aria-label={t("common.closeMenu")}
+                      autoFocus
+                      onClick={closeMobileMenu}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+                        <path
+                          d="M6 6l12 12M18 6 6 18"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                  <div className={styles.mobileMenuList}>
+                    {settings.chatSearchPlacement === "header" ? (
+                      <button
+                        type="button"
+                        className={styles.mobileMenuRow}
+                        onClick={() => {
+                          closeMobileMenu();
+                          openSearch("chats");
+                        }}
+                      >
+                        <span className={styles.mobileMenuIcon} aria-hidden>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+                            <path
+                              d="M16 16l4.5 4.5"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        </span>
+                        <span className={styles.mobileMenuLabel}>
+                          {t("chat.searchDialogTitle")}
+                        </span>
+                      </button>
+                    ) : null}
+                    {(settings.chatHeaderIcons ?? []).includes("lang") ? (
+                      <div className={styles.mobileMenuRow}>
+                        <span className={styles.mobileMenuIcon} aria-hidden>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="12" cy="12" r="8.4" stroke="currentColor" strokeWidth="1.7" />
+                            <path
+                              d="M3.6 12h16.8M12 3.6c2.2 2.3 3.3 5.1 3.3 8.4s-1.1 6.1-3.3 8.4c-2.2-2.3-3.3-5.1-3.3-8.4s1.1-6.1 3.3-8.4Z"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        </span>
+                        <span className={styles.mobileMenuLabel}>{t("common.language")}</span>
+                        <span className={styles.mobileMenuSeg}>
+                          {(["ru", "en"] as const).map((id) => (
+                            <button
+                              key={id}
+                              type="button"
+                              className={`${styles.mobileMenuSegBtn}${
+                                settings.locale === id ? ` ${styles.mobileMenuSegBtnOn}` : ""
+                              }`}
+                              aria-label={
+                                id === "ru" ? t("common.languageRu") : t("common.languageEn")
+                              }
+                              aria-pressed={settings.locale === id}
+                              onClick={() => void setLocale(id)}
+                            >
+                              {id}
+                            </button>
+                          ))}
+                        </span>
+                      </div>
+                    ) : null}
+                    {(settings.chatHeaderIcons ?? []).includes("install") ? (
+                      <InstallAppButton row />
+                    ) : null}
+                    {(settings.chatHeaderIcons ?? []).includes("theme") ? (
+                      <button
+                        type="button"
+                        className={styles.mobileMenuRow}
+                        onClick={() => void setTheme(theme === "light" ? "dark" : "light")}
+                      >
+                        <span className={styles.mobileMenuIcon} aria-hidden>
+                          {theme === "light" ? (
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                              <path
+                                d="M20.2 13.2A7.8 7.8 0 1 1 10.8 3.8 6.4 6.4 0 0 0 20.2 13.2Z"
+                                fill="currentColor"
+                              />
+                            </svg>
+                          ) : (
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                              <circle cx="12" cy="12" r="3.6" fill="currentColor" />
+                              <g stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                                <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
+                              </g>
+                            </svg>
+                          )}
+                        </span>
+                        <span className={styles.mobileMenuLabel}>
+                          {theme === "light" ? t("common.themeDark") : t("common.themeLight")}
+                        </span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`${styles.mobileMenuRow}${isTasks ? ` ${styles.mobileMenuRowActive}` : ""}`}
+                      onClick={() => {
+                        closeMobileMenu();
+                        goTasks();
+                      }}
+                    >
+                      <span className={styles.mobileMenuIcon} aria-hidden>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                          <path
+                            d="M12 7.5V12l3.2 2"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <path
+                            d="M12 3.2a8.8 8.8 0 1 1-8.6 10.7"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d="M3 9.6 3.4 14l4.3-1.1"
+                            stroke="currentColor"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </span>
+                      <span className={styles.mobileMenuLabel}>{t("bg.title")}</span>
+                      {bgRunningCount > 0 ? (
+                        <span className={styles.mobileMenuBadge}>{bgRunningCount}</span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.mobileMenuRow}${isSettings ? ` ${styles.mobileMenuRowActive}` : ""}`}
+                      onClick={() => {
+                        closeMobileMenu();
+                        goSettings("agent", "connect");
+                      }}
+                    >
+                      <span className={styles.mobileMenuIcon} aria-hidden>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                          <path
+                            d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                          />
+                          <path
+                            d="M19.4 13a7.9 7.9 0 0 0 .1-2l2-1.5-2-3.5-2.3.7a8 8 0 0 0-1.7-1L15 3h-6l-.5 2.7a8 8 0 0 0-1.7 1L4.5 6 2.5 9.5l2 1.5a7.9 7.9 0 0 0 0 2l-2 1.5 2 3.5 2.3-.7a8 8 0 0 0 1.7 1L9 21h6l.5-2.7a8 8 0 0 0 1.7-1l2.3.7 2-3.5-2-1.5Z"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </span>
+                      <span className={styles.mobileMenuLabel}>{t("common.settings")}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body,
+            )
+          : null}
         {/* The code pane outlives every page: leaving the chat to read a task or a
             setting must not throw away its tabs and its warm language server. */}
         <div

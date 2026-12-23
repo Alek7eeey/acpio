@@ -3876,8 +3876,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               </span>
             ) : null}
             {/* A card led by another chat, or a card whose own chat is the
-                workspace task's orchestrator: the chip opens that chat, and the
-                ▤ beside it opens the task card pane. A card of a plain folder
+                workspace task's orchestrator: the chip opens that chat, the card
+                button beside it opens the task card pane. A card of a plain folder
                 has neither — its chat is the whole story. */}
             {task.orchestrator || (task.leadSessionId && task.leadSessionId !== task.id) ? (
               <>
@@ -3905,7 +3905,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                     openTaskPeek(task);
                   }}
                 >
-                  ▤
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <rect x="3.5" y="4.5" width="17" height="15" rx="2.4" stroke="currentColor" strokeWidth="2" />
+                    <path d="M3.5 9.5h17M9.5 9.5v10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
                 </button>
               </>
             ) : null}

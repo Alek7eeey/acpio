@@ -77,7 +77,13 @@ test.describe("phone settings", () => {
   }) => {
     await openChat(page, chat.id);
 
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    // The phone header keeps its title row and folds the icon cluster into one
+    // ⋯ button: its actions live in the drawer, Settings among them.
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Toolbar" })
+      .getByRole("button", { name: "Settings", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/settings/);
     await expect(page.getByText("Agent connection")).toBeVisible();
     expect(await sidewaysOverflow(page)).toBe(0);
@@ -101,7 +107,11 @@ test.describe("phone settings", () => {
   }) => {
     await openChat(page, chat.id);
 
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Toolbar" })
+      .getByRole("button", { name: "Settings", exact: true })
+      .click();
     await expect(page.getByText("Agent connection")).toBeVisible();
 
     // A single tap, right after the route change: the sheet has to come up and

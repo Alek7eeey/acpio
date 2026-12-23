@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BrowserRouter } from "react-router-dom";
 import { DEFAULT_SETTINGS, type BoardDto, type SessionDto } from "@acpio/shared";
@@ -223,6 +223,32 @@ describe("the brand chip's way home", () => {
 
     expect(window.location.pathname).toBe("/chat");
     expect(screen.getByTestId("chat-page")).toBeTruthy();
+  });
+});
+
+describe("the phone header's toolbar drawer", () => {
+  // The icon cluster collapses behind the ⋯ button on a phone; its actions
+  // live in the drawer, and Settings leaves it for the settings page.
+  it("opens from the ⋯ button and reaches settings", async () => {
+    renderShell("/chat");
+    await userEvent.click(screen.getByRole("button", { name: "Ещё" }));
+    const drawer = screen.getByRole("dialog", { name: "Панель инструментов" });
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Настройки" }));
+
+    await waitFor(() => expect(window.location.pathname).toBe("/settings"));
+    expect(screen.queryByRole("dialog", { name: "Панель инструментов" })).toBeNull();
+  });
+
+  it("closes on Escape and keeps the page", async () => {
+    renderShell("/chat");
+    await userEvent.click(screen.getByRole("button", { name: "Ещё" }));
+    expect(screen.getByRole("dialog", { name: "Панель инструментов" })).toBeTruthy();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Панель инструментов" })).toBeNull();
+    expect(window.location.pathname).toBe("/chat");
   });
 });
 

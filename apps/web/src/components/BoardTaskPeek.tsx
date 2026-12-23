@@ -499,7 +499,16 @@ export function BoardTaskPeek({
                 aria-expanded={movesOpen}
                 onClick={() => setMovesOpen((v) => !v)}
               >
-                {detail.stage ? detail.stage.title : t("boardWs.stageNone")} ▾
+                {detail.stage ? detail.stage.title : t("boardWs.stageNone")}
+                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="m6 9 6 6 6-6"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               </button>
               {movesOpen && entries.length > 0 ? (
                 <span className={styles.pop}>
@@ -521,7 +530,21 @@ export function BoardTaskPeek({
           ) : null}
           {cwd ? (
             <span className={styles.chip} title={cwd}>
-              ◈ {lastSegment(cwd)}
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M12 3.4 4.2 7.4v9.2l7.8 4 7.8-4V7.4L12 3.4Z"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M4.2 7.4 12 11.4l7.8-4M12 11.4v9.2"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {lastSegment(cwd)}
             </span>
           ) : null}
           {detail?.task.externalRef ? (

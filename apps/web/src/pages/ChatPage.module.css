@@ -3052,13 +3052,14 @@ button.userSlashCmd:focus-visible {
 
 @media (max-width: 700px) {
   /* Icon-only chips in one horizontal swipe row. The context chip keeps its
-     number — as a bare icon it says nothing. */
+     number — as a bare icon it says nothing. A chip that draws no icon of its
+     own (the orchestrator one) keeps its word, or it would be an empty pill. */
   .metaChip:not(.metaChipForceLabel) {
     padding: 7px 10px;
     gap: 0;
   }
 
-  .metaChip:not(.metaChipForceLabel) .metaChipLabel {
+  .metaChip:not(.metaChipForceLabel):has(.metaChipIcon) .metaChipLabel {
     display: none;
   }
 
