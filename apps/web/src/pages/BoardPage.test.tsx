@@ -8,6 +8,8 @@ import {
   defaultBoardColumns,
   type BoardColumnDto,
   type BoardDto,
+  type FeedbackActionDto,
+  type FeedbackJournalDto,
   type SessionDto,
   type TaskDetailDto,
 } from "@acpio/shared";
@@ -92,8 +94,8 @@ const apiMock = vi.hoisted(() => {
     }),
     // The card pane's stage moves and environment returns.
     moveTaskStage: vi.fn(async () => ({ ok: true })),
-    saveTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
-    clearTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
+    getTaskFeedback: vi.fn(async () => emptyJournal()),
+    taskFeedback: vi.fn(async () => emptyJournal()),
     releaseWorkspaceEnv: vi.fn(async () => ({ id: "e1" })),
   };
 });
@@ -151,7 +153,68 @@ const task: SessionDto = {
   lastMessageAt: "2026-09-20T10:05:00.000Z",
 };
 
+function emptyJournal(file = "reports/analysis.md"): FeedbackJournalDto {
+  return { file, journalPath: "reports/analysis.feedback.md", round: 1, threads: [] };
+}
+
+function installFeedbackMock() {
+  let journal = emptyJournal();
+  const apply = (action: FeedbackActionDto): FeedbackJournalDto => {
+    if (action.action === "add") {
+      const quote = action.quote?.trim() ?? "";
+      journal = {
+        ...journal,
+        threads: [
+          ...journal.threads,
+          {
+            id: `r${journal.threads.length + 1}`,
+            resolved: false,
+            quote: quote || null,
+            anchor: quote
+              ? {
+                  quote,
+                  prefix: action.prefix ?? "",
+                  suffix: action.suffix ?? "",
+                  section: "",
+                  rev: "test",
+                  start: 0,
+                  end: quote.length,
+                  detached: false,
+                }
+              : null,
+            messages: [{ role: "human", round: journal.round, text: action.text }],
+          },
+        ],
+      };
+    } else if (action.action === "edit") {
+      journal = {
+        ...journal,
+        threads: journal.threads.map((thread) =>
+          thread.id === action.threadId
+            ? {
+                ...thread,
+                messages: thread.messages.map((message, index) =>
+                  index === 0 ? { ...message, text: action.text } : message,
+                ),
+              }
+            : thread,
+        ),
+      };
+    } else if (action.action === "delete") {
+      journal = { ...journal, threads: journal.threads.filter((t) => t.id !== action.threadId) };
+    } else if (action.action === "next_round") {
+      journal = { ...journal, round: journal.round + 1 };
+    }
+    return journal;
+  };
+  apiMock.getTaskFeedback.mockImplementation(async () => journal);
+  apiMock.taskFeedback.mockImplementation(async (_id, _path, action) => apply(action));
+  return () => journal;
+}
+
 beforeEach(() => {
+  apiMock.getTaskFeedback.mockReset().mockImplementation(async () => emptyJournal());
+  apiMock.taskFeedback.mockReset().mockImplementation(async () => emptyJournal());
   // Typed text outlives the page on purpose (the board comes back with its
   // half-written task); each test starts with an empty draft registry.
   for (const key of Object.keys(composerDraftSnapshot())) forgetComposerDraft(key);
@@ -2747,7 +2810,7 @@ describe("BoardPage card chat peek", () => {
 
   // "Rework" with remarks writes them next to the report and names that file
   // to the orchestrator, instead of sending only the canned refusal.
-  it("writes the remarks of a human gate to the report and names the file to the orchestrator", async () => {
+  it("writes the remarks of a human gate to the journal and names the file to the orchestrator", async () => {
     const gateDetail: TaskDetailDto = {
       ...detail,
       task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
@@ -2757,7 +2820,12 @@ describe("BoardPage card chat peek", () => {
         version: 1,
         body: {
           nodes: [
-            { id: "dev", title: "Development", kind: "chat", instructions: "" },
+            {
+              id: "dev",
+              title: "Development",
+              kind: "chat",
+              instructions: "Напиши отчёт в reports/analysis.md.",
+            },
             { id: "rev", title: "Review", kind: "chat", instructions: "" },
           ],
           edges: [{ from: "dev", to: "rev", gate: "human" }],
@@ -2768,6 +2836,7 @@ describe("BoardPage card chat peek", () => {
       },
       stage: { id: "dev", title: "Development" },
     };
+    installFeedbackMock();
     useAppStore.setState({ boardSessions: [ran] });
     apiMock.getTask.mockResolvedValue(gateDetail);
     renderBoard();
@@ -2778,12 +2847,21 @@ describe("BoardPage card chat peek", () => {
     );
     const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
     await waitFor(() => expect(within(pane).getByText("Approval")).toBeTruthy());
-    const box = within(pane).getByRole("textbox", { name: "Remarks on the report" });
+    const box = within(pane).getByRole("textbox", { name: "Remark on the report" });
     await userEvent.type(box, "Spell out step 2");
+    await waitFor(() =>
+      expect(apiMock.taskFeedback).toHaveBeenCalledWith(
+        "t1",
+        "reports/analysis.md",
+        expect.objectContaining({ action: "add", text: "Spell out step 2" }),
+      ),
+    );
     await userEvent.click(within(pane).getByRole("button", { name: "Rework" }));
 
     await waitFor(() =>
-      expect(apiMock.saveTaskFeedback).toHaveBeenCalledWith("t1", "- Spell out step 2"),
+      expect(apiMock.taskFeedback).toHaveBeenCalledWith("t1", "reports/analysis.md", {
+        action: "next_round",
+      }),
     );
     await waitFor(() =>
       expect(apiMock.prompt).toHaveBeenCalledWith(
@@ -2792,13 +2870,12 @@ describe("BoardPage card chat peek", () => {
         expect.objectContaining({ delivery: "queue" }),
       ),
     );
-    // The words went to the file; the field starts empty for the next round.
+    // The words stay in the journal; the field starts empty for the next round.
     expect((box as HTMLTextAreaElement).value).toBe("");
   });
 
-  // Inline remarks left in the report travel with the gate's remarks as one
-  // file: each note carries the quote it points at, and sending it clears both
-  // the note batch and the count the approval bar shows.
+  // An inline remark is a journal thread anchored to its quote; the same file
+  // is named to the orchestrator, and the remark stays in the report's history.
   it("sends inline remarks on the report with the gate's rework", async () => {
     const gateDetail: TaskDetailDto = {
       ...detail,
@@ -2826,6 +2903,7 @@ describe("BoardPage card chat peek", () => {
       stage: { id: "dev", title: "Development" },
       context: [{ path: "reports/analysis.md", size: 40, link: false }],
     };
+    installFeedbackMock();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
@@ -2846,13 +2924,15 @@ describe("BoardPage card chat peek", () => {
     const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
     await userEvent.click(within(pane).getByRole("button", { name: /reports\/analysis\.md/ }));
     const viewer = await screen.findByRole("dialog", { name: "File viewer" });
-    fireEvent.mouseUp(await within(viewer).findByText("Первая строка отчёта"));
+    await within(viewer).findByText("Первая строка отчёта");
+    await userEvent.click(within(viewer).getByRole("button", { name: /Remarks/ }));
+    fireEvent.mouseUp(within(viewer).getByText("Первая строка отчёта"));
     const composer = await screen.findByRole("dialog", { name: "Comment" });
     fireEvent.change(within(composer).getByRole("textbox"), {
       target: { value: "Уточни цифры" },
     });
     await userEvent.click(within(composer).getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(within(viewer).getByDisplayValue("Уточни цифры")).toBeTruthy());
+    await waitFor(() => expect(within(viewer).getAllByText("Уточни цифры").length).toBeGreaterThan(0));
     await userEvent.click(within(viewer).getByRole("button", { name: "Close" }));
     await waitFor(() =>
       expect(within(pane).getByText(/Remarks in the report text: 1/)).toBeTruthy(),
@@ -2860,10 +2940,16 @@ describe("BoardPage card chat peek", () => {
     await userEvent.click(within(pane).getByRole("button", { name: "Rework" }));
 
     await waitFor(() =>
-      expect(apiMock.saveTaskFeedback).toHaveBeenCalledWith(
+      expect(apiMock.taskFeedback).toHaveBeenCalledWith(
         "t1",
-        "- «Первая строка отчёта»: Уточни цифры",
+        "reports/analysis.md",
+        expect.objectContaining({ action: "add", text: "Уточни цифры", quote: "Первая строка отчёта" }),
       ),
+    );
+    await waitFor(() =>
+      expect(apiMock.taskFeedback).toHaveBeenCalledWith("t1", "reports/analysis.md", {
+        action: "next_round",
+      }),
     );
     await waitFor(() =>
       expect(apiMock.prompt).toHaveBeenCalledWith(
@@ -2872,7 +2958,6 @@ describe("BoardPage card chat peek", () => {
         expect.objectContaining({ delivery: "queue" }),
       ),
     );
-    await waitFor(() => expect(within(pane).queryByText(/Remarks in the report text/)).toBeNull());
   });
 
   // The environment block reads as the mock: the folder name, the ports it

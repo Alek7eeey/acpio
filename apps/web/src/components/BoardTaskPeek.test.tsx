@@ -1,20 +1,130 @@
 // @vitest-environment jsdom
-// A stage agent's report link in chat: clicking it opens that report in the
-// viewer with the inline-remark layer active for the stage's human gate.
+// A stage agent's report link in chat opens the report in the viewer with a
+// feedback journal; the card's approval bar shows the same journal's threads.
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import type { TaskDetailDto } from "@acpio/shared";
+import type { FeedbackActionDto, FeedbackJournalDto, TaskDetailDto } from "@acpio/shared";
 import { I18nProvider } from "../lib/i18n";
 import { BoardTaskPeek } from "./BoardTaskPeek";
 
-const { getTask, saveTaskFeedback, clearTaskFeedback } = vi.hoisted(() => ({
+let journal: FeedbackJournalDto = {
+  file: "reports/analysis.md",
+  journalPath: "reports/analysis.feedback.md",
+  round: 1,
+  threads: [],
+};
+
+const { getTask, getTaskFeedback, taskFeedback, prompt } = vi.hoisted(() => ({
   getTask: vi.fn(),
-  saveTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
-  clearTaskFeedback: vi.fn(async () => ({ ok: true, path: "reports/analysis.feedback.md" })),
+  getTaskFeedback: vi.fn(),
+  taskFeedback: vi.fn(),
+  prompt: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("../lib/api", () => ({ api: { getTask, saveTaskFeedback, clearTaskFeedback } }));
+vi.mock("../lib/api", () => ({ api: { getTask, getTaskFeedback, taskFeedback, prompt } }));
+
+function emptyJournal(): FeedbackJournalDto {
+  return {
+    file: "reports/analysis.md",
+    journalPath: "reports/analysis.feedback.md",
+    round: 1,
+    threads: [],
+  };
+}
+
+function applyMockAction(_id: string, _path: string | null | undefined, action: FeedbackActionDto) {
+  if (action.action === "add") {
+    const quote = action.quote?.trim() ?? "";
+    const id = `r${journal.threads.length + 1}`;
+    journal = {
+      ...journal,
+      threads: [
+        ...journal.threads,
+        {
+          id,
+          resolved: false,
+          quote: quote || null,
+          anchor: quote
+            ? {
+                quote,
+                prefix: action.prefix ?? "",
+                suffix: action.suffix ?? "",
+                section: "",
+                rev: "test",
+                start: 0,
+                end: quote.length,
+                detached: false,
+              }
+            : null,
+          messages: [{ role: "human", round: journal.round, text: action.text }],
+        },
+      ],
+    };
+  } else if (action.action === "edit") {
+    journal = {
+      ...journal,
+      threads: journal.threads.map((thread) =>
+        thread.id === action.threadId
+          ? {
+              ...thread,
+              messages: thread.messages.map((message, index) =>
+                index === 0 ? { ...message, text: action.text } : message,
+              ),
+            }
+          : thread,
+      ),
+    };
+  } else if (action.action === "delete") {
+    journal = { ...journal, threads: journal.threads.filter((t) => t.id !== action.threadId) };
+  } else if (action.action === "reply") {
+    journal = {
+      ...journal,
+      threads: journal.threads.map((thread) =>
+        thread.id === action.threadId
+          ? {
+              ...thread,
+              resolved: false,
+              messages: [
+                ...thread.messages,
+                { role: "human" as const, round: journal.round, text: action.text },
+              ],
+            }
+          : thread,
+      ),
+    };
+  } else if (action.action === "resolve") {
+    journal = {
+      ...journal,
+      threads: journal.threads.map((thread) =>
+        thread.id === action.threadId ? { ...thread, resolved: true } : thread,
+      ),
+    };
+  } else if (action.action === "reopen") {
+    journal = {
+      ...journal,
+      threads: journal.threads.map((thread) =>
+        thread.id === action.threadId
+          ? {
+              ...thread,
+              resolved: false,
+              messages: [
+                ...thread.messages,
+                {
+                  role: "human" as const,
+                  round: journal.round,
+                  text: action.text?.trim() || "Вернуть в работу",
+                },
+              ],
+            }
+          : thread,
+      ),
+    };
+  } else if (action.action === "next_round") {
+    journal = { ...journal, round: journal.round + 1 };
+  }
+  return Promise.resolve(journal);
+}
 
 const detail = {
   task: {
@@ -26,9 +136,20 @@ const detail = {
     leadSessionId: "c1",
     nodeId: "dev",
     externalRef: null,
+    state: "open",
     createdAt: "2026-10-12T10:00:00.000Z",
   },
-  chats: [],
+  chats: [
+    {
+      id: "c1",
+      title: "Оркестратор",
+      status: "idle",
+      cwd: "/w",
+      provider: "builtin",
+      createdAt: "2026-10-12T10:00:00.000Z",
+      updatedAt: "2026-10-12T10:00:00.000Z",
+    },
+  ],
   flow: {
     cwd: "/w",
     version: 1,
@@ -55,54 +176,171 @@ const detail = {
   events: [],
 } as unknown as TaskDetailDto;
 
+function answerReport(text = "# Отчёт\n\nПервая строка отчёта\n") {
+  return vi.fn(async () => ({
+    ok: true,
+    statusText: "OK",
+    arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+  }));
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.unstubAllGlobals();
   getTask.mockReset();
-  saveTaskFeedback.mockClear();
-  clearTaskFeedback.mockClear();
+  getTaskFeedback.mockReset();
+  taskFeedback.mockReset();
+  prompt.mockClear();
 });
 
+function view(initialReportPath?: string) {
+  return (
+    <MemoryRouter>
+      <I18nProvider>
+        <BoardTaskPeek
+          taskId="t1"
+          initialReportPath={initialReportPath}
+          onInitialReportOpened={() => {}}
+          onOpen={() => {}}
+          onClose={() => {}}
+        />
+      </I18nProvider>
+    </MemoryRouter>
+  );
+}
+
 describe("a report link opened from the chat", () => {
-  it("shows the report in the viewer with remarks available for the stage", async () => {
+  it("opens the viewer and turns remarking on only with the toggle", async () => {
+    journal = emptyJournal();
     getTask.mockResolvedValue(detail);
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      statusText: "OK",
-      arrayBuffer: async () =>
-        new TextEncoder().encode("# Отчёт\n\nПервая строка отчёта\n").buffer,
-    }));
+    getTaskFeedback.mockImplementation(async () => journal);
+    taskFeedback.mockImplementation(applyMockAction);
+    const fetchMock = answerReport();
     vi.stubGlobal("fetch", fetchMock);
-    const opened = vi.fn();
 
-    render(
-      <MemoryRouter>
-        <I18nProvider>
-          <BoardTaskPeek
-            taskId="t1"
-            initialReportPath="reports/analysis.md"
-            onInitialReportOpened={opened}
-            onOpen={() => {}}
-            onClose={() => {}}
-          />
-        </I18nProvider>
-      </MemoryRouter>,
-    );
+    render(view("reports/analysis.md"));
 
-    const viewer = await screen.findByRole("dialog", { name: "File viewer" });
+    await screen.findByRole("dialog", { name: "File viewer" });
     await screen.findByText("Первая строка отчёта");
-    expect(opened).toHaveBeenCalledTimes(1);
-    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain(
-      "/api/tasks/t1/context-file?path=reports%2Fanalysis.md",
-    );
 
+    // The reader is off by default: a click on the text selects nothing.
     fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
-    await screen.findByRole("dialog", { name: "Comment" });
-    expect(viewer).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Comment" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Remarks/ }));
+    fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
+    const composer = await screen.findByRole("dialog", { name: "Comment" });
+    fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "Уточни цифры" } });
+    fireEvent.click(within(composer).getByRole("button", { name: "Add" }));
+
+    await waitFor(() =>
+      expect(taskFeedback).toHaveBeenCalledWith(
+        "t1",
+        "reports/analysis.md",
+        expect.objectContaining({
+          action: "add",
+          text: "Уточни цифры",
+          quote: "Первая строка отчёта",
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe(
+        "Первая строка отчёта",
+      ),
+    );
+    expect(screen.getAllByText("Уточни цифры").length).toBeGreaterThan(0);
+  });
+
+  it("restores general and inline remarks from the journal after reopening", async () => {
+    journal = {
+      file: "reports/analysis.md",
+      journalPath: "reports/analysis.feedback.md",
+      round: 1,
+      threads: [
+        {
+          id: "r1",
+          resolved: false,
+          quote: null,
+          anchor: null,
+          messages: [{ role: "human", round: 1, text: "Общее замечание" }],
+        },
+        {
+          id: "r2",
+          resolved: false,
+          quote: "Первая строка отчёта",
+          anchor: {
+            quote: "Первая строка отчёта",
+            prefix: "Отчёт",
+            suffix: "",
+            section: "Отчёт",
+            rev: "test",
+            start: 0,
+            end: 20,
+            detached: false,
+          },
+          messages: [{ role: "human", round: 1, text: "Уточни цифры" }],
+        },
+      ],
+    };
+    getTask.mockResolvedValue(detail);
+    getTaskFeedback.mockImplementation(async () => journal);
+    taskFeedback.mockImplementation(applyMockAction);
+    vi.stubGlobal("fetch", answerReport());
+
+    render(view("reports/analysis.md"));
+
+    await screen.findByRole("dialog", { name: "File viewer" });
+    await screen.findByText("Первая строка отчёта");
+    // The general thread lives in the approval bar below the viewer.
+    expect(await screen.findByText("Общее замечание")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Remarks/ }));
+    await waitFor(() =>
+      expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe(
+        "Первая строка отчёта",
+      ),
+    );
+    expect(screen.getAllByText("Уточни цифры").length).toBeGreaterThan(0);
+  });
+
+  it("writes a general remark into the journal as it is typed and sends a new round", async () => {
+    journal = emptyJournal();
+    getTask.mockResolvedValue(detail);
+    getTaskFeedback.mockImplementation(async () => journal);
+    taskFeedback.mockImplementation(applyMockAction);
+
+    render(view());
+
+    const box = await screen.findByLabelText("Remark on the report");
+    fireEvent.change(box, { target: { value: "Общее замечание" } });
+    await waitFor(() =>
+      expect(taskFeedback).toHaveBeenCalledWith(
+        "t1",
+        "reports/analysis.md",
+        expect.objectContaining({ action: "add", text: "Общее замечание" }),
+      ),
+    );
+    await waitFor(() => expect(screen.getByText("Общее замечание")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Rework" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalled());
+    const [chatId, note, opts] = prompt.mock.calls[0] as unknown as [string, string, unknown];
+    expect(chatId).toBe("c1");
+    expect(note).toContain("reports/analysis.feedback.md");
+    expect(note).toContain("круг 2");
+    expect(opts).toEqual({ delivery: "queue" });
+    expect(taskFeedback).toHaveBeenCalledWith("t1", "reports/analysis.md", {
+      action: "next_round",
+    });
+    await waitFor(() =>
+      expect((screen.getByLabelText("Remark on the report") as HTMLTextAreaElement).value).toBe(""),
+    );
   });
 
   it("lists the orchestrator's tasks and switches the card to another one", async () => {
+    journal = emptyJournal();
+    getTaskFeedback.mockImplementation(async () => journal);
     getTask.mockResolvedValue({
       ...detail,
       orchestratorTasks: [
@@ -140,69 +378,5 @@ describe("a report link opened from the chat", () => {
     expect(select).not.toHaveBeenCalled();
     fireEvent.click(second);
     expect(select).toHaveBeenCalledWith("t2");
-  });
-
-  it("brings inline remarks and approval text back when the card is reopened", async () => {
-    getTask.mockResolvedValue(detail);
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      statusText: "OK",
-      arrayBuffer: async () =>
-        new TextEncoder().encode("# Отчёт\n\nПервая строка отчёта\n").buffer,
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    const view = () => (
-      <MemoryRouter>
-        <I18nProvider>
-          <BoardTaskPeek
-            taskId="t1"
-            initialReportPath="reports/analysis.md"
-            onInitialReportOpened={() => {}}
-            onOpen={() => {}}
-            onClose={() => {}}
-          />
-        </I18nProvider>
-      </MemoryRouter>
-    );
-    const first = render(view());
-    const viewer = await screen.findByRole("dialog", { name: "File viewer" });
-    await screen.findByText("Первая строка отчёта");
-    fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
-    const composer = await screen.findByRole("dialog", { name: "Comment" });
-    fireEvent.change(within(composer).getByRole("textbox"), {
-      target: { value: "Уточни цифры" },
-    });
-    fireEvent.click(within(composer).getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(within(viewer).getByDisplayValue("Уточни цифры")).toBeTruthy());
-
-    fireEvent.change(screen.getByLabelText("Remarks on the report"), {
-      target: { value: "Общее замечание" },
-    });
-    await waitFor(() => {
-      const raw = localStorage.getItem("acpio.taskDraft.v1:t1") ?? "";
-      expect(raw).toContain("Уточни цифры");
-      expect(raw).toContain("Общее замечание");
-    });
-    // The draft is written to the stage's `.feedback.md` as soon as it exists,
-    // not only when Rework is pressed.
-    await waitFor(() =>
-      expect(saveTaskFeedback).toHaveBeenLastCalledWith(
-        "t1",
-        "- «Первая строка отчёта»: Уточни цифры\n- Общее замечание",
-      ),
-    );
-
-    first.unmount();
-    render(view());
-    await screen.findByRole("dialog", { name: "File viewer" });
-    await waitFor(() => expect(screen.getByDisplayValue("Уточни цифры")).toBeTruthy());
-    await waitFor(() =>
-      expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe(
-        "Первая строка отчёта",
-      ),
-    );
-    expect((screen.getByLabelText("Remarks on the report") as HTMLTextAreaElement).value).toBe(
-      "Общее замечание",
-    );
   });
 });

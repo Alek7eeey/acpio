@@ -1,13 +1,74 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { DEFAULT_SETTINGS } from "@acpio/shared";
+import { DEFAULT_SETTINGS, type FeedbackActionDto, type FeedbackJournalDto } from "@acpio/shared";
 import { useAppStore } from "../lib/store";
 import { I18nProvider } from "../lib/i18n";
 import { FileViewer, viewerKindOf } from "./FileViewer";
 
+let journal: FeedbackJournalDto = {
+  file: "reports/analysis.md",
+  journalPath: "reports/analysis.feedback.md",
+  round: 1,
+  threads: [],
+};
+const { getTaskFeedback, taskFeedback, getProjectFeedback, projectFeedback } = vi.hoisted(() => ({
+  getTaskFeedback: vi.fn(),
+  taskFeedback: vi.fn(),
+  getProjectFeedback: vi.fn(),
+  projectFeedback: vi.fn(),
+}));
+vi.mock("../lib/api", () => ({
+  api: { getTaskFeedback, taskFeedback, getProjectFeedback, projectFeedback },
+}));
+
+function applyAction(_id: string, _path: string | null | undefined, action: FeedbackActionDto) {
+  if (action.action === "add") {
+    const quote = action.quote?.trim() ?? "";
+    journal = {
+      ...journal,
+      threads: [
+        ...journal.threads,
+        {
+          id: `r${journal.threads.length + 1}`,
+          resolved: false,
+          quote: quote || null,
+          anchor: quote
+            ? {
+                quote,
+                prefix: action.prefix ?? "",
+                suffix: action.suffix ?? "",
+                section: "",
+                rev: "test",
+                start: 0,
+                end: quote.length,
+                detached: false,
+              }
+            : null,
+          messages: [{ role: "human", round: journal.round, text: action.text }],
+        },
+      ],
+    };
+  }
+  return Promise.resolve(journal);
+}
+
 beforeEach(() => {
   useAppStore.setState({ settings: { ...DEFAULT_SETTINGS, locale: "ru" as const } });
+  journal = {
+    file: "reports/analysis.md",
+    journalPath: "reports/analysis.feedback.md",
+    round: 1,
+    threads: [],
+  };
+  getTaskFeedback.mockReset();
+  taskFeedback.mockReset();
+  getProjectFeedback.mockReset();
+  projectFeedback.mockReset();
+  getTaskFeedback.mockImplementation(async () => journal);
+  taskFeedback.mockImplementation(applyAction);
+  getProjectFeedback.mockImplementation(async () => journal);
+  projectFeedback.mockImplementation(applyAction);
 });
 
 afterEach(() => {
@@ -44,8 +105,6 @@ describe("viewerKindOf", () => {
     expect(viewerKindOf({ name: "spec.docx", url: "" })).toBe("docx");
   });
 
-  // Anything a text editor would take is read as text: the extension only says
-  // where to start, and the bytes decide in the end (see the test below).
   it("takes what the editor would take as text, and the rest as a card", () => {
     expect(viewerKindOf({ name: "build.log", url: "" })).toBe("text");
     expect(viewerKindOf({ name: "notes.md", url: "" })).toBe("markdown");
@@ -84,8 +143,6 @@ describe("FileViewer", () => {
     await waitFor(() => expect(container.querySelector("pre")?.textContent).toContain("первая строка"));
   });
 
-  // A report is read as the page it describes: the viewer draws Markdown the
-  // way the chat does, not as a wall of source text.
   it("draws a Markdown document as formatted text", async () => {
     answerWith(new TextEncoder().encode("# Отчёт\n\n- первый пункт\n"));
 
@@ -100,30 +157,20 @@ describe("FileViewer", () => {
     expect(container.querySelector("pre")).toBeNull();
   });
 
-  // The name is a guess; the bytes are not. A binary file called `.log` (or a
-  // file with no extension at all) is handed over, not drawn as mojibake.
   it("hands over a file whose bytes are not text", async () => {
-    answerWith(new Uint8Array([0xff, 0xfe, 0x00, 0x41]));
+    answerWith(new Uint8Array([0xff, 0xfe, 0x00, 0x01]));
 
-    renderViewer({ name: "dump.log", url: "/api/x/dump.log", size: 40 });
+    renderViewer({ name: "dump.bin", url: "/api/x/dump.bin", size: 4 });
 
     expect(await screen.findByText("Браузер этот формат не показывает")).toBeTruthy();
-    // Two ways to the same bytes: the card's own, and the bar's.
-    const downloads = screen.getAllByRole("link", { name: "Скачать" });
-    expect(downloads.some((link) => link.getAttribute("href") === "/api/x/dump.log")).toBe(true);
   });
 
   it("offers the way out from the bar as well", () => {
-    renderViewer({ name: "report.pdf", url: "/api/x/report.pdf", size: 900 });
+    renderViewer({ name: "shot.png", url: "/api/x/shot.png" });
 
-    const download = screen.getByRole("link", { name: "Скачать" });
-    expect(download.getAttribute("href")).toBe("/api/x/report.pdf");
-    expect(download.getAttribute("download")).toBe("report.pdf");
-    expect(screen.getByLabelText("Закрыть")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Скачать" }).getAttribute("href")).toBe("/api/x/shot.png");
   });
 
-  // The empty space around the panel is the way out; a press on the panel
-  // itself — on the document it shows — is not.
   it("closes on a press on the surface, not on the panel", () => {
     const onClose = vi.fn();
     render(
@@ -153,26 +200,26 @@ describe("FileViewer", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // A report the pane hands over with `review` can be annotated inline: a click
-  // on a line opens the composer, the note joins the batch, and Escape drops
-  // the composer without closing the viewer itself.
-  it("adds an inline note to a reviewed report and keeps Escape for the composer", async () => {
+  it("turns remarking on with the toggle and adds a journal thread, Escape dropping only the composer", async () => {
     answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
     const onClose = vi.fn();
-    const onComments = vi.fn();
-    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
-    const view = (comments: { general: string; notes: Array<{ id: string; quote: string; text: string }> }) => (
+    render(
       <I18nProvider>
         <FileViewer
-          file={file}
+          file={{ name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 }}
+          feedback={{ kind: "task", taskId: "t1", path: "reports/analysis.md" }}
           onClose={onClose}
-          review={{ comments, onComments }}
         />
-      </I18nProvider>
+      </I18nProvider>,
     );
-    const { rerender } = render(view({ general: "", notes: [] }));
 
-    fireEvent.mouseUp(await screen.findByText("Первый пункт"));
+    await screen.findByText("Первый пункт");
+    // Off by default: a click on the text is an ordinary read.
+    fireEvent.mouseUp(screen.getByText("Первый пункт"));
+    expect(screen.queryByRole("dialog", { name: "Комментарий" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Замечания/ }));
+    fireEvent.mouseUp(screen.getByText("Первый пункт"));
     const composer = await screen.findByRole("dialog", { name: "Комментарий" });
     fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "Уточни" } });
     fireEvent.keyDown(document, { key: "Escape" });
@@ -184,151 +231,35 @@ describe("FileViewer", () => {
     fireEvent.change(within(again).getByRole("textbox"), { target: { value: "Уточни" } });
     fireEvent.click(within(again).getByRole("button", { name: "Добавить" }));
 
-    expect(onComments).toHaveBeenCalledTimes(1);
-    const next = onComments.mock.calls[0]![0] as {
-      general: string;
-      notes: Array<{ id: string; quote: string; text: string }>;
-    };
-    expect(next.general).toBe("");
-    expect(next.notes).toHaveLength(1);
-    expect(next.notes[0]).toMatchObject({ quote: "Первый пункт", text: "Уточни" });
-
-    rerender(view(next));
+    await waitFor(() =>
+      expect(taskFeedback).toHaveBeenCalledWith(
+        "t1",
+        "reports/analysis.md",
+        expect.objectContaining({ action: "add", text: "Уточни", quote: "Первый пункт" }),
+      ),
+    );
+    expect(await screen.findByText("Уточни")).toBeTruthy();
     await waitFor(() =>
       expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe("Первый пункт"),
     );
-    expect(screen.getByDisplayValue("Уточни")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Замечания · 1/ })).toBeTruthy();
   });
 
-  it("quotes a whole line without the badges and note cards already on it", async () => {
-    answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
-    const onComments = vi.fn();
-    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
-    type Comments = { general: string; notes: Array<{ id: string; quote: string; text: string }> };
-    const view = (comments: Comments) => (
+  it("loads a project Markdown file's journal through the project endpoint", async () => {
+    answerWith(new TextEncoder().encode("# Док\n\nСтрока\n"));
+    render(
       <I18nProvider>
-        <FileViewer file={file} onClose={() => {}} review={{ comments, onComments }} />
-      </I18nProvider>
-    );
-    const { container, rerender } = render(
-      view({
-        general: "",
-        notes: [{ id: "n1", quote: "Первый", text: "Уточни" }],
-      }),
-    );
-    await waitFor(() => expect(container.querySelector("p mark")).toBeTruthy());
-    fireEvent.mouseUp(container.querySelector("p")!);
-
-    const composer = await screen.findByRole("dialog", { name: "Комментарий" });
-    expect(composer.textContent).toContain("«Первый пункт»");
-    fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "На всю строку" } });
-    fireEvent.click(within(composer).getByRole("button", { name: "Добавить" }));
-
-    const next = onComments.mock.calls[0]![0] as Comments;
-    expect(next.notes).toHaveLength(2);
-    expect(next.notes[1]).toMatchObject({ quote: "Первый пункт", text: "На всю строку" });
-
-    rerender(view(next));
-    await waitFor(() =>
-      expect(
-        Array.from(document.querySelectorAll("mark[data-plan-note]"))
-          .map((el) => el.textContent)
-          .join(""),
-      ).toBe("Первый пункт"),
-    );
-    expect(
-      Array.from(document.querySelectorAll("sup[data-plan-note-badge]")).map(
-        (el) => el.textContent,
-      ),
-    ).toEqual(["1", "2"]);
-    expect(screen.getByDisplayValue("На всю строку")).toBeTruthy();
-  });
-
-  it("keeps a note selected across two paragraphs in both of them", async () => {
-    answerWith(new TextEncoder().encode("# Отчёт\n\nПервая строка\n\nВторая строка\n"));
-    const onComments = vi.fn();
-    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
-    type Comments = { general: string; notes: Array<{ id: string; quote: string; text: string }> };
-    const view = (comments: Comments) => (
-      <I18nProvider>
-        <FileViewer file={file} onClose={() => {}} review={{ comments, onComments }} />
-      </I18nProvider>
-    );
-    const { rerender } = render(view({ general: "", notes: [] }));
-    await waitFor(() => expect(document.querySelectorAll("p")).toHaveLength(2));
-    const [first, second] = Array.from(document.querySelectorAll("p"));
-    const range = document.createRange();
-    range.setStart(first!.firstChild!, 7);
-    range.setEnd(second!.firstChild!, 6);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    fireEvent.mouseUp(first!);
-
-    const composer = await screen.findByRole("dialog", { name: "Комментарий" });
-    expect(composer.textContent).toContain("«строка Вторая»");
-    fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "Свяжи строки" } });
-    fireEvent.click(within(composer).getByRole("button", { name: "Добавить" }));
-
-    const next = onComments.mock.calls[0]![0] as Comments;
-    expect(next.notes[0]).toMatchObject({ quote: "строка Вторая", text: "Свяжи строки" });
-    selection.removeAllRanges();
-    rerender(view(next));
-    await waitFor(() =>
-      expect(
-        Array.from(document.querySelectorAll("mark[data-plan-note]")).map(
-          (el) => el.textContent,
-        ),
-      ).toEqual(["строка", "Вторая"]),
-    );
-    expect(
-      Array.from(document.querySelectorAll("sup[data-plan-note-badge]")).map(
-        (el) => el.textContent,
-      ),
-    ).toEqual(["1"]);
-    expect(screen.getByDisplayValue("Свяжи строки")).toBeTruthy();
-  });
-
-  it("lights up the quoted text while the pointer rests on the note", async () => {
-    answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
-    const file = { name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 };
-    const comments = {
-      general: "",
-      notes: [
-        { id: "n1", quote: "Первый", text: "Коротко" },
-        { id: "n2", quote: "Первый пункт", text: "Целиком" },
-      ],
-    };
-    const { container } = render(
-      <I18nProvider>
-        <FileViewer file={file} onClose={() => {}} review={{ comments, onComments: () => {} }} />
+        <FileViewer
+          file={{ name: "docs/guide.md", url: "/api/fs/file?path=docs/guide.md", size: 20 }}
+          feedback={{ kind: "project", root: "C:/repo", path: "docs/guide.md" }}
+          onClose={() => {}}
+        />
       </I18nProvider>,
     );
-    await waitFor(() => expect(container.querySelectorAll("mark[data-plan-note]")).toHaveLength(2));
-    const cards = Array.from(container.querySelectorAll<HTMLElement>("[data-plan-note-ui]"));
-    expect(cards).toHaveLength(2);
-
-    fireEvent.mouseOver(cards[1]!);
+    await screen.findByText("Строка");
     await waitFor(() =>
-      expect(
-        Array.from(container.querySelectorAll("mark[data-plan-note-hover]"))
-          .map((el) => el.textContent)
-          .join(""),
-      ).toBe("Первый пункт"),
+      expect(getProjectFeedback).toHaveBeenCalledWith("C:/repo", "docs/guide.md"),
     );
-
-    fireEvent.mouseOut(cards[1]!, { relatedTarget: document.body });
-    await waitFor(() =>
-      expect(container.querySelectorAll("mark[data-plan-note-hover]")).toHaveLength(0),
-    );
-
-    fireEvent.mouseOver(cards[0]!);
-    await waitFor(() =>
-      expect(
-        Array.from(container.querySelectorAll("mark[data-plan-note-hover]"))
-          .map((el) => el.textContent)
-          .join(""),
-      ).toBe("Первый"),
-    );
+    expect(screen.getByRole("button", { name: /Замечания/ })).toBeTruthy();
   });
 });

@@ -309,10 +309,15 @@ function CodeBlock({
 /** A fragment of Markdown to highlight — and the badge to draw right after it. */
 export type MarkdownAnnotation = {
   id: string;
-  /** Text to highlight, whitespace-normalized; the first occurrence wins. */
+  /** Text to highlight, whitespace-normalized. */
   text: string;
   /** Short badge drawn after the highlighted fragment (a comment number). */
   label: string;
+  /** Normalized offset hint from the stored anchor, when one exists. */
+  start?: number;
+  /** Context around the anchor, used to tell repeated fragments apart. */
+  prefix?: string;
+  suffix?: string;
 };
 
 type MarkdownContentProps = {
@@ -952,7 +957,53 @@ function annotateMarkdown(tree: HastNode, annotations: ReadonlyArray<MarkdownAnn
     if (placed.has(annotation.id)) continue;
     const quote = annotation.text.replace(/\s+/g, " ").trim();
     if (!quote) continue;
-    const start = doc.indexOf(quote);
+    let start = -1;
+    if (
+      typeof annotation.start === "number" &&
+      annotation.start >= 0 &&
+      doc.slice(annotation.start, annotation.start + quote.length) === quote
+    ) {
+      start = annotation.start;
+    }
+    if (start < 0) {
+      const hits: number[] = [];
+      let at = 0;
+      while (at <= doc.length - quote.length) {
+        const hit = doc.indexOf(quote, at);
+        if (hit < 0) break;
+        hits.push(hit);
+        at = hit + 1;
+      }
+      if (hits.length === 1) start = hits[0]!;
+      else if (hits.length > 1) {
+        const prefix = (annotation.prefix ?? "").replace(/\s+/g, " ").trim();
+        const suffix = (annotation.suffix ?? "").replace(/\s+/g, " ").trim();
+        if (prefix || suffix) {
+          const flat = (value: string) => value.replace(/\s+/g, " ").trim();
+          const scored = hits.map((pos) => {
+            let score = 0;
+            if (prefix) {
+              const before = flat(doc.slice(Math.max(0, pos - prefix.length - 2), pos));
+              if (before === prefix || before.endsWith(prefix)) score += 4;
+              else if (prefix.length >= 6 && before.endsWith(prefix.slice(-12))) score += 2;
+            }
+            if (suffix) {
+              const after = flat(
+                doc.slice(pos + quote.length, pos + quote.length + suffix.length + 2),
+              );
+              if (after === suffix || after.startsWith(suffix)) score += 4;
+              else if (suffix.length >= 6 && after.startsWith(suffix.slice(0, 12))) score += 2;
+            }
+            return { pos, score };
+          });
+          const best = Math.max(...scored.map((s) => s.score));
+          const top = scored.filter((s) => s.score === best);
+          if (best > 0 && top.length === 1) start = top[0]!.pos;
+        } else {
+          start = hits[0]!;
+        }
+      }
+    }
     if (start < 0) continue;
     const end = start + quote.length;
     const spans = new Map<number, { start: number; end: number }>();

@@ -21,6 +21,12 @@ import {
 import { localPathOf, pictureFailure } from "./services/messageSnapshots.js";
 import { addBrokenPictures } from "./services/pictureNote.js";
 import {
+  projectFeedbackLoad,
+  projectFeedbackMutate,
+  taskFeedbackLoad,
+  taskFeedbackMutate,
+} from "./services/feedbackStore.js";
+import {
   addTaskAttachments,
   createSession,
   deleteSession,
@@ -640,6 +646,27 @@ async function wireLogChatId(sessionId: string): Promise<string | null> {
     .limit(1);
   return rows[0]?.acpSessionId ?? null;
 }
+
+const feedbackActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("add"),
+    text: z.string().max(20000),
+    quote: z.string().max(8000).optional(),
+    prefix: z.string().max(2000).optional(),
+    suffix: z.string().max(2000).optional(),
+    section: z.string().max(1000).optional(),
+  }),
+  z.object({ action: z.literal("edit"), threadId: z.string().max(40), text: z.string().max(20000) }),
+  z.object({ action: z.literal("delete"), threadId: z.string().max(40) }),
+  z.object({ action: z.literal("reply"), threadId: z.string().max(40), text: z.string().max(20000) }),
+  z.object({ action: z.literal("resolve"), threadId: z.string().max(40) }),
+  z.object({
+    action: z.literal("reopen"),
+    threadId: z.string().max(40),
+    text: z.string().max(20000).optional(),
+  }),
+  z.object({ action: z.literal("next_round") }),
+]);
 
 export async function registerRoutes(app: FastifyInstance) {
   // Attachment uploads post raw bytes (see /attachments/upload). The body goes
@@ -1724,21 +1751,45 @@ export async function registerRoutes(app: FastifyInstance) {
     return reply.type(previewMime(filePath) ?? "text/plain; charset=utf-8").send(await fsp.readFile(filePath));
   });
 
-  // The person's remarks on the current stage's report: stored beside it as
-  // `reports/<report>.feedback.md`, the file the agent is told to read.
-  app.post("/api/tasks/:id/feedback", async (req, reply) => {
+  // A Markdown file's feedback journal in a task context. The default file is
+  // the current stage's report; any other `.md` in the context goes by `path`.
+  app.get("/api/tasks/:id/feedback", async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    const body = z.object({ text: z.string().max(20000) }).parse(req.body ?? {});
-    const outcome = await boardWs.saveTaskFeedback(id, body.text);
+    const rawPath = (req.query as { path?: unknown }).path;
+    const outcome = await taskFeedbackLoad(
+      id,
+      typeof rawPath === "string" ? rawPath : undefined,
+    );
     if (!outcome.ok) return reply.code(400).send({ error: outcome.error });
-    return outcome;
+    return outcome.journal;
   });
 
-  app.delete("/api/tasks/:id/feedback", async (req, reply) => {
+  app.post("/api/tasks/:id/feedback", async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    const outcome = await boardWs.clearTaskFeedback(id);
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    const relPath = z.object({ path: z.string().max(4096).optional() }).parse(raw).path;
+    const action = feedbackActionSchema.parse(raw);
+    const outcome = await taskFeedbackMutate(id, relPath, action);
     if (!outcome.ok) return reply.code(400).send({ error: outcome.error });
-    return outcome;
+    return outcome.journal;
+  });
+
+  // Feedback on any Markdown file of a project: the journal lives in the
+  // project's ignored `.acpio/feedback/` tree, not next to the file in git.
+  app.get("/api/feedback", async (req, reply) => {
+    const q = z.object({ root: z.string().min(1).max(4096), path: z.string().min(1).max(4096) }).parse(req.query);
+    const outcome = projectFeedbackLoad(q.root, q.path);
+    if (!outcome.ok) return reply.code(400).send({ error: outcome.error });
+    return outcome.journal;
+  });
+
+  app.post("/api/feedback", async (req, reply) => {
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    const where = z.object({ root: z.string().min(1).max(4096), path: z.string().min(1).max(4096) }).parse(raw);
+    const action = feedbackActionSchema.parse(raw);
+    const outcome = projectFeedbackMutate(where.root, where.path, action);
+    if (!outcome.ok) return reply.code(400).send({ error: outcome.error });
+    return outcome.journal;
   });
 
   // A person taking a stage: the move is theirs (a `human` gate lets a person

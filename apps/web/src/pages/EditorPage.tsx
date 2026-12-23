@@ -807,8 +807,14 @@ export function EditorPage({
   } | null>(null);
   const [changeMenu, setChangeMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tab: EditorTab } | null>(null);
-  /** A non-text file opened from the tree: the viewer, not a buffer of its bytes. */
-  const [viewing, setViewing] = useState<{ name: string; url: string; size: number } | null>(null);
+  /** A non-text file opened from the tree, or a Markdown preview with remarks. */
+  const [viewing, setViewing] = useState<{
+    name: string;
+    url: string;
+    size: number;
+    feedback?: { kind: "project"; root: string; path: string };
+    commentsOn?: boolean;
+  } | null>(null);
   // A request to show a path in the tree: `seq` makes a repeated request act.
   const [reveal, setReveal] = useState<{ path: string; seq: number } | null>(null);
   const revealSeq = useRef(0);
@@ -2475,6 +2481,29 @@ export function EditorPage({
             ? `${tabTitle(activeTab ?? { path: activePath, kind: "file", pinned: false })}${activeTab?.kind === "diff" ? " (изменения)" : ""}`
             : "—"}
         </span>
+        {activePath && activeTab?.kind !== "diff" && /\.(md|markdown)$/i.test(activePath) ? (
+          <button
+            type="button"
+            className={`${styles.barChip} ${styles.barAction}`}
+            disabled={dirty.has(activePath)}
+            title={
+              dirty.has(activePath)
+                ? "Сохраните файл, затем откройте его с замечаниями"
+                : "Открыть Markdown с замечаниями"
+            }
+            onClick={() =>
+              setViewing({
+                name: activePath,
+                url: `/api/fs/file?path=${encodeURIComponent(absOf(root, activePath))}`,
+                size: 0,
+                feedback: { kind: "project", root, path: activePath },
+                commentsOn: true,
+              })
+            }
+          >
+            Замечания
+          </button>
+        ) : null}
         <span className={styles.barText}>
           Ln {cursorPos.line}, Col {cursorPos.col}
         </span>
@@ -2598,7 +2627,12 @@ export function EditorPage({
 
       {viewing
         ? createPortal(
-            <FileViewer file={viewing} onClose={() => setViewing(null)} />,
+            <FileViewer
+              file={viewing}
+              onClose={() => setViewing(null)}
+              feedback={viewing.feedback}
+              initialFeedbackOn={viewing.commentsOn}
+            />,
             document.body,
           )
         : null}

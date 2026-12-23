@@ -334,10 +334,29 @@
   color: #a98e68;
 }
 
-.feedbackNotes {
+.feedbackNotes,
+.feedbackSummary {
   font-size: 0.68rem;
   line-height: 1.35;
   color: #d8bd93;
+}
+
+.feedbackSummary {
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: #17110a;
+}
+
+.addRemark {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid #5c451f;
+  border-radius: 6px;
+  background: #2a1e0f;
+  color: #f5c486;
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
 }
 
 .approveActions {
@@ -347,6 +366,7 @@
 }
 
 .okBtn,
+.askBtn,
 .warnBtn {
   flex-shrink: 0;
   padding: 2px 7px;
@@ -363,6 +383,12 @@
   color: #9ae0b5;
 }
 
+.askBtn {
+  border: 1px solid #3d4f6a;
+  background: #141c29;
+  color: #a8c7f0;
+}
+
 .warnBtn {
   border: 1px solid #6a4a1d;
   background: #2a1e0f;
@@ -370,6 +396,7 @@
 }
 
 .okBtn:disabled,
+.askBtn:disabled,
 .warnBtn:disabled {
   opacity: 0.5;
   cursor: default;

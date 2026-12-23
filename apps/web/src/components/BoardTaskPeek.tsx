@@ -1,88 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import type { SessionDto, TaskDetailDto, TaskEventDto } from "@acpio/shared";
+import {
+  feedbackThreadState,
+  type FeedbackJournalDto,
+  type SessionDto,
+  type TaskDetailDto,
+  type TaskEventDto,
+} from "@acpio/shared";
 import type { TranslateFn } from "@acpio/i18n";
 import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { useAppStore } from "../lib/store";
 import styles from "./BoardTaskPeek.module.css";
 import { FileViewer } from "./FileViewer";
-import { collectPlanComments, formatPlanComments, type PlanNote } from "./MarkdownComments";
-
-const TASK_DRAFT_KEY = "acpio.taskDraft.v1";
-
-type TaskDraft = {
-  /** Text typed into a human gate's remarks field, per edge. */
-  feedback: Record<string, string>;
-  /** Inline notes on the stage's report, per stage node. */
-  notes: Record<string, PlanNote[]>;
-};
-
-function draftKey(taskId: string) {
-  return `${TASK_DRAFT_KEY}:${taskId}`;
-}
-
-function isPlanNote(value: unknown): value is PlanNote {
-  if (!value || typeof value !== "object") return false;
-  const note = value as Record<string, unknown>;
-  return (
-    typeof note.id === "string" &&
-    typeof note.quote === "string" &&
-    typeof note.text === "string"
-  );
-}
-
-/**
- * Unsent remarks belong to the task, not to the lifetime of the card pane:
- * closing the card or reloading the page must bring them back when the report
- * or the approval bar is opened again.
- */
-function readTaskDraft(taskId: string): TaskDraft {
-  const empty: TaskDraft = { feedback: {}, notes: {} };
-  if (typeof localStorage === "undefined") return empty;
-  try {
-    const raw = localStorage.getItem(draftKey(taskId));
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object") return empty;
-    const stored = parsed as { feedback?: unknown; notes?: unknown };
-    const feedback: Record<string, string> = {};
-    if (stored.feedback && typeof stored.feedback === "object") {
-      for (const [edge, value] of Object.entries(stored.feedback)) {
-        if (typeof value === "string") feedback[edge] = value;
-      }
-    }
-    const notes: Record<string, PlanNote[]> = {};
-    if (stored.notes && typeof stored.notes === "object") {
-      for (const [stage, value] of Object.entries(stored.notes)) {
-        if (!Array.isArray(value)) continue;
-        const list = value.filter(isPlanNote).map((note) => ({
-          id: note.id,
-          quote: note.quote,
-          text: note.text,
-        }));
-        if (list.length) notes[stage] = list;
-      }
-    }
-    return { feedback, notes };
-  } catch {
-    return empty;
-  }
-}
-
-function writeTaskDraft(taskId: string, draft: TaskDraft) {
-  if (typeof localStorage === "undefined") return;
-  try {
-    const empty =
-      Object.values(draft.feedback).every((value) => !value) &&
-      Object.values(draft.notes).every((notes) => !notes.length);
-    if (empty) localStorage.removeItem(draftKey(taskId));
-    else localStorage.setItem(draftKey(taskId), JSON.stringify(draft));
-  } catch {
-    // storage may be unavailable or full; the pane still works in memory
-  }
-}
+import {
+  FeedbackThreadList,
+  useFeedbackJournal,
+  type FeedbackSource,
+} from "./FeedbackReview";
 
 /** Basename of a path, either separator. */
 function lastSegment(p: string): string {
@@ -162,104 +98,139 @@ export function BoardTaskPeek({
   const [error, setError] = useState<string | null>(null);
   const [movesOpen, setMovesOpen] = useState(false);
   const [viewing, setViewing] = useState<{ name: string; url: string; size: number } | null>(null);
-  // Remarks on the report behind each human gate, kept per edge so two gates
-  // of the flow never share a draft.
-  const [feedback, setFeedback] = useState<Record<string, string>>(
-    () => readTaskDraft(taskId).feedback,
+  const nodes = detail?.flow?.body.nodes ?? [];
+  const stageKey = detail?.task.nodeId ?? "";
+  const stageNode = detail?.task.nodeId
+    ? nodes.find((n) => n.id === detail.task.nodeId) ?? null
+    : null;
+  // The stage's own report is the last `reports/*.md` its instruction names —
+  // the same file the server anchors remarks against.
+  const stageReports = (stageNode?.instructions ?? "").match(/reports\/[A-Za-z0-9_.-]+\.md/g);
+  const stageReport = stageReports?.length ? stageReports[stageReports.length - 1]! : null;
+  const stageSource = useMemo<FeedbackSource | null>(
+    () =>
+      detail && stageReport && detail.task.state !== "closed"
+        ? { kind: "task", taskId, path: stageReport }
+        : null,
+    [detail, stageReport, taskId],
   );
-  // Inline remarks left in the report text, kept per stage node: the same
-  // report answers every gate leaving that stage.
-  const [reportNotes, setReportNotes] = useState<Record<string, PlanNote[]>>(
-    () => readTaskDraft(taskId).notes,
-  );
+  const stageFeedback = useFeedbackJournal(stageSource);
+  const stageJournalRef = useRef<FeedbackJournalDto | null>(null);
+  stageJournalRef.current = stageFeedback.journal;
+
+  // General remarks typed into a gate's field live in the journal as soon as
+  // the words settle: the field is only the editor for one draft thread.
+  const [general, setGeneral] = useState<Record<string, string>>({});
+  const [draftIds, setDraftIds] = useState<Record<string, string>>({});
+  const generalRef = useRef<Record<string, string>>({});
+  const draftIdsRef = useRef<Record<string, string>>({});
+  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout> | undefined>>({});
+  const persistChainsRef = useRef<Record<string, Promise<FeedbackJournalDto | null>>>({});
 
   useEffect(() => {
-    writeTaskDraft(taskId, { feedback, notes: reportNotes });
-  }, [taskId, feedback, reportNotes]);
+    generalRef.current = {};
+    draftIdsRef.current = {};
+    setGeneral({});
+    setDraftIds({});
+    for (const timer of Object.values(timersRef.current)) {
+      if (timer) clearTimeout(timer);
+    }
+    timersRef.current = {};
+    persistChainsRef.current = {};
+  }, [taskId, stageReport]);
 
-  const draftSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const draftSyncText = useRef<string | null>(null);
-  const draftSyncChain = useRef<Promise<void>>(Promise.resolve());
-  const draftRestored = useRef(false);
-
-  const draftTextFor = useCallback(
-    (nextFeedback: Record<string, string>, nextNotes: Record<string, PlanNote[]>) => {
-      if (!detail) return "";
-      const stage = detail.task.nodeId ?? "";
-      const notes = nextNotes[stage] ?? [];
-      const humanEdges = new Set(
-        (detail.flow?.body.edges ?? [])
-          .filter((edge) => edge.from === detail.task.nodeId && edge.gate === "human")
-          .map((edge) => `${edge.from}>${edge.to}`),
-      );
-      const general = Object.entries(nextFeedback)
-        .filter(([edge]) => humanEdges.has(edge))
-        .map(([, text]) => text.trim())
-        .filter(Boolean)
-        .join("\n");
-      return formatPlanComments(collectPlanComments({ general, notes }));
+  useEffect(
+    () => () => {
+      for (const timer of Object.values(timersRef.current)) {
+        if (timer) clearTimeout(timer);
+      }
     },
-    [detail],
+    [],
   );
 
-  const sendDraftText = useCallback(
-    (text: string) => {
-      const job = async () => {
-        try {
-          if (text.trim()) await api.saveTaskFeedback(taskId, text);
-          else await api.clearTaskFeedback(taskId);
-        } catch (err) {
-          setError(String((err as { message?: string })?.message ?? err));
-        }
-      };
-      draftSyncChain.current = draftSyncChain.current.then(job, job);
+  const persistDraft = useCallback(
+    (edgeKey: string, value: string): Promise<FeedbackJournalDto | null> => {
+      if (!stageReport) return Promise.resolve(null);
+      const previous = persistChainsRef.current[edgeKey] ?? Promise.resolve(null);
+      const job = previous
+        .catch(() => null)
+        .then(async () => {
+          const text = value.trim();
+          const existing = draftIdsRef.current[edgeKey];
+          if (!text) {
+            if (!existing) return stageJournalRef.current;
+            delete draftIdsRef.current[edgeKey];
+            setDraftIds({ ...draftIdsRef.current });
+            try {
+              return await stageFeedback.act({ action: "delete", threadId: existing });
+            } catch (err) {
+              setError(String((err as { message?: string })?.message ?? err));
+              return null;
+            }
+          }
+          try {
+            if (existing) {
+              return await stageFeedback.act({ action: "edit", threadId: existing, text });
+            }
+            const next = await stageFeedback.act({ action: "add", text });
+            const id = next.threads[next.threads.length - 1]?.id;
+            if (id) {
+              draftIdsRef.current[edgeKey] = id;
+              setDraftIds({ ...draftIdsRef.current });
+            }
+            return next;
+          } catch (err) {
+            setError(String((err as { message?: string })?.message ?? err));
+            return null;
+          }
+        });
+      persistChainsRef.current[edgeKey] = job;
+      return job;
     },
-    [taskId],
+    [stageReport, stageFeedback.act],
   );
 
-  const flushDraftSync = useCallback(() => {
-    if (draftSyncTimer.current !== null) {
-      clearTimeout(draftSyncTimer.current);
-      draftSyncTimer.current = null;
-    }
-    const pending = draftSyncText.current;
-    draftSyncText.current = null;
-    if (pending !== null) sendDraftText(pending);
-  }, [sendDraftText]);
+  const flushGeneral = useCallback(
+    async (edgeKey: string): Promise<FeedbackJournalDto | null> => {
+      const timer = timersRef.current[edgeKey];
+      if (timer) {
+        clearTimeout(timer);
+        timersRef.current[edgeKey] = undefined;
+      }
+      const value = generalRef.current[edgeKey] ?? "";
+      if (!value.trim() && !draftIdsRef.current[edgeKey]) return stageJournalRef.current;
+      const persisted = await persistDraft(edgeKey, value);
+      return persisted ?? stageJournalRef.current;
+    },
+    [persistDraft],
+  );
 
-  const cancelDraftSync = useCallback(() => {
-    if (draftSyncTimer.current !== null) {
-      clearTimeout(draftSyncTimer.current);
-      draftSyncTimer.current = null;
-    }
-    draftSyncText.current = null;
+  const clearGeneralDraft = useCallback((edgeKey: string) => {
+    generalRef.current[edgeKey] = "";
+    setGeneral({ ...generalRef.current });
+    delete draftIdsRef.current[edgeKey];
+    setDraftIds({ ...draftIdsRef.current });
   }, []);
 
-  // Every remark goes into `reports/<report>.feedback.md` as it is written:
-  // the file is the draft's home, and the agent reads it only when the person
-  // presses Rework. A short pause keeps a burst of typing to one write.
-  const scheduleDraftSync = useCallback(
-    (nextFeedback: Record<string, string>, nextNotes: Record<string, PlanNote[]>) => {
-      if (!detail) return;
-      draftSyncText.current = draftTextFor(nextFeedback, nextNotes);
-      if (draftSyncTimer.current !== null) clearTimeout(draftSyncTimer.current);
-      draftSyncTimer.current = setTimeout(() => {
-        draftSyncTimer.current = null;
-        const pending = draftSyncText.current;
-        draftSyncText.current = null;
-        if (pending !== null) sendDraftText(pending);
-      }, 250);
+  const commitGeneral = useCallback(
+    async (edgeKey: string) => {
+      if (!(generalRef.current[edgeKey] ?? "").trim()) return;
+      const saved = await flushGeneral(edgeKey);
+      if (saved) clearGeneralDraft(edgeKey);
     },
-    [detail, draftTextFor, sendDraftText],
+    [flushGeneral, clearGeneralDraft],
   );
 
-  useEffect(() => {
-    if (!detail || draftRestored.current) return;
-    draftRestored.current = true;
-    if (draftTextFor(feedback, reportNotes)) scheduleDraftSync(feedback, reportNotes);
-  }, [detail, draftTextFor, feedback, reportNotes, scheduleDraftSync]);
-
-  useEffect(() => () => flushDraftSync(), [flushDraftSync]);
+  const onGeneralChange = (edgeKey: string, value: string) => {
+    generalRef.current[edgeKey] = value;
+    setGeneral({ ...generalRef.current });
+    const current = timersRef.current[edgeKey];
+    if (current) clearTimeout(current);
+    timersRef.current[edgeKey] = setTimeout(() => {
+      timersRef.current[edgeKey] = undefined;
+      void persistDraft(edgeKey, value);
+    }, 250);
+  };
 
   const load = useCallback(() => {
     let dropped = false;
@@ -330,41 +301,55 @@ export function BoardTaskPeek({
     }
   };
 
-  // "На доработку": the gate stays shut, and the orchestrator is told why —
-  // the chat gets the note as a queued prompt, the way any cross-chat text goes.
-  // Written remarks go to the stage's report as `reports/<report>.feedback.md`
-  // first: the prompt only names that file, so the agent reads the words whole.
-  const rework = async (
+  // "На доработку" / "Спросить": the gate stays shut and the orchestrator
+  // gets a queued note naming the journal file. The journal holds every
+  // thread; only a new round is opened when something actually waits for the
+  // agent. The agent edits the journal directly with its ordinary file tools.
+  const sendFeedback = async (
+    mode: "rework" | "ask",
     leadId: string,
     fromTitle: string,
     toTitle: string,
     edgeKey: string,
-    remarks: string,
   ) => {
     setBusy(true);
     setError(null);
-    cancelDraftSync();
     try {
-      const stageKey = detail?.task.nodeId ?? "";
-      const notes = reportNotes[stageKey] ?? [];
-      const batch = collectPlanComments({ general: remarks, notes });
-      let note = t("boardWs.paneReworkNote", { from: fromTitle, to: toTitle });
-      if (batch.length) {
-        const saved = await api.saveTaskFeedback(taskId, formatPlanComments(batch));
-        note = t("boardWs.paneReworkNoteFeedback", {
+      const flushed = await flushGeneral(edgeKey);
+      const current = flushed ?? stageJournalRef.current;
+      const waiting = (current?.threads ?? []).filter(
+        (thread) => feedbackThreadState(thread) === "waiting_agent",
+      );
+      const typed = (generalRef.current[edgeKey] ?? "").trim();
+      if (mode === "ask" && !waiting.length && !typed) {
+        setError(t("boardWs.paneAskEmpty"));
+        return;
+      }
+      let note: string;
+      if (waiting.length && stageReport) {
+        const next = await stageFeedback.act({ action: "next_round" });
+        note = t(
+          mode === "rework" ? "boardWs.paneReworkNoteFeedback" : "boardWs.paneAskNoteFeedback",
+          {
+            from: fromTitle,
+            to: toTitle,
+            taskId,
+            path: next.journalPath,
+            contextPath: `.acpio/tasks/${taskId}/${next.journalPath}`,
+            round: next.round,
+            threads: waiting.map((thread) => thread.id).join(", "),
+          },
+        );
+      } else {
+        note = t(mode === "rework" ? "boardWs.paneReworkNote" : "boardWs.paneAskNote", {
           from: fromTitle,
           to: toTitle,
-          path: saved.path,
         });
+        if (typed) note += `\n\n${typed}`;
       }
       await api.prompt(leadId, note, { delivery: "queue" });
-      if (batch.length) {
-        setFeedback((current) => ({ ...current, [edgeKey]: "" }));
-        if (notes.length) {
-          setReportNotes((current) => ({ ...current, [stageKey]: [] }));
-        }
-        await reload();
-      }
+      clearGeneralDraft(edgeKey);
+      await reload();
     } catch (err) {
       setError(String((err as { message?: string })?.message ?? err));
     } finally {
@@ -385,7 +370,6 @@ export function BoardTaskPeek({
     }
   };
 
-  const nodes = detail?.flow?.body.nodes ?? [];
   const nodeTitle = (id: string | null) =>
     id ? (nodes.find((n) => n.id === id)?.title ?? id) : "—";
   const chats = detail?.chats ?? [];
@@ -396,21 +380,30 @@ export function BoardTaskPeek({
     ? (detail?.flow?.body.edges ?? []).filter((e) => e.from === detail?.task.nodeId)
     : nodes.map((n) => ({ from: "", to: n.id, gate: "auto" }));
   const humanEdges = entries.filter((e) => e.gate === "human");
-  const stageKey = detail?.task.nodeId ?? "";
-  const stageNotes = reportNotes[stageKey] ?? [];
-  const stageNode = detail?.task.nodeId
-    ? nodes.find((n) => n.id === detail.task.nodeId)
+  const stageThreads = stageFeedback.journal?.threads ?? [];
+  const stageLoose = stageThreads.filter(
+    (thread) => (!thread.anchor || thread.anchor.detached) && !Object.values(draftIds).includes(thread.id),
+  );
+  const stageAnchoredCount = stageThreads.filter(
+    (thread) => thread.anchor && !thread.anchor.detached,
+  ).length;
+  const stageWaitingCount = stageThreads.filter(
+    (thread) => feedbackThreadState(thread) === "waiting_agent",
+  ).length;
+  const stageReviewCount = stageThreads.filter(
+    (thread) => feedbackThreadState(thread) === "waiting_human",
+  ).length;
+  const stageResolvedCount = stageThreads.filter(
+    (thread) => feedbackThreadState(thread) === "resolved",
+  ).length;
+  const stageController = stageFeedback.journal
+    ? { journal: stageFeedback.journal, act: stageFeedback.act }
     : null;
-  // The stage's own report is the last `reports/*.md` its instruction names —
-  // the same file the server writes remarks beside.
-  const stageReports = (stageNode?.instructions ?? "").match(/reports\/[A-Za-z0-9_.-]+\.md/g);
-  const stageReport = stageReports?.length ? stageReports[stageReports.length - 1]! : null;
-  const reviewingReport =
+  const viewingMarkdown =
     viewing !== null &&
-    humanEdges.length > 0 &&
-    stageReport !== null &&
-    viewing.name.replace(/\\/g, "/") === stageReport;
-
+    /\.(md|markdown)$/i.test(viewing.name) &&
+    !/\.feedback\.md$/i.test(viewing.name) &&
+    !viewing.name.replace(/\\/g, "/").startsWith("from/");
   // The lead chat has its own section above, so the chat list skips it (mock
   // 7.2 counts only the spawned chats).
   const listed = lead ? chats.filter((c) => c.id !== lead.id) : chats;
@@ -623,7 +616,8 @@ export function BoardTaskPeek({
               const fromTitle = nodeTitle(detail.task.nodeId);
               const toTitle = nodeTitle(e.to);
               const edgeKey = `${e.from}>${e.to}`;
-              const remarks = feedback[edgeKey] ?? "";
+              const remarks = general[edgeKey] ?? "";
+              const hasWaiting = stageWaitingCount > 0 || Boolean(remarks.trim());
               return (
                 <section key={`appr-${e.to}`} className={styles.sec}>
                   <h4>
@@ -634,21 +628,42 @@ export function BoardTaskPeek({
                     <div className={styles.q}>
                       {t("boardWs.paneApprovalAsk", { from: fromTitle, to: toTitle })}
                     </div>
+                    {stageThreads.length > 0 ? (
+                      <div className={styles.feedbackSummary}>
+                        {t("boardWs.paneFeedbackSummary", {
+                          waiting: stageWaitingCount,
+                          review: stageReviewCount,
+                          resolved: stageResolvedCount,
+                        })}
+                      </div>
+                    ) : null}
+                    {stageController && stageLoose.length > 0 ? (
+                      <FeedbackThreadList controller={stageController} threads={stageLoose} />
+                    ) : null}
                     <textarea
                       className={styles.feedback}
                       aria-label={t("boardWs.paneFeedbackLabel")}
                       placeholder={t("boardWs.paneFeedbackPlaceholder")}
                       rows={3}
                       value={remarks}
-                      onChange={(event) => {
-                        const nextFeedback = { ...feedback, [edgeKey]: event.target.value };
-                        setFeedback(nextFeedback);
-                        scheduleDraftSync(nextFeedback, reportNotes);
+                      onChange={(event) => onGeneralChange(edgeKey, event.target.value)}
+                      onBlur={() => {
+                        if (remarks.trim() || draftIds[edgeKey]) void flushGeneral(edgeKey);
                       }}
                     />
-                    {stageNotes.length > 0 ? (
+                    {remarks.trim() ? (
+                      <button
+                        type="button"
+                        className={styles.addRemark}
+                        disabled={busy}
+                        onClick={() => void commitGeneral(edgeKey)}
+                      >
+                        {t("planPanel.commentAdd")}
+                      </button>
+                    ) : null}
+                    {stageAnchoredCount > 0 ? (
                       <div className={styles.feedbackNotes}>
-                        {t("boardWs.paneFeedbackNotes", { count: stageNotes.length })}
+                        {t("boardWs.paneFeedbackNotes", { count: stageAnchoredCount })}
                       </div>
                     ) : null}
                     <div className={styles.approveActions}>
@@ -662,10 +677,20 @@ export function BoardTaskPeek({
                       </button>
                       <button
                         type="button"
+                        className={styles.askBtn}
+                        disabled={busy || !lead || !hasWaiting}
+                        onClick={() => {
+                          if (lead) void sendFeedback("ask", lead.id, fromTitle, toTitle, edgeKey);
+                        }}
+                      >
+                        {t("boardWs.paneAsk")}
+                      </button>
+                      <button
+                        type="button"
                         className={styles.warnBtn}
                         disabled={busy || !lead}
                         onClick={() => {
-                          if (lead) void rework(lead.id, fromTitle, toTitle, edgeKey, remarks);
+                          if (lead) void sendFeedback("rework", lead.id, fromTitle, toTitle, edgeKey);
                         }}
                       >
                         {t("boardWs.paneRework")}
@@ -816,18 +841,16 @@ export function BoardTaskPeek({
         <FileViewer
           file={viewing}
           onClose={() => setViewing(null)}
-          review={
-            reviewingReport
-              ? {
-                  comments: { general: "", notes: stageNotes },
-                  onComments: (next) => {
-                    const nextNotes = { ...reportNotes, [stageKey]: next.notes };
-                    setReportNotes(nextNotes);
-                    scheduleDraftSync(feedback, nextNotes);
-                  },
-                }
+          feedback={
+            viewingMarkdown
+              ? { kind: "task", taskId, path: viewing.name }
               : undefined
           }
+          onFeedbackChanged={() => {
+            if (stageReport && viewing.name.replace(/\\/g, "/") === stageReport) {
+              void stageFeedback.reload();
+            }
+          }}
         />
       ) : null}
     </div>,

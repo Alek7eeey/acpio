@@ -45,6 +45,27 @@
   color: var(--text);
 }
 
+.feedbackToggle {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.feedbackToggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feedbackToggleOn {
+  border-color: color-mix(in srgb, #f59e0b 55%, var(--border));
+  background: color-mix(in srgb, #f59e0b 16%, var(--surface));
+}
+
 .download {
   flex: 0 0 auto;
   padding: 3px 10px;

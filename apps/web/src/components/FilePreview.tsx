@@ -10,7 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../lib/i18n";
 import { isImageFile } from "../lib/pathSegments";
 import { MarkdownContent } from "./MarkdownContent";
-import { MarkdownReview, type PlanComments } from "./MarkdownComments";
+import { FeedbackReview, type FeedbackController } from "./FeedbackReview";
 import { OfficePreview, type OfficeKind } from "./OfficePreview";
 import styles from "./MediaDiff.module.css";
 
@@ -85,10 +85,10 @@ function fileName(filePath: string): string {
   return filePath.split(/[\\/]/).pop() || filePath;
 }
 
-/** The comments a reader leaves on a Markdown report, owned by the pane it was opened from. */
+/** The feedback journal layer of a Markdown file; `enabled` is the viewer's toggle. */
 export type FileReview = {
-  comments: PlanComments;
-  onComments: (next: PlanComments) => void;
+  controller: FeedbackController;
+  enabled: boolean;
 };
 
 export function FilePreview({
@@ -266,11 +266,7 @@ function MarkdownPreview({
   return (
     <div className={styles.markdown}>
       {review ? (
-        <MarkdownReview
-          text={ready.text}
-          comments={review.comments}
-          onComments={review.onComments}
-        />
+        <FeedbackReview text={ready.text} controller={review.controller} enabled={review.enabled} />
       ) : (
         <MarkdownContent text={ready.text} fitWidth />
       )}

@@ -36,6 +36,8 @@ import type {
   FlowNode,
   FlowTemplateDto,
   FlowVersionDto,
+  FeedbackActionDto,
+  FeedbackJournalDto,
   TaskDetailDto,
   WorkspaceDto,
   WorkspaceEnvDto,
@@ -502,14 +504,23 @@ export const api = {
       `/api/tasks/${id}/stage`,
       { method: "POST", body: JSON.stringify({ to, note }) },
     ),
-  saveTaskFeedback: (id: string, text: string) =>
-    request<{ ok: boolean; path: string }>(`/api/tasks/${id}/feedback`, {
+  getTaskFeedback: (id: string, path?: string) => {
+    const q = path ? `?path=${encodeURIComponent(path)}` : "";
+    return request<FeedbackJournalDto>(`/api/tasks/${id}/feedback${q}`);
+  },
+  taskFeedback: (id: string, path: string | null | undefined, action: FeedbackActionDto) =>
+    request<FeedbackJournalDto>(`/api/tasks/${id}/feedback`, {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ ...(path ? { path } : {}), ...action }),
     }),
-  clearTaskFeedback: (id: string) =>
-    request<{ ok: boolean; path: string }>(`/api/tasks/${id}/feedback`, {
-      method: "DELETE",
+  getProjectFeedback: (root: string, path: string) =>
+    request<FeedbackJournalDto>(
+      `/api/feedback?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`,
+    ),
+  projectFeedback: (root: string, path: string, action: FeedbackActionDto) =>
+    request<FeedbackJournalDto>("/api/feedback", {
+      method: "POST",
+      body: JSON.stringify({ root, path, ...action }),
     }),
   closeTask: (id: string, note?: string) =>
     request<{ ok: boolean; task: BoardTaskDto }>(`/api/tasks/${id}/close`, {

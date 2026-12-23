@@ -3984,6 +3984,65 @@ export interface TaskContextFileDto {
   title?: string;
 }
 
+/** A remark or question's anchor to the Markdown it was selected in. Offsets and
+ *  context refer to the normalized plain text of `rev`; `detached` says the text
+ *  could no longer be found unambiguously after an edit. */
+export interface FeedbackAnchorDto {
+  quote: string;
+  prefix: string;
+  suffix: string;
+  section: string;
+  rev: string;
+  start: number;
+  end: number;
+  detached: boolean;
+}
+
+export interface FeedbackMessageDto {
+  role: "human" | "agent";
+  round: number;
+  text: string;
+}
+
+/** One discussion branch on a Markdown file: a human remark/question and the
+ *  agent's answers. The checkbox is the person's: only they resolve it. */
+export interface FeedbackThreadDto {
+  id: string;
+  resolved: boolean;
+  quote: string | null;
+  anchor: FeedbackAnchorDto | null;
+  messages: FeedbackMessageDto[];
+}
+
+/** A Markdown file's feedback journal across all review rounds. */
+export interface FeedbackJournalDto {
+  /** The commented Markdown file, as the caller names it. */
+  file: string;
+  /** The journal itself: beside a context report or under `.acpio/feedback`. */
+  journalPath: string;
+  round: number;
+  threads: FeedbackThreadDto[];
+}
+
+export type FeedbackActionDto =
+  | { action: "add"; text: string; quote?: string; prefix?: string; suffix?: string; section?: string }
+  | { action: "edit"; threadId: string; text: string }
+  | { action: "delete"; threadId: string }
+  | { action: "reply"; threadId: string; text: string }
+  | { action: "resolve"; threadId: string }
+  | { action: "reopen"; threadId: string; text?: string }
+  | { action: "next_round" };
+
+export type FeedbackThreadState = "waiting_agent" | "waiting_human" | "resolved";
+
+/** Derived from the checkbox and the last message: the agent answers, the
+ *  person checks the box; no separate state field can drift from those two. */
+export function feedbackThreadState(thread: FeedbackThreadDto): FeedbackThreadState {
+  if (thread.resolved) return "resolved";
+  const last = thread.messages[thread.messages.length - 1];
+  return last?.role === "agent" ? "waiting_human" : "waiting_agent";
+}
+
 export type WsServerEvent =
   | { type: "session.updated"; sessionId: string; session: SessionDto }
   | { type: "session.usage"; sessionId: string; usage: AcpUsage }

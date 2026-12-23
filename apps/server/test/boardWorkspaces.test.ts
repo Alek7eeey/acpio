@@ -197,7 +197,7 @@ describe("board workspaces", () => {
     expect(await boardWs.listDrafts(cwd)).toHaveLength(0);
   });
 
-  it("stage feedback lands beside the stage's report for the agent to read", async () => {
+  it("feedback is a Markdown journal beside the stage's report and the agent replies in it", async () => {
     const cwd = path.join(tmp, "ws");
     fs.mkdirSync(cwd, { recursive: true });
     await createWorkspace(cwd);
@@ -205,15 +205,42 @@ describe("board workspaces", () => {
     const card = await newCard(boardId, cwd, "Задача");
     const task = (await boardWs.getTask(card.id))!;
     await boardWs.moveTaskStage(task.id, "analytics", { by: "human" });
+    const context = boardWs.contextDirFor(task.id);
+    fs.mkdirSync(path.join(context, "reports"), { recursive: true });
+    fs.writeFileSync(
+      path.join(context, "reports", "analysis.md"),
+      "# План\n\nШаг 2: проверка только тестами.\n",
+      "utf8",
+    );
+
+    const initial = await app.inject({
+      method: "GET",
+      url: `/api/tasks/${task.id}/feedback`,
+    });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json()).toMatchObject({
+      file: "reports/analysis.md",
+      journalPath: "reports/analysis.feedback.md",
+      round: 1,
+      threads: [],
+    });
 
     const saved = await app.inject({
       method: "POST",
       url: `/api/tasks/${task.id}/feedback`,
-      payload: { text: "Шаг 2 расписать подробнее; проверка только тестами." },
+      payload: {
+        action: "add",
+        text: "Шаг 2 расписать подробнее; проверка только тестами.",
+        quote: "проверка только тестами",
+        prefix: "Шаг 2:",
+      },
     });
     expect(saved.statusCode).toBe(200);
-    expect(saved.json()).toEqual({ ok: true, path: "reports/analysis.feedback.md" });
-    const file = path.join(boardWs.contextDirFor(task.id), "reports", "analysis.feedback.md");
+    const savedBody = saved.json() as { journalPath: string; threads: Array<{ id: string; anchor: { detached: boolean } }> };
+    expect(savedBody.journalPath).toBe("reports/analysis.feedback.md");
+    expect(savedBody.threads[0]).toMatchObject({ id: "r1" });
+    expect(savedBody.threads[0]!.anchor.detached).toBe(false);
+    const file = path.join(context, "reports", "analysis.feedback.md");
     const written = fs.readFileSync(file, "utf8");
     expect(written).toContain("reports/analysis.md");
     expect(written).toContain("Шаг 2 расписать подробнее");
@@ -223,33 +250,75 @@ describe("board workspaces", () => {
     });
     expect(viaRoute.body).toContain("Шаг 2 расписать подробнее");
 
+    // The agent edits the same file with its ordinary file tools: append a reply.
+    const edited = fs
+      .readFileSync(file, "utf8")
+      .replace(
+        "Шаг 2 расписать подробнее; проверка только тестами.\n",
+        "Шаг 2 расписать подробнее; проверка только тестами.\n  - агент · круг 1: Расписал шаг 2.\n",
+      );
+    fs.writeFileSync(file, edited, "utf8");
+    const afterReply = await app.inject({
+      method: "GET",
+      url: `/api/tasks/${task.id}/feedback`,
+    });
+    const replyThread = (afterReply.json() as { threads: Array<{ messages: Array<{ role: string; text: string }> }> }).threads[0]!;
+    expect(replyThread.messages).toHaveLength(2);
+    expect(replyThread.messages[1]).toEqual({ role: "agent", round: 1, text: "Расписал шаг 2." });
+
+    const nextRound = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${task.id}/feedback`,
+      payload: { action: "next_round" },
+    });
+    expect(nextRound.statusCode).toBe(200);
+    expect((nextRound.json() as { round: number }).round).toBe(2);
+
+    // Another `.md` in the context has its own sidecar journal.
+    fs.mkdirSync(path.join(context, "notes"), { recursive: true });
+    fs.writeFileSync(path.join(context, "notes", "extra.md"), "# Заметки\n\nТекст.\n", "utf8");
+    const extra = await app.inject({
+      method: "POST",
+      url: `/api/tasks/${task.id}/feedback`,
+      payload: { path: "notes/extra.md", action: "add", text: "Уточнить заметку" },
+    });
+    expect(extra.statusCode).toBe(200);
+    expect((extra.json() as { journalPath: string }).journalPath).toBe("notes/extra.feedback.md");
+    expect(fs.existsSync(path.join(context, "notes", "extra.feedback.md"))).toBe(true);
+
     // The acceptance stage has its own report; its remarks land beside that one.
     await boardWs.moveTaskStage(task.id, "development", { by: "human" });
     await boardWs.moveTaskStage(task.id, "acceptance", { by: "session-1" });
+    fs.writeFileSync(
+      path.join(context, "reports", "review.md"),
+      "# Приёмка\n\nСкриншот не показывает меню.\n",
+      "utf8",
+    );
     const review = await app.inject({
       method: "POST",
       url: `/api/tasks/${task.id}/feedback`,
-      payload: { text: "Скриншот не показывает меню." },
+      payload: { action: "add", text: "Скриншот не показывает меню." },
     });
-    expect(review.json()).toEqual({ ok: true, path: "reports/review.feedback.md" });
+    expect(review.statusCode).toBe(200);
+    expect((review.json() as { journalPath: string }).journalPath).toBe("reports/review.feedback.md");
 
-    // Empty words are not written.
+    // Empty words are refused.
     const empty = await app.inject({
       method: "POST",
       url: `/api/tasks/${task.id}/feedback`,
-      payload: { text: "   " },
+      payload: { action: "add", text: "   " },
     });
     expect(empty.statusCode).toBe(400);
 
-    // The reader erased the draft: its file goes away.
-    const cleared = await app.inject({
-      method: "DELETE",
+    // Removing a draft thread leaves no journal file behind once it is empty.
+    const threadId = (review.json() as { threads: Array<{ id: string }> }).threads[0]!.id;
+    const removed = await app.inject({
+      method: "POST",
       url: `/api/tasks/${task.id}/feedback`,
+      payload: { action: "delete", threadId },
     });
-    expect(cleared.statusCode).toBe(200);
-    expect(fs.existsSync(path.join(boardWs.contextDirFor(task.id), "reports", "review.feedback.md"))).toBe(
-      false,
-    );
+    expect(removed.statusCode).toBe(200);
+    expect(fs.existsSync(path.join(context, "reports", "review.feedback.md"))).toBe(false);
   });
 
   it("flow templates: standard ones ship with acpio, a saved flow is reusable and deletable", async () => {

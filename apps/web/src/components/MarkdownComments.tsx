@@ -80,16 +80,16 @@ export function formatPlanComments(comments: PlanComment[]): string {
 const EMPTY_NOTES: PlanNote[] = [];
 
 /** A quote kept whole (up to a generous cap) so the text can be found again for the mark. */
-function fullQuote(text: string) {
+export function fullQuote(text: string) {
   return flatText(text).slice(0, 4000);
 }
 
-function flatText(text: string) {
+export function flatText(text: string) {
   return text.replace(/\s+/g, " ").trim();
 }
 
 /** Blocks a clicked line resolves to inside the rendered Markdown. */
-const LINE_SELECTOR = "p,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre";
+export const LINE_SELECTOR = "p,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre";
 
 /** Formatting bits added by the review layer — never part of a quote. */
 const QUOTE_SKIP_SELECTOR =
@@ -116,7 +116,7 @@ const QUOTE_BLOCKS = new Set([
 ]);
 
 /** A line's or selection's own words — badges, note cards and the step number stay out. */
-function quoteText(node: Node) {
+export function quoteText(node: Node) {
   let out = "";
   const walk = (child: Node) => {
     if (child.nodeType === 3) {
@@ -443,38 +443,4 @@ export function useMarkdownComments({
     removeNote,
     composer,
   };
-}
-
-/**
- * A Markdown document the reader comments inline (a stage report): the body is
- * drawn by `MarkdownContent`, the notes and their composer come from the
- * shared hook, and the caller owns the comments across the surface's lifetime.
- */
-export function MarkdownReview({
-  text,
-  comments,
-  onComments,
-}: {
-  text: string;
-  comments?: PlanComments;
-  onComments?: (next: PlanComments) => void;
-}) {
-  const surfaceRef = useRef<HTMLDivElement>(null);
-  const review = useMarkdownComments({ surfaceRef, comments, onComments });
-  return (
-    <div
-      ref={surfaceRef}
-      className={styles.surface}
-      data-commenting={review.canComment ? "true" : undefined}
-      onMouseUp={review.onMouseUp}
-    >
-      <MarkdownContent
-        text={text}
-        fitWidth
-        annotations={review.annotations}
-        renderAnnotation={review.renderAnnotation}
-      />
-      {review.composer}
-    </div>
-  );
 }

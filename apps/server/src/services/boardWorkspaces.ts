@@ -216,71 +216,6 @@ export async function listContextFiles(
   return out;
 }
 
-/**
- * A person's remarks on the report of the task's current stage: written next
- * to that report (`reports/<report>.feedback.md`) so the agent reads it as a
- * context file and the remarks outlive a closed card pane. A stage names its
- * own report last in its instruction (it reads the previous report first),
- * so the last `reports/*.md` mention is the one being reviewed.
- */
-async function feedbackTarget(
-  taskId: string,
-): Promise<
-  | { ok: true; dir: string; rel: string; report: string; title: string }
-  | { ok: false; error: string }
-> {
-  const task = await taskRow(taskId);
-  if (!task) return { ok: false, error: `задачи ${taskId} нет` };
-  if (task.state === "closed") return { ok: false, error: "задача закрыта" };
-  if (!task.nodeId) return { ok: false, error: "у задачи нет стадии" };
-  const flow = await flowForTask(taskId);
-  const node = flow?.body.nodes.find((n) => n.id === task.nodeId);
-  if (!node) return { ok: false, error: "стадии нет во флоу задачи" };
-  let report = "stage";
-  for (const match of node.instructions.matchAll(/reports\/([A-Za-z0-9_.-]+)\.md/g)) {
-    report = match[1]!;
-  }
-  return {
-    ok: true,
-    dir: contextDirFor(taskId),
-    rel: `reports/${report}.feedback.md`,
-    report,
-    title: node.title,
-  };
-}
-
-export async function saveTaskFeedback(
-  taskId: string,
-  text: string,
-): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
-  const remark = text.trim();
-  if (!remark) return { ok: false, error: "пустые замечания" };
-  if (remark.length > 20000) return { ok: false, error: "замечания длиннее 20000 знаков" };
-  const target = await feedbackTarget(taskId);
-  if (!target.ok) return target;
-  fs.mkdirSync(path.join(target.dir, "reports"), { recursive: true });
-  const lines = [
-    `# Замечания к reports/${target.report}.md`,
-    "",
-    `Стадия «${target.title}» не одобрена человеком.`,
-    "",
-    remark,
-    "",
-  ];
-  fs.writeFileSync(path.join(target.dir, target.rel), lines.join("\n"), "utf8");
-  return { ok: true, path: target.rel };
-}
-
-/** The reader took the remarks back before sending: the draft file goes away. */
-export async function clearTaskFeedback(
-  taskId: string,
-): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
-  const target = await feedbackTarget(taskId);
-  if (!target.ok) return target;
-  fs.rmSync(path.join(target.dir, target.rel), { force: true });
-  return { ok: true, path: target.rel };
-}
-
 /** Ports the task's environment holds (`resource_leases` of kind `port`). */
 export async function taskPorts(taskId: string): Promise<string[]> {
   const rows = await db
@@ -1264,7 +1199,7 @@ function writeEnvManifest(wsCwd: string, fileName: string, manifest: string): vo
 /** Keep `.acpio/` out of git in a clone: the env folder is the repo root, and
  *  the context link sits right there. Local exclude only — the tracked
  *  `.gitignore` belongs to the repository, not to us. */
-function excludeAcpioFromGit(dir: string): void {
+export function excludeAcpioFromGit(dir: string): void {
   const git = path.join(dir, ".git");
   let exclude: string;
   try {

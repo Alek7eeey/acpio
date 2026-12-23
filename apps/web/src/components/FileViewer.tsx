@@ -4,9 +4,15 @@
  * very renderer the git panel's diff uses — so a file reads the same whether the
  * reader met it in a message or in a change.
  */
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FeedbackActionDto, FeedbackJournalDto } from "@acpio/shared";
 import { canOpenInEditor } from "../lib/fileOpen";
 import { useT } from "../lib/i18n";
+import {
+  useFeedbackJournal,
+  type FeedbackController,
+  type FeedbackSource,
+} from "./FeedbackReview";
 import { FilePreview, previewKindOf, type FileReview, type PreviewKind } from "./FilePreview";
 import styles from "./FileViewer.module.css";
 
@@ -35,14 +41,36 @@ export function viewerKindOf(file: ViewerFile): PreviewKind {
 export function FileViewer({
   file,
   onClose,
-  review,
+  feedback,
+  initialFeedbackOn = false,
+  onFeedbackChanged,
 }: {
   file: ViewerFile;
   onClose: () => void;
-  /** Inline comments on a Markdown report — only the pane that can send them passes this. */
-  review?: FileReview;
+  /** A task-context or project Markdown file whose feedback journal can be opened. */
+  feedback?: FeedbackSource;
+  /** Opened straight into the comments mode (from the editor's «Замечания»). */
+  initialFeedbackOn?: boolean;
+  onFeedbackChanged?: (journal: FeedbackJournalDto) => void;
 }) {
   const t = useT();
+  const markdown = viewerKindOf(file) === "markdown";
+  const journal = useFeedbackJournal(feedback && markdown ? feedback : null);
+  const [commentsOn, setCommentsOn] = useState(initialFeedbackOn);
+  const controller = useMemo<FeedbackController | null>(() => {
+    if (!journal.journal) return null;
+    const act = async (action: FeedbackActionDto) => {
+      const next = await journal.act(action);
+      onFeedbackChanged?.(next);
+      return next;
+    };
+    return { journal: journal.journal, act };
+  }, [journal.journal, journal.act, onFeedbackChanged]);
+  const review = useMemo<FileReview | undefined>(() => {
+    if (!controller || !markdown) return undefined;
+    return { controller, enabled: commentsOn };
+  }, [controller, markdown, commentsOn]);
+  const threadCount = journal.journal?.threads.length ?? 0;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -75,6 +103,18 @@ export function FileViewer({
           <span className={styles.name} title={file.name}>
             {file.name}
           </span>
+          {feedback && markdown ? (
+            <button
+              type="button"
+              className={`${styles.feedbackToggle}${commentsOn ? ` ${styles.feedbackToggleOn}` : ""}`}
+              aria-pressed={commentsOn}
+              title={t("fileViewer.feedbackHint")}
+              onClick={() => setCommentsOn((on) => !on)}
+            >
+              {t("fileViewer.feedback")}
+              {threadCount > 0 ? ` · ${threadCount}` : ""}
+            </button>
+          ) : null}
           <a className={styles.download} href={file.url} download={file.name}>
             {t("fileViewer.download")}
           </a>
