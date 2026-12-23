@@ -1731,6 +1731,7 @@
     "whoHuman": "human",
     "whoAgent": "agent",
     "round": "round {{round}}",
+    "inText": "Remarks in the text",
     "outsideText": "Remarks outside the text",
     "detached": "The text could not be found after an edit — the remark is kept in the list.",
     "generalLabel": "General remark",

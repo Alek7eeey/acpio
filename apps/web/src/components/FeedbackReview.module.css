@@ -1,21 +1,7 @@
-.inlineCard {
-  display: inline-grid;
-  gap: 4px;
-  max-width: min(100%, 560px);
-  margin: 4px 6px 4px 0;
-  padding: 7px 9px;
-  border: 1px solid color-mix(in srgb, #f59e0b 38%, var(--border));
-  border-radius: 10px;
-  background: color-mix(in srgb, #f59e0b 9%, var(--surface));
-  vertical-align: middle;
-  text-align: left;
-  white-space: normal;
-  font-size: 0.78rem;
-}
-
 .listCard {
   display: grid;
   gap: 5px;
+  max-width: 760px;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -64,6 +50,7 @@
 }
 
 .quote {
+  flex: 1 1 140px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

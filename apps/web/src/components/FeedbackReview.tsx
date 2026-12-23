@@ -122,19 +122,17 @@ function errText(err: unknown): string {
   return String((err as { message?: string })?.message ?? err);
 }
 
-/** One branch's card: shown hanging in the text and again in the loose list. */
+/** One branch's card: lives in the list under the report, never inside its text. */
 export function FeedbackThreadCard({
   thread,
   number,
   act,
-  inline = false,
   showQuote = false,
   onHighlight,
 }: {
   thread: FeedbackThreadDto;
   number?: number;
   act: (action: FeedbackActionDto) => Promise<FeedbackJournalDto>;
-  inline?: boolean;
   showQuote?: boolean;
   onHighlight?: (on: boolean) => void;
 }) {
@@ -177,7 +175,7 @@ export function FeedbackThreadCard({
 
   return (
     <span
-      className={`${inline ? styles.inlineCard : styles.listCard}`}
+      className={styles.listCard}
       data-plan-note-ui="true"
       data-feedback-thread={thread.id}
       onMouseEnter={() => onHighlight?.(true)}
@@ -367,24 +365,6 @@ export function FeedbackReview({
     [],
   );
 
-  const renderAnnotation = useCallback(
-    (id: string) => {
-      const found = anchored.find(({ thread }) => thread.id === id);
-      if (!found) return null;
-      return (
-        <FeedbackThreadCard
-          key={id}
-          thread={found.thread}
-          number={found.number}
-          act={act}
-          inline
-          onHighlight={(on) => highlightNote(on ? id : null)}
-        />
-      );
-    },
-    [act, anchored, highlightNote],
-  );
-
   const onSurfaceMouseUp = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!enabled) return;
     const surface = surfaceRef.current;
@@ -524,12 +504,22 @@ export function FeedbackReview({
       data-commenting={enabled ? "true" : undefined}
       onMouseUp={enabled ? onSurfaceMouseUp : undefined}
     >
-      <MarkdownContent
-        text={text}
-        fitWidth
-        annotations={enabled ? annotations : undefined}
-        renderAnnotation={enabled ? renderAnnotation : undefined}
-      />
+      <MarkdownContent text={text} fitWidth annotations={enabled ? annotations : undefined} />
+      {enabled && anchored.length ? (
+        <div className={styles.looseList} data-plan-note-ui="true">
+          <div className={styles.looseTitle}>{t("feedback.inText")}</div>
+          {anchored.map(({ thread, number }) => (
+            <FeedbackThreadCard
+              key={thread.id}
+              thread={thread}
+              number={number}
+              act={act}
+              showQuote
+              onHighlight={(on) => highlightNote(on ? thread.id : null)}
+            />
+          ))}
+        </div>
+      ) : null}
       {enabled ? (
         <div className={styles.generalBox} data-plan-note-ui="true">
           <input
@@ -563,8 +553,10 @@ export function FeedbackReview({
             <FeedbackThreadCard
               key={thread.id}
               thread={thread}
+              number={journal.threads.indexOf(thread) + 1 || undefined}
               act={act}
               showQuote={Boolean(thread.anchor?.quote ?? thread.quote)}
+              onHighlight={(on) => highlightNote(on ? thread.id : null)}
             />
           ))}
         </div>
@@ -587,14 +579,18 @@ export function FeedbackThreadList({
   if (!list.length) return null;
   return (
     <div className={styles.threadList} data-plan-note-ui="true">
-      {list.map((thread) => (
-        <FeedbackThreadCard
-          key={thread.id}
-          thread={thread}
-          act={act}
-          showQuote={Boolean(thread.anchor?.quote ?? thread.quote)}
-        />
-      ))}
+      {list.map((thread) => {
+        const at = journal.threads.findIndex((item) => item.id === thread.id);
+        return (
+          <FeedbackThreadCard
+            key={thread.id}
+            thread={thread}
+            number={at >= 0 ? at + 1 : undefined}
+            act={act}
+            showQuote={Boolean(thread.anchor?.quote ?? thread.quote)}
+          />
+        );
+      })}
     </div>
   );
 }
