@@ -555,12 +555,16 @@ describe("board workspaces", () => {
     fs.mkdirSync(cwd, { recursive: true });
     await createWorkspace(cwd);
     const boardId = await newBoard(cwd);
-    // The board adds the created card to its list from this very answer: the
-    // chips (◆ Оркестратор and the task card button) are read off the row.
+    // The list row the board reads carries the chips (◆ Оркестратор and the
+    // task card button) from the start.
     const card = await newCard(boardId, cwd, "Задача");
-    expect(card.orchestrator).toBe(true);
-    expect(card.leadSessionId).toBe(card.id);
-    expect(card.taskId).toBe(card.id);
+    const rows = (
+      await app.inject({ method: "GET", url: `/api/sessions?boardId=${boardId}` })
+    ).json() as SessionDto[];
+    const row = rows.find((c) => c.id === card.id)!;
+    expect(row.orchestrator).toBe(true);
+    expect(row.leadSessionId).toBe(row.id);
+    expect(row.taskId).toBe(row.id);
     // Moving it into «In Progress» answers with the card's row as well, and the
     // turn starting writes the row again — no door may leave the card bare.
     const moved = await app.inject({

@@ -149,6 +149,9 @@ export async function enrichTaskChats(list: SessionDto[]): Promise<SessionDto[]>
       ...s,
       taskId: own?.id ?? s.taskId ?? null,
       leadSessionId: own?.leadSessionId ?? s.leadSessionId ?? null,
+      orchestrator: own
+        ? own.state === "open" && own.leadSessionId === s.id && wsCwds.has(own.cwd)
+        : led.some((t) => t.state === "open" && t.leadSessionId === s.id && wsCwds.has(t.cwd)),
       workspace: own ? wsCwds.has(own.cwd) : led.some((t) => wsCwds.has(t.cwd)),
       stage: own ? await taskStage(own, flowCache) : (s.stage ?? null),
       tasks: [...(own ? [own] : []), ...led].map((t) => ({
