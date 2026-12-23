@@ -3485,6 +3485,9 @@ export interface SessionDto {
   /** Whether this chat is an orchestrator (leads a task in a workspace): the
    *  builtin agent freezes that into its head at the first turn. */
   orchestrator?: boolean;
+  /** Whether this chat's task lives in a workspace folder (false for a task of
+   *  a plain board folder; absent on a regular chat). */
+  workspace?: boolean;
   /** Model pinned to this chat: resolved from settings when the chat is
    *  created, then changed only by an explicit pick inside the chat.
    *  Empty/null → settings default for the harness (legacy rows). */

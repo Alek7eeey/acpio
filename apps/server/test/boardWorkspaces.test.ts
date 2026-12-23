@@ -595,6 +595,37 @@ describe("board workspaces", () => {
     expect(await boardWs.isOrchestratorChat((other.json() as SessionDto).id)).toBe(false);
   });
 
+  it("a task chat says whether its task lives in a workspace", async () => {
+    const plainCwd = path.join(tmp, "plain");
+    fs.mkdirSync(plainCwd, { recursive: true });
+    const plainBoard = await newBoard(plainCwd);
+    const plain = await newCard(plainBoard, plainCwd, "Без воркспейса");
+    const plainDetail = (
+      await app.inject({ method: "GET", url: `/api/sessions/${plain.id}` })
+    ).json() as SessionDto;
+    expect(plainDetail.workspace).toBe(false);
+
+    const wsCwd = path.join(tmp, "ws");
+    fs.mkdirSync(wsCwd, { recursive: true });
+    await createWorkspace(wsCwd);
+    const wsBoard = await newBoard(wsCwd);
+    const inWs = await newCard(wsBoard, wsCwd, "В воркспейсе");
+    const wsDetail = (
+      await app.inject({ method: "GET", url: `/api/sessions/${inWs.id}` })
+    ).json() as SessionDto;
+    expect(wsDetail.workspace).toBe(true);
+
+    const regular = await app.inject({
+      method: "POST",
+      url: "/api/sessions",
+      payload: { provider: "builtin", cwd: wsCwd, title: "Обычный чат" },
+    });
+    const regularDetail = (
+      await app.inject({ method: "GET", url: `/api/sessions/${(regular.json() as SessionDto).id}` })
+    ).json() as SessionDto;
+    expect(regularDetail.workspace).toBeUndefined();
+  });
+
   it("a chat the orchestrator opened reaches the tab with its task frame", async () => {
     const cwd = path.join(tmp, "ws");
     fs.mkdirSync(cwd, { recursive: true });

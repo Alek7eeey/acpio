@@ -28,6 +28,16 @@ async function taskStage(task: TaskRow, cache: FlowCache): Promise<SessionDto["s
   return { id: task.nodeId, title: node?.title ?? task.nodeId };
 }
 
+async function workspaceCwds(cwds: string[]): Promise<Set<string>> {
+  const unique = [...new Set(cwds)];
+  if (!unique.length) return new Set();
+  const rows = await db
+    .select({ cwd: workspaces.cwd })
+    .from(workspaces)
+    .where(inArray(workspaces.cwd, unique));
+  return new Set(rows.map((r) => r.cwd));
+}
+
 export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[]> {
   if (!cards.length) return cards;
   const boardIds = [...new Set(cards.map((c) => c.boardId).filter((b): b is string => Boolean(b)))];
@@ -63,12 +73,7 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
   // A card's own chat is an orchestrator when the task lives in a workspace
   // and it is the chat that leads it — the same rule `isOrchestratorChat`
   // applies in the server, read from rows this function already has.
-  const taskCwds = [...new Set(taskRows.map((t) => t.cwd))];
-  const wsCwds = new Set(
-    taskCwds.length
-      ? (await db.select({ cwd: workspaces.cwd }).from(workspaces).where(inArray(workspaces.cwd, taskCwds))).map((r) => r.cwd)
-      : [],
-  );
+  const wsCwds = await workspaceCwds(taskRows.map((t) => t.cwd));
   const flowCache: FlowCache = new Map();
   const out: SessionDto[] = [];
   for (const card of cards) {
@@ -97,6 +102,7 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
       startedAt: started,
       leadSessionId: task.leadSessionId ?? null,
       orchestrator: task.state === "open" && task.leadSessionId === card.id && wsCwds.has(task.cwd),
+      workspace: wsCwds.has(task.cwd),
       stage: await taskStage(task, flowCache),
       taskId: task.id,
     });
@@ -121,6 +127,7 @@ export async function enrichTaskChats(list: SessionDto[]): Promise<SessionDto[]>
   // one row per task, or an orchestrator would count it twice.
   const rows = [...new Map([...ownRows, ...ledRows].map((t) => [t.id, t])).values()];
   if (!rows.length) return list;
+  const wsCwds = await workspaceCwds(rows.map((t) => t.cwd));
   const byTask = new Map(rows.map((t) => [t.id, t]));
   const ledBy = new Map<string, TaskRow[]>();
   for (const t of rows) {
@@ -142,6 +149,7 @@ export async function enrichTaskChats(list: SessionDto[]): Promise<SessionDto[]>
       ...s,
       taskId: own?.id ?? s.taskId ?? null,
       leadSessionId: own?.leadSessionId ?? s.leadSessionId ?? null,
+      workspace: own ? wsCwds.has(own.cwd) : led.some((t) => wsCwds.has(t.cwd)),
       stage: own ? await taskStage(own, flowCache) : (s.stage ?? null),
       tasks: [...(own ? [own] : []), ...led].map((t) => ({
         id: t.id,

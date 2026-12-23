@@ -185,6 +185,30 @@ describe("right click in the composer", () => {
     return document.querySelector('[role="menu"]')!;
   };
 
+  it("shows the task card chip only for a task in a workspace", () => {
+    const chipName = "Карточка задачи: стадия, окружение, чаты";
+    const plain = { ...emptyChat(), taskId: "t1", workspace: false };
+    useAppStore.setState({
+      sessions: [plain],
+      activeSessionId: "s1",
+      activeSession: plain,
+      sessionDetails: { s1: plain },
+    } as never);
+    const first = renderChat();
+    expect(screen.queryByRole("button", { name: chipName })).toBeNull();
+    first.unmount();
+
+    const inWs = { ...plain, workspace: true };
+    useAppStore.setState({
+      sessions: [inWs],
+      activeSessionId: "s1",
+      activeSession: inWs,
+      sessionDetails: { s1: inWs },
+    } as never);
+    renderChat();
+    expect(screen.getByRole("button", { name: chipName })).toBeTruthy();
+  });
+
   it("offers the chat's modes, then the basic editing rows", async () => {
     const { container } = renderChat();
     menuOf(container.querySelector("textarea")!);

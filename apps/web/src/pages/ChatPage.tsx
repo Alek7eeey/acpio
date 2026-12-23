@@ -9254,7 +9254,7 @@ function ChatThread() {
                 : undefined
             }
             taskCardChip={
-              activeSession?.taskId
+              activeSession?.taskId && activeSession.workspace === true
                 ? { onClick: () => openTaskPane(activeSession.taskId!) }
                 : undefined
             }
