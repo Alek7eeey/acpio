@@ -5,6 +5,7 @@ import { I18nProvider } from "./lib/i18n";
 import { installMessageHotkeys } from "./lib/messageHotkeys";
 import { setHotkeyOverrides } from "./lib/hotkeyBindings";
 import { useSessionSocket } from "./lib/useSessionSocket";
+import { installActivityBeacon } from "./lib/activityBeacon";
 import { AppShell } from "./components/AppShell";
 import { AgentGate, AgentOfflineWarning, HarnessNotConfiguredWarning } from "./components/AgentGate";
 import { BootSplash } from "./components/BootSplash";
@@ -78,6 +79,11 @@ export function App() {
   useEffect(() => setHotkeyOverrides(hotkeys), [hotkeys]);
 
   useSessionSocket(activeSessionId, remoteLock === "open" && !loading);
+
+  useEffect(() => {
+    if (remoteLock !== "open") return;
+    return installActivityBeacon();
+  }, [remoteLock]);
 
   useEffect(() => {
     // A reload costs nothing the server owns: the running turn, the queue the

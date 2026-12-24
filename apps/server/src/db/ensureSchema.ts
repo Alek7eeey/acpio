@@ -339,6 +339,20 @@ export async function ensureSchema() {
   `);
   db.run(sql`CREATE INDEX IF NOT EXISTS task_events_task ON task_events(task_id, at)`);
 
+  // Presence beacons from the page: one row per focused minute and per input
+  // burst. Kept here rather than in the opt-in deep log so a usage query can
+  // read them with plain SQL; no foreign key — beacons outlive deleted chats.
+  db.run(sql`
+    CREATE TABLE IF NOT EXISTS user_activity (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      kind TEXT NOT NULL,
+      session_id TEXT,
+      cwd TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )
+  `);
+  db.run(sql`CREATE INDEX IF NOT EXISTS user_activity_created_at ON user_activity(created_at)`);
+
   db.run(sql`
     CREATE TABLE IF NOT EXISTS workspaces (
       cwd TEXT PRIMARY KEY,

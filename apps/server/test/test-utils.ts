@@ -46,6 +46,7 @@ export async function resetDb() {
     "flow_versions",
     "flow_drafts",
     "flow_templates",
+    "user_activity",
   ]) {
     db.run(sql`DELETE FROM ${sql.raw(table)}`);
   }

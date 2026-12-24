@@ -172,6 +172,17 @@ export const taskEvents = sqliteTable("task_events", {
     .$defaultFn(() => new Date()),
 });
 
+/** Client presence beacons: the tab stayed focused (`focus`) or the reader
+ *  touched input devices (`input`). Timestamps only — no key, coordinate or
+ *  value is ever sent, just which chat was in front of the reader. */
+export const userActivity = sqliteTable("user_activity", {
+  id: id(),
+  kind: text("kind").notNull(),
+  sessionId: text("session_id"),
+  cwd: text("cwd").notNull().default(""),
+  createdAt: createdAt(),
+});
+
 /** A folder that became a workspace: its orchestrator switches, flow and the
  *  port range the server hands out (the description itself is the text file
  *  `.acpio/workspace.md`, not a row). */

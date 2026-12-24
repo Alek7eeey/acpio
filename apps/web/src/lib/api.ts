@@ -96,6 +96,13 @@ export const api = {
   installAppUpdate: () => request<AppUpdateStateDto>("/api/app/update", { method: "POST" }),
   /** Hand the process over to the installed build (the page reloads itself after). */
   restartApp: () => request<{ ok: boolean }>("/api/app/restart", { method: "POST" }),
+  /** Presence beacon: keepalive so the last tick still rides out a closing tab. */
+  activity: (kind: "focus" | "input", sessionId: string | null, cwd: string | null) =>
+    request<{ ok: boolean }>("/api/activity", {
+      method: "POST",
+      body: JSON.stringify({ kind, sessionId: sessionId ?? undefined, cwd: cwd ?? undefined }),
+      keepalive: true,
+    }),
   getSettings: () => request<AppSettings>("/api/settings"),
   remoteAccessStatus: () =>
     request<{ required: boolean; unlocked: boolean }>("/api/remote-access"),

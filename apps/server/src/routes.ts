@@ -5,7 +5,7 @@ import type { Readable } from "node:stream";
 import { z, ZodError } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "./db/client.js";
-import { messages, messageParts, sessions } from "./db/schema.js";
+import { messages, messageParts, sessions, userActivity } from "./db/schema.js";
 import { defaultSessionTitle, errorMessage } from "@acpio/i18n";
 import type { BuiltinKeyMode, BuiltinProviderKind } from "@acpio/shared";
 import { BOARD_COLUMN_INSTRUCTIONS_MAX, BUILD_INFO, EDITOR_NAV_PLACEMENTS, EDITOR_SPLITS, EDITOR_THEMES, EDITOR_TOOL_SOURCES, FILE_OPEN_TARGETS, CONSOLE_TERMINAL_LIMITS, CUSTOM_AGENT_MAX, BUILTIN_EXTRA_INSTRUCTIONS_MAX, BUILTIN_MAX_OUTPUT_TOKENS_MAX, BUILTIN_TURN_RETRY_ATTEMPTS_MIN, BUILTIN_TURN_RETRY_ATTEMPTS_MAX, BUILTIN_THINKING_LIMIT_MAX, BUILTIN_BASH_TIMEOUT_SEC_MIN, BUILTIN_BASH_TIMEOUT_SEC_MAX, BUILTIN_COMPACTION_THRESHOLD_PERCENT_MIN, BUILTIN_COMPACTION_THRESHOLD_PERCENT_MAX, BUILTIN_KEEP_RECENT_PERCENT_MIN, BUILTIN_KEEP_RECENT_PERCENT_MAX, BUILTIN_MAX_SUMMARY_TOKENS_MAX, BUILTIN_PRUNE_TOOL_RESULTS_KEEP_LAST_MAX, CHAT_TITLE_MAX_LEN_MIN, CHAT_TITLE_MAX_LEN_MAX, isShellSession, canonicalCwd, normalizeBuiltinSubagents, normalizeSkillModes, BUILTIN_PRESET_MAX, normalizeBuiltinPresets, SHELL_SESSION_PROVIDER, titleFromTaskDescription, titleFromUserText, titleFromSlashCommand, BUILTIN_MAX_PROVIDER_KEYS, BUILTIN_MAX_KEY_LENGTH, BUILTIN_PROVIDER_KINDS, BUILTIN_KEY_MODES } from "@acpio/shared";
@@ -716,6 +716,25 @@ export async function registerRoutes(app: FastifyInstance) {
     // nothing else to tell the successor from the process it left behind.
     version: BUILD_INFO.released,
   }));
+
+  // Presence beacons from the page: the tab stayed focused or the reader
+  // touched keyboard/pointer/wheel. The body carries no content, and the row
+  // is stamped with the server's own clock.
+  app.post("/api/activity", async (req) => {
+    const body = z
+      .object({
+        kind: z.enum(["focus", "input"]),
+        sessionId: z.string().max(64).optional(),
+        cwd: z.string().max(4096).optional(),
+      })
+      .parse(req.body ?? {});
+    await db.insert(userActivity).values({
+      kind: body.kind,
+      sessionId: body.sessionId ?? null,
+      cwd: body.cwd ?? "",
+    });
+    return { ok: true };
+  });
 
   // One updater per process: the registry answer is cached for a quarter of an
   // hour, and the install it starts is the one the popup polls.
