@@ -913,6 +913,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
+  /** «Send now» for a message another chat put in this chat's server queue:
+   *  it goes before the turn that holds the chat today. */
+  deliverQueuedMessage: (id: string, messageId: string) =>
+    request<{ ok: boolean }>(
+      `/api/sessions/${id}/queue/${encodeURIComponent(messageId)}/deliver`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
   /** Server-side truth about a live turn; the DB status can lag behind it. */
   getLiveTurn: (id: string) =>
     request<{ running: boolean; waiting: boolean }>(`/api/sessions/${id}/turn`),

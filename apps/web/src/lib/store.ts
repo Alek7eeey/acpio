@@ -614,6 +614,13 @@ type AppState = {
    * end: `steer` stops the live turn, `afterStep` folds the text into it.
    */
   deliverQueuedPrompt: (id: string, delivery: PromptDelivery) => Promise<void>;
+  /**
+   * «Send now» for a message another chat left in this chat's server queue
+   * (`chat_send` / a turn-done note): it goes before the turn that holds the
+   * chat now — the live turn is interrupted, a parked question cancelled with
+   * it, as the arrow on the reader's own queued rows does.
+   */
+  deliverServerQueuedPrompt: (sessionId: string, messageId: string) => Promise<void>;
   drainPromptQueue: () => Promise<void>;
   /**
    * The skill a chat's prompts run as — `agent` sends the reader's words alone.
@@ -3883,6 +3890,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         promptQueue: [item, ...get().promptQueue.filter((q) => q.id !== id)],
         error: err instanceof Error ? err.message : String(err),
       });
+    }
+  },
+
+  async deliverServerQueuedPrompt(sessionId, messageId) {
+    set({ error: null });
+    try {
+      await api.deliverQueuedMessage(sessionId, messageId);
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
     }
   },
 

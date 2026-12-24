@@ -4122,6 +4122,75 @@ describe("prompt delivery while the agent is busy", () => {
     );
   });
 
+  // The orchestrator sat on a question to the human while its child chat's
+  // turn-done note waited in the server queue: answering was the only way to
+  // move the queue. «Send now» on that row hands the message over at once,
+  // interrupting the turn the question parks — the same as the arrow on the
+  // reader's own queued rows.
+  it("sends one server-queued message now, cancelling the question the chat is parked on", async () => {
+    await connectAgent();
+    const created = await app.inject({ method: "POST", url: "/api/sessions", payload: {} });
+    expect(created.statusCode).toBe(200);
+    const session = created.json();
+    runtimeSessionIds.push(session.id);
+    await waitForAcpSessionId(session.id);
+
+    // The turn parks on a question to the human.
+    await app.inject({
+      method: "POST",
+      url: `/api/sessions/${session.id}/prompt`,
+      payload: { text: "ASK:Переход|Переводить задачу?|Да,Нет" },
+    });
+    await waitForDetail(
+      session.id,
+      (d) => d.status === "waiting" && questionPart(d)?.payload.pending === true,
+    );
+
+    // A message queued behind the question (another chat's chat_send stands in
+    // the server queue the same way).
+    await app.inject({
+      method: "POST",
+      url: `/api/sessions/${session.id}/prompt`,
+      payload: { text: "сообщение из очереди" },
+    });
+    const queued = await waitForDetail(
+      session.id,
+      (d) => (d.queuedMessageIds?.length ?? 0) === 1,
+    );
+    const queuedId = queued.queuedMessageIds![0]!;
+    // While the question waits, the message must not reach the agent — that is
+    // the block the report is about.
+    await expect(
+      waitForDetail(
+        session.id,
+        (d) => textParts(d).some((t) => t.includes("echo: сообщение из очереди")),
+        1_200,
+      ),
+    ).rejects.toThrow(/condition not met/);
+
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/sessions/${session.id}/queue/${queuedId}/deliver`,
+      payload: {},
+    });
+    expect(res.statusCode).toBe(200);
+
+    const done = await waitForDetail(
+      session.id,
+      (d) =>
+        d.status === "idle" && textParts(d).some((t) => t.includes("echo: сообщение из очереди")),
+    );
+    // It left the queue and ran as its own turn — the same message, not a copy.
+    expect(done.queuedMessageIds ?? []).toEqual([]);
+    expect(
+      done.messages
+        .filter((m) => m.role === "user")
+        .map((m) => String(m.parts.find((p) => p.type === "text")?.payload.text ?? "")),
+    ).toEqual(["ASK:Переход|Переводить задачу?|Да,Нет", "сообщение из очереди"]);
+    // The question was cancelled with the turn, not left answerable forever.
+    expect(questionPart(done)?.payload.pending).toBe(false);
+  });
+
   it("leaves a message nobody rewrote without an edit stamp", async () => {
     await connectAgent();
     const created = await app.inject({ method: "POST", url: "/api/sessions", payload: {} });

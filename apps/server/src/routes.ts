@@ -68,6 +68,7 @@ import {
   answerPermission,
   answerQuestion,
   cancelPrompt,
+  deliverQueuedMessage,
   disposeRuntime,
   forgetSessionSlashCommands,
   getSessionSlashCommands,
@@ -3041,6 +3042,17 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post("/api/sessions/:id/cancel", async (req) => {
     const { id } = req.params as { id: string };
     await cancelPrompt(id);
+    return { ok: true };
+  });
+
+  /** «Send now» on a message another chat left in this chat's queue: it goes
+   *  before the turn that holds the chat today instead of waiting for it. */
+  app.post("/api/sessions/:id/queue/:messageId/deliver", async (req, reply) => {
+    const { id, messageId } = req.params as { id: string; messageId: string };
+    const detail = await getSessionDetail(id);
+    if (!detail) return reply.code(404).send({ error: "Not found" });
+    const delivered = await deliverQueuedMessage(id, messageId);
+    if (!delivered) return reply.code(409).send({ error: "Message is not queued" });
     return { ok: true };
   });
 

@@ -33,13 +33,16 @@ const DRAG_THRESHOLD_PX = 6;
  *
  * `incoming` are the prompts the server itself queued for this chat (another
  * chat's `chat_send` into a busy turn): they run before the reader's own
- * queued rows and only wait — the sender owns them.
+ * queued rows. The sender owns the text — no pencil, no delete, no reorder —
+ * but the arrow is the one action the reader may still take: send it now,
+ * before the turn that holds the chat (a parked question included).
  */
 export function PromptQueueBar({
   items,
   incoming = [],
   onEdit,
   editingId = null,
+  onDeliverIncoming,
 }: {
   items: ReadonlyArray<QueueItem>;
   /** Messages the server queued for this chat, oldest first. */
@@ -47,6 +50,8 @@ export function PromptQueueBar({
   onEdit: (item: QueueItem) => void;
   /** The row whose text the composer is holding right now. */
   editingId?: string | null;
+  /** «Send now» for a server-queued message: hand it over ahead of the turn. */
+  onDeliverIncoming?: (id: string) => void;
 }) {
   const t = useT();
   const deliverQueuedPrompt = useAppStore((s) => s.deliverQueuedPrompt);
@@ -146,6 +151,25 @@ export function PromptQueueBar({
             <span className={styles.queueItemText} title={item.text}>
               {item.text}
             </span>
+            {onDeliverIncoming ? (
+              <button
+                type="button"
+                className={`${styles.queueItemBtn} ${styles.queueItemBtnSend}`}
+                title={t("chat.queueDeliverySteer")}
+                aria-label={t("chat.queueDeliverySteer")}
+                onClick={() => onDeliverIncoming(item.id)}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="M12 19V5M12 5l-6 6M12 5l6 6"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
           </div>
         ))}
         {items.map((item) => {

@@ -5243,6 +5243,7 @@ function ChatThread() {
     bind?.sessionId ? (s.inflightBySession?.[bind.sessionId] ?? 0) : s.inflight,
   );
   const sendQueuedPromptNow = useAppStore((s) => s.sendQueuedPromptNow);
+  const deliverServerQueuedPrompt = useAppStore((s) => s.deliverServerQueuedPrompt);
   const updateQueuedPrompt = useAppStore((s) => s.updateQueuedPrompt);
   const [text, setText] = useState("");
   const textRef = useRef(text);
@@ -8923,6 +8924,9 @@ function ChatThread() {
               incoming={queuedRows}
               onEdit={beginQueueEdit}
               editingId={editingQueueId}
+              onDeliverIncoming={(id) => {
+                if (composerSessionId) void deliverServerQueuedPrompt(composerSessionId, id);
+              }}
             />
           )}
           <div className={styles.composerStatusSlot} aria-live="polite">

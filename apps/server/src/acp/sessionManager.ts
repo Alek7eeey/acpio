@@ -4827,6 +4827,8 @@ async function applyDeferredRestart(rt: SessionRuntime) {
   }
 }
 
+type QueuedTurn = SessionRuntime["turnQueue"][number];
+
 /** Start the next FIFO-queued turn, if any (after the current turn finished). */
 async function dequeueTurn(rt: SessionRuntime) {
   // A runtime that was torn down has no queue left to drain: its chat is gone
@@ -4848,6 +4850,11 @@ async function dequeueTurn(rt: SessionRuntime) {
   const next = rt.turnQueue.shift();
   if (!next) return;
   broadcastQueue(rt);
+  await startQueuedTurn(rt, next);
+}
+
+/** Run one queued turn already taken out of the queue; the caller broadcast the queue. */
+async function startQueuedTurn(rt: SessionRuntime, next: QueuedTurn) {
   // Claim synchronously across the awaits below — otherwise an autonomous
   // update arriving in the gap sees an idle runtime and adopts a turn that the
   // queued runTurn is about to start (two turns, one runtime).
@@ -4871,6 +4878,43 @@ async function dequeueTurn(rt: SessionRuntime) {
       void dequeueTurn(rt);
     }
   }
+}
+
+/**
+ * Deliver one queued message now instead of waiting for the turn it stands
+ * behind — the «send now» arrow on the composer's queue bar, for a message
+ * another chat left in this chat's server queue (`chat_send` / a chat's
+ * turn-done note). The live turn is interrupted the same way a reader's own
+ * queued request is: a question the chat is parked on is cancelled with it.
+ * Only this message goes first; everything queued behind it keeps its place.
+ * Returns false when the message is not waiting in the queue (already started,
+ * or a steer is already taking the runtime).
+ */
+export async function deliverQueuedMessage(sessionId: string, messageId: string): Promise<boolean> {
+  const rt = runtimes.get(sessionId);
+  if (!rt || rt.disposing) return false;
+  // Someone else is already interrupting the turn for their own message: two
+  // starters would run two turns on one runtime.
+  if (rt.steerWaiting) return false;
+  const idx = rt.turnQueue.findIndex((q) => q.userMessageId === messageId);
+  if (idx < 0) return false;
+  const [item] = rt.turnQueue.splice(idx, 1);
+  broadcastQueue(rt);
+  if (rt.running || rt.pending.size > 0) {
+    rt.steerWaiting = true;
+    try {
+      await stopLiveTurn(rt, true);
+    } finally {
+      rt.steerWaiting = false;
+    }
+  }
+  if (rt.restartOnIdle) {
+    rt.restartOnIdle = false;
+    await applyDeferredRestart(rt);
+  }
+  // Not awaited: the request answers now and the turn streams into the chat.
+  void startQueuedTurn(rt, item);
+  return true;
 }
 
 export async function cancelPrompt(

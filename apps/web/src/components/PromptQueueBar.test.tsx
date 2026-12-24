@@ -136,6 +136,26 @@ describe("PromptQueueBar", () => {
     expect(order()).toEqual(["Second queued", "Third queued"]);
   });
 
+  // A message another chat left in this chat's server queue is not the reader's
+  // to rewrite or reorder, but the arrow still sends it now — before the turn
+  // that holds the chat (a parked question included).
+  it("sends a server-queued message now from its own arrow", async () => {
+    const delivered: string[] = [];
+    render(
+      <I18nProvider>
+        <PromptQueueBar
+          items={[]}
+          incoming={[{ id: "m1", text: "сообщение другого чата", label: "chat baf73f2" }]}
+          onEdit={noop}
+          onDeliverIncoming={(id) => delivered.push(id)}
+        />
+      </I18nProvider>,
+    );
+    const row = screen.getByText("сообщение другого чата").closest("[data-queue-id]") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button"));
+    expect(delivered).toEqual(["m1"]);
+  });
+
   it("moves a request to the slot it is dragged to", async () => {
     const { container } = renderBar();
     const rowOf = (id: string) => container.querySelector(`[data-queue-id="${id}"]`) as HTMLElement;
