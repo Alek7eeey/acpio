@@ -114,6 +114,47 @@ describe("board workspaces", () => {
     expect(mine.leadSessionId).toBe(card.id);
   });
 
+  it("lists the task's own context documents and hides the agent's scratch", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Документы");
+    const other = await newCard(boardId, cwd, "Источник");
+    const dir = boardWs.contextDirFor(card.id);
+    // Real documents alongside what the agent dumped: a tmp/ of logs and
+    // benchmark output, stray patches at the root, feedback sidecars by reports.
+    fs.mkdirSync(path.join(dir, "reports", "shots"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "tmp", "nested"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "reports", "review.md"), "# Отчёт\n", "utf8");
+    fs.writeFileSync(path.join(dir, "reports", "review.feedback.md"), "# Замечания\n", "utf8");
+    fs.writeFileSync(path.join(dir, "reports", "shots", "a.png"), "png", "utf8");
+    fs.writeFileSync(path.join(dir, "notes", "note.md"), "заметка", "utf8");
+    fs.writeFileSync(path.join(dir, "tmp", "analysis.json"), "{}", "utf8");
+    fs.writeFileSync(path.join(dir, "tmp", "nested", "bench.log"), "log", "utf8");
+    fs.writeFileSync(path.join(dir, "copy-corpus.ps1"), "script", "utf8");
+    fs.writeFileSync(path.join(dir, "parked.patch"), "patch", "utf8");
+    await boardWs.linkTaskFrom(other.id, card.id);
+
+    const res = await app.inject({ method: "GET", url: `/api/tasks/${card.id}` });
+    expect(res.statusCode).toBe(200);
+    const dto = res.json() as TaskDetailDto;
+    expect(dto.context.map((f) => f.path)).toEqual([
+      "brief.md",
+      "flow.md",
+      "notes/note.md",
+      "reports/review.md",
+      "reports/shots/a.png",
+    ]);
+
+    const linked = await app.inject({ method: "GET", url: `/api/tasks/${other.id}` });
+    const linkedDto = linked.json() as TaskDetailDto;
+    expect(linkedDto.context.find((f) => f.path === `from/${card.id}/`)).toMatchObject({
+      link: true,
+      title: "Документы",
+    });
+  });
+
   it("a human move takes a human gate and appends a chat-node event", async () => {
     const cwd = path.join(tmp, "ws");
     fs.mkdirSync(cwd, { recursive: true });

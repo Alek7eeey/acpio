@@ -165,12 +165,18 @@ export function listTaskFrom(taskId: string): string[] {
 
 /** The task's context folder as a flat list: a file per row, a junction
  *  (`from/<id>`) with `link: true` and the title of the task it points at. The
- *  task card pane reads it; nothing here writes. */
+ *  task card pane reads it; nothing here writes.
+ *
+ *  Only the task's own documents are listed: brief.md, flow.md, reports/,
+ *  notes/ and the from/ links. The rest of the folder (a `tmp/` of logs and
+ *  benchmarks, stray patches at the root — 600 files on one task) is the
+ *  agent's scratchpad and stays out of the card. */
 export async function listContextFiles(
   taskId: string,
   maxDepth = 4,
 ): Promise<Array<{ path: string; size: number; link: boolean; title?: string }>> {
   const out: Array<{ path: string; size: number; link: boolean; title?: string }> = [];
+  const root = contextDirFor(taskId);
   const walk = (dir: string, rel: string, depth: number): void => {
     let entries: fs.Dirent[];
     try {
@@ -179,6 +185,7 @@ export async function listContextFiles(
       return;
     }
     for (const entry of entries) {
+      if (/\.feedback\.md$/i.test(entry.name)) continue;
       const abs = path.join(dir, entry.name);
       const relPath = rel ? `${rel}/${entry.name}` : entry.name;
       let stat: fs.Stats;
@@ -196,7 +203,19 @@ export async function listContextFiles(
       }
     }
   };
-  walk(contextDirFor(taskId), "", 0);
+  for (const name of ["brief.md", "flow.md"]) {
+    try {
+      const stat = fs.lstatSync(path.join(root, name));
+      if (stat.isFile()) out.push({ path: name, size: stat.size, link: false });
+    } catch {
+      /* not written yet */
+    }
+  }
+  walk(path.join(root, "reports"), "reports", 0);
+  walk(path.join(root, "notes"), "notes", 0);
+  for (const name of listJunctionIds(path.join(root, "from"))) {
+    out.push({ path: `from/${name}/`, size: 0, link: true });
+  }
   out.sort((a, b) => a.path.localeCompare(b.path));
   const fromIds = out
     .filter((f) => f.link && f.path.startsWith("from/"))
