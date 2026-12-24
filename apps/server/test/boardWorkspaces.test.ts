@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { FlowBody, FlowTemplateDto, SessionDto, TaskDetailDto, WorkspaceDto, WsServerEvent } from "@acpio/shared";
 import { buildApp, useResetDb } from "./test-utils.js";
@@ -15,7 +16,13 @@ import { sessions as sessionsTable } from "../src/db/schema.js";
 import { disposeRuntime } from "../src/acp/sessionManager.js";
 import * as boardWs from "../src/services/boardWorkspaces.js";
 import { enrichBoardCards } from "../src/services/boardCards.js";
-import { claimBoardTaskTurn, listBoardSessions, updateSession } from "../src/services/sessions.js";
+import {
+  claimBoardTaskTurn,
+  createSession,
+  listBoardSessions,
+  updateSession,
+} from "../src/services/sessions.js";
+import { ensureSchema } from "../src/db/ensureSchema.js";
 import { addWsClient } from "../src/services/wsHub.js";
 
 let app: FastifyInstance;
@@ -688,10 +695,47 @@ describe("board workspaces", () => {
       { id: lead.id, title: "Оркестратор", state: "open", stage: null },
       { id: other.id, title: "Вторая", state: "open", stage: "Аналитика и план" },
     ]);
+    // The lead chat belongs to a task of its own, so it is not among this
+    // task's chats — the card pane names it above them, and needs it here.
+    expect(detail.chats.map((c) => c.id)).toContain(lead.id);
     const own = (
       await app.inject({ method: "GET", url: `/api/tasks/${lead.id}` })
     ).json() as TaskDetailDto;
     expect(own.orchestratorTasks?.map((row) => row.id)).toEqual([lead.id, other.id]);
+  });
+
+  // A task the orchestrator creates lives in the orchestrator's card, not as a
+  // card of its own: the card session such a task used to be born with is
+  // dropped by the one-time migration.
+  it("drops the card session of a task the orchestrator created", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const lead = await newCard(boardId, cwd, "Оркестратор");
+    const legacy = await createSession({
+      title: "Задача оркестратора",
+      provider: "builtin",
+      cwd,
+      mode: "agent",
+      boardId,
+    });
+    const task = await boardWs.createTask({
+      id: legacy.id,
+      boardId,
+      cwd,
+      title: legacy.title,
+      leadSessionId: lead.id,
+      createdBySessionId: lead.id,
+    });
+    await boardWs.tagSession(legacy.id, { taskId: task.id });
+
+    db.run(sql`PRAGMA user_version = 3`);
+    await ensureSchema();
+
+    expect((await listBoardSessions(boardId)).map((c) => c.id)).toEqual([lead.id]);
+    expect(await boardWs.getTask(task.id)).not.toBeNull();
+    expect(await boardWs.taskChatIds(task.id)).not.toContain(legacy.id);
   });
 
   it("the row a card is handed in carries its orchestrator chips from the start", async () => {

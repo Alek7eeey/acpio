@@ -112,6 +112,12 @@ const boardScrollByBoard: Record<string, BoardScrollState> = {};
  */
 const boardOriginByBoard: Record<string, string> = {};
 
+/**
+ * The task the card pane shows: a board card, or a task the orchestrator keeps
+ * in its own card — one with no card of its own on the board.
+ */
+type TaskPeek = { taskId: string; title: string; cwd: string; card: SessionDto | null };
+
 /** Frames a lane that is still too short for the saved offset is given. */
 const RESTORE_FRAMES = 10;
 
@@ -1876,20 +1882,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const [taskMenuPos, setTaskMenuPos] = useState<{ x: number; y: number } | null>(null);
   const { tip: shareTip, shareLink } = useShareLinkTip();
   /** The task whose card pane is open. */
-  const [peek, setPeek] = useState<SessionDto | null>(null);
-  // `/board/<id>?task=<taskId>` is the door from a task's chat: the board opens
-  // that card's pane (stage, env, chats) and drops the param, so a reload does
-  // not open it again.
-  useEffect(() => {
-    const want = searchParams.get("task");
-    if (!want) return;
-    const card = tasks.find((item) => item.id === want || item.taskId === want);
-    if (!card) return;
-    const next = new URLSearchParams(searchParams);
-    next.delete("task");
-    setSearchParams(next, { replace: true });
-    setPeek(card);
-  }, [tasks, searchParams, setSearchParams]);
+  const [peek, setPeek] = useState<TaskPeek | null>(null);
   /** A folder's context menu (rail row, board lane head, folders dialog row). */
   const [folderMenu, setFolderMenu] = useState<
     ({ cwd: string; where: FolderSpot } & { x: number; y: number }) | null
@@ -2099,6 +2092,24 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     if (!boardId) return;
     void refreshBoardSessions(boardId).finally(() => setTasksReady(true));
   }, [boardId, refreshBoardSessions]);
+
+  // `/board/<id>?task=<taskId>` is the door from a task's chat: the board opens
+  // that task's pane (stage, env, chats) and drops the param, so a reload does
+  // not open it again. A task the orchestrator keeps in its own card has no
+  // card on the board; the pane opens it by its id all the same.
+  useEffect(() => {
+    const want = searchParams.get("task");
+    if (!want) return;
+    const card = tasks.find((item) => item.id === want || item.taskId === want);
+    const next = new URLSearchParams(searchParams);
+    next.delete("task");
+    setSearchParams(next, { replace: true });
+    setPeek(
+      card
+        ? { taskId: card.taskId ?? card.id, title: card.title, cwd: card.cwd, card }
+        : { taskId: want, title: "", cwd: "", card: null },
+    );
+  }, [tasks, searchParams, setSearchParams]);
 
   // A reconnect re-reads this board's tasks along with the rest of the
   // server-owned state; the store cannot tell which board is on screen from the
@@ -3476,7 +3487,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
    */
   const openTaskPeek = (task: SessionDto) => {
     setTaskMenu(null);
-    setPeek(task);
+    setPeek({ taskId: task.taskId ?? task.id, title: task.title, cwd: task.cwd, card: task });
   };
 
   /**
@@ -5360,30 +5371,36 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
 
       {peek ? (
         <BoardTaskPeek
-          key={peek.taskId ?? peek.id}
-          taskId={peek.taskId ?? peek.id}
+          key={peek.taskId}
+          taskId={peek.taskId}
           fallbackTitle={peek.title}
           fallbackCwd={peek.cwd}
-          onOpen={() => {
-            const task = peek;
+          onOpen={(chatId) => {
+            const target = peek;
             setPeek(null);
-            void openTask(task);
+            // A card's chat is opened the way its card opens it (a draft for
+            // a task that never started, the lead chat for a card led by an
+            // orchestrator); a task with no card has no chat of its own — the
+            // pane names the chat that owns it.
+            if (target.card) void openTask(target.card);
+            else {
+              navigate("/chat");
+              void selectSession(chatId);
+            }
           }}
           onClose={() => setPeek(null)}
           onSelectTask={(nextTaskId) => {
-            const pick = () =>
+            // A task kept in the orchestrator's card has no card of its own on
+            // the board; the pane opens it by its id either way.
+            const card =
               useAppStore
                 .getState()
-                .boardSessions.find((c) => (c.taskId ?? c.id) === nextTaskId);
-            const next = pick();
-            if (next) {
-              setPeek(next);
-            } else if (boardId) {
-              void refreshBoardSessions(boardId).then(() => {
-                const fresh = pick();
-                if (fresh) setPeek(fresh);
-              });
-            }
+                .boardSessions.find((c) => (c.taskId ?? c.id) === nextTaskId) ?? null;
+            setPeek(
+              card
+                ? { taskId: card.taskId ?? card.id, title: card.title, cwd: card.cwd, card }
+                : { taskId: nextTaskId, title: "", cwd: "", card: null },
+            );
           }}
           onTaskChanged={() => {
             if (boardId) void refreshBoardSessions(boardId);

@@ -504,6 +504,26 @@ export async function ensureSchema() {
     db.run(sql`PRAGMA user_version = 3`);
   }
 
+  // A task the orchestrator creates lives in the orchestrator's card, not as a
+  // card of its own on the board. The card session such a task used to be born
+  // with is dropped when nobody wrote into it; one that carries messages stays
+  // as a plain chat instead of a board card.
+  const v4 = db.get(sql`PRAGMA user_version`) as { user_version?: number } | undefined;
+  if ((v4?.user_version ?? 0) < 4) {
+    db.run(sql`
+      DELETE FROM sessions
+      WHERE board_id IS NOT NULL
+        AND id IN (SELECT id FROM board_tasks WHERE created_by_session_id IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = sessions.id)
+    `);
+    db.run(sql`
+      UPDATE sessions SET board_id = NULL, board_column_id = NULL
+      WHERE board_id IS NOT NULL
+        AND id IN (SELECT id FROM board_tasks WHERE created_by_session_id IS NOT NULL)
+    `);
+    db.run(sql`PRAGMA user_version = 4`);
+  }
+
   // Accounts were never wired — this is a single-user local install — so the
   // two tables only gathered dust in every dump. Drop them from databases that
   // already carry them; auth_sessions goes first, it references users.

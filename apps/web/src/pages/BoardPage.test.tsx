@@ -2992,6 +2992,50 @@ describe("BoardPage card chat peek", () => {
 
     await waitFor(() => expect(apiMock.releaseWorkspaceEnv).toHaveBeenCalledWith("f3dkhg", "used"));
   });
+
+  // A task the orchestrator created has no card of its own on the board: the
+  // pane of the orchestrator's card opens it by its id, not from the card list.
+  it("switches the pane to a task the orchestrator keeps in its own card", async () => {
+    useAppStore.setState({ boardSessions: [ran] });
+    const first: TaskDetailDto = {
+      ...detail,
+      task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
+      chats: [{ ...ran, id: "c1", nodeId: null, title: "Orchestrator" }],
+      orchestratorTasks: [
+        { id: "t1", title: "Fix the login bug", state: "open", stage: null },
+        { id: "t9", title: "Kept in the orchestrator's card", state: "open", stage: null },
+      ],
+    };
+    const second: TaskDetailDto = {
+      ...detail,
+      task: {
+        ...detail.task,
+        id: "t9",
+        title: "Kept in the orchestrator's card",
+        leadSessionId: "c1",
+      },
+      chats: [{ ...ran, id: "c1", nodeId: null, title: "Orchestrator" }],
+    };
+    apiMock.getTask.mockResolvedValueOnce(first);
+    apiMock.getTask.mockResolvedValueOnce(second);
+    renderBoard();
+
+    fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
+    );
+    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
+    await userEvent.click(
+      await within(pane).findByRole("button", { name: /Kept in the orchestrator's card/ }),
+    );
+
+    await waitFor(() => expect(apiMock.getTask).toHaveBeenCalledWith("t9"));
+    const next = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
+    expect(next.getAttribute("data-task-id")).toBe("t9");
+    await waitFor(() =>
+      expect(within(next).getByText("Kept in the orchestrator's card")).toBeTruthy(),
+    );
+  });
 });
 
 describe("BoardPage add-task placeholder style", () => {

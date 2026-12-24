@@ -1,5 +1,4 @@
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import {
@@ -2675,13 +2674,11 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       const limits = await boardWs.orchestratorLimits(t.cwd, sessionId);
       if (!limits.ok) throw new Error(limits.error);
       // The new task is led by its own orchestrator in the workspace root — the
-      // same folder this chat works in, not another task's env clone.
-      const cardCwd = t.cwd;
-      const cardId = randomUUID();
+      // same folder this chat works in, not another task's env clone. It gets
+      // no board card: it lives in this orchestrator's card and chat.
       const newTask = await boardWs.createTask({
-        id: cardId,
         boardId: t.boardId,
-        cwd: cardCwd,
+        cwd: t.cwd,
         title,
         description: brief,
         leadSessionId: sessionId,
@@ -2689,23 +2686,11 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
         sourceTaskId: t.id,
         from: Array.isArray(params.from) ? params.from.map(String) : undefined,
       });
-      const card = await createSession({
-        id: cardId,
-        title,
-        provider: self.provider,
-        cwd: cardCwd,
-        mode: "agent",
-        boardId: t.boardId,
-        taskDescription: brief,
-        ...(self.model ? { model: self.model } : {}),
-      });
-      await boardWs.tagSession(card.id, { taskId: newTask.id });
       await boardWs.writeFlowMd(newTask.id);
       await boardWs.linkOrchestratorTask(self.cwd, newTask.id);
       return {
         taskId: newTask.id,
-        cardId: card.id,
-        text: `Задача ${newTask.id} («${title}») заведена на доске, карточка ${card.id}. Контекст — ${boardWs.contextRelPath(cardCwd, newTask.id)}. Ведёт её этот чат; чаты задачи — spawn_chat, стадии — stage_move.`,
+        text: `Задача ${newTask.id} («${title}») заведена в карточке этого оркестратора. Контекст — ${boardWs.contextRelPath(t.cwd, newTask.id)}. Ведёт её этот чат; чаты задачи — spawn_chat, стадии — stage_move.`,
       };
     }
     case "task_list": {

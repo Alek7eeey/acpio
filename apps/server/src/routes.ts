@@ -1720,7 +1720,12 @@ export async function registerRoutes(app: FastifyInstance) {
     const task = await boardWs.getTask(id);
     if (!task) return reply.code(404).send({ error: "Not found" });
     const chatIds = await boardWs.taskChatIds(id);
-    const chats = chatIds.length ? await listSessionsByIds(chatIds) : [];
+    // The lead chat is the orchestrator the card pane names above its chat
+    // list: it belongs to a task of its own (or to no task), so it is not
+    // among this task's chats unless the card's own chat leads the task.
+    const leadIds =
+      task.leadSessionId && !chatIds.includes(task.leadSessionId) ? [task.leadSessionId] : [];
+    const chats = chatIds.length || leadIds.length ? await listSessionsByIds([...chatIds, ...leadIds]) : [];
     const [events, env, flow, workspace, context, ports] = await Promise.all([
       boardWs.listEvents(id),
       boardWs.taskEnv(id),
