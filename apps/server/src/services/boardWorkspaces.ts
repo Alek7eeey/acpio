@@ -1257,6 +1257,19 @@ export async function leaseEnv(
   if (!task) return { ok: false, error: `задачи ${taskId} нет` };
   if (task.state === "closed") return { ok: false, error: "задача закрыта" };
   const cwd = task.cwd;
+  // A task may already hold one: the server rents an env when the work begins
+  // (`claimTaskEnv`), and the orchestrator's `lease_env` then only names it.
+  // A fresh env still reads as created — the chat has to clone into it.
+  const held = await taskEnv(taskId);
+  if (held) {
+    const leases = await listTaskLeases(taskId);
+    return {
+      ok: true,
+      env: held,
+      reused: held.state !== "new",
+      leases: leases.map(({ kind, value }) => ({ kind, value })),
+    };
+  }
   const free = await db
     .select()
     .from(workspaceEnvs)
@@ -1296,6 +1309,24 @@ export async function leaseEnv(
     .returning();
   writeEnvManifest(cwd, `${envId}.md`, renderEnvManifest({ envId, workspace: cwd, taskId }));
   return { ok: true, env: mapEnv(envRow), reused: false, leases };
+}
+
+/**
+ * Rent the task's environment when its chat starts work — called on the first
+ * claimed turn of a task chat, so the env is held from the moment the card
+ * starts and not only when the model remembers to call `lease_env`. Idempotent:
+ * a task holding an env keeps it. Null for a plain chat; errors (no free ports)
+ * are the caller's to swallow — a turn must not fail over the pool.
+ */
+export async function claimTaskEnv(sessionId: string): Promise<WorkspaceEnvDto | null> {
+  const [row] = await db
+    .select({ taskId: sessions.taskId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (!row?.taskId) return null;
+  const res = await leaseEnv(row.taskId);
+  return res.ok ? res.env : null;
 }
 
 /** Return an env to the pool: task link dropped, its `.acpio/context` gone,

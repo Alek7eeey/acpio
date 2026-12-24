@@ -112,6 +112,45 @@
   overflow: hidden;
 }
 
+/* The question's own buttons, bottom-right: a reader who came to look at the
+   file answers it here instead of closing the viewer and going back to the card. */
+.actions {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-secondary);
+}
+
+.action,
+.actionPrimary {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.actionPrimary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.actionPrimary:hover {
+  filter: brightness(1.08);
+}
+
 @media (max-width: 640px) {
   .overlay {
     padding: 0;

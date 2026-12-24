@@ -44,6 +44,7 @@ export function FileViewer({
   feedback,
   initialFeedbackOn = false,
   onFeedbackChanged,
+  actions,
 }: {
   file: ViewerFile;
   onClose: () => void;
@@ -52,6 +53,11 @@ export function FileViewer({
   /** Opened straight into the comments mode (from the editor's «Замечания»). */
   initialFeedbackOn?: boolean;
   onFeedbackChanged?: (journal: FeedbackJournalDto) => void;
+  /**
+   * The question the file was opened from: its options sit bottom-right and
+   * answer it in one click — the same answer the chat card's Send sends.
+   */
+  actions?: { options: Array<{ id: string; label: string }>; onChoose: (optionId: string) => void };
 }) {
   const t = useT();
   const markdown = viewerKindOf(file) === "markdown";
@@ -140,6 +146,20 @@ export function FileViewer({
             review={viewerKindOf(file) === "markdown" ? review : undefined}
           />
         </div>
+        {actions && actions.options.length > 0 ? (
+          <footer className={styles.actions}>
+            {actions.options.map((opt, index) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={index === 0 ? styles.actionPrimary : styles.action}
+                onClick={() => actions.onChoose(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </footer>
+        ) : null}
       </div>
     </div>
   );

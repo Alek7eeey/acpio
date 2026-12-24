@@ -28,6 +28,15 @@
 //                                  and waits for the client's decision
 //   prompt starting with "ELICIT:" → issues elicitation/create (form mode),
 //                                  waits, then echoes the answer back
+//   prompt starting with "SAY:<text>" → answers with exactly that text (the
+//                                  orchestrator's own words in the chat, driven
+//                                  by an internal prompt that leaves no bubble)
+//   prompt starting with "ELICIT-ASK:<prompt>|<opt;opt>[|<review path>]"
+//                                  (`;` between options: a label may carry a comma)
+//                                → the approval card the builtin orchestrator's
+//                                  ask_human draws: one question with options,
+//                                  the file to read first (acpio.review), and
+//                                  the picked label read back as the answer
 //   prompt starting with "ASK:<title>|<prompt>|<opt,opt>" → issues
 //                                  session/ask_question with those choices and
 //                                  waits for the answer (the inline question
@@ -479,6 +488,65 @@ async function handle(method, params, id) {
         });
         const answer = await waitForResponse(requestId);
         return { stopReason: "end_turn", questionAnswer: answer };
+      }
+      if (text.startsWith("SAY:")) {
+        notify("session/update", {
+          sessionId: params.sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            messageId: `say-${nextSession++}`,
+            content: { type: "text", text: text.slice("SAY:".length).trim() },
+          },
+        });
+        return { stopReason: "end_turn" };
+      }
+      if (text.startsWith("ELICIT-ASK:")) {
+        // The approval card the builtin orchestrator's `ask_human` draws: one
+        // question with options, the file the answer is about, and the picked
+        // label read back — the flow's human step, without a model.
+        const [prompt = "", options = "", review = ""] = (text.split("\n")[0] ?? text)
+          .slice("ELICIT-ASK:".length)
+          .split("|");
+        const choices = options
+          .split(";")
+          .map((label) => label.trim())
+          .filter(Boolean);
+        const requestId = `elicit-ask-${nextSession++}-${Date.now()}`;
+        write({
+          jsonrpc: "2.0",
+          id: requestId,
+          method: "elicitation/create",
+          params: {
+            sessionId: params.sessionId,
+            mode: "form",
+            message: prompt.trim(),
+            requestedSchema: {
+              type: "object",
+              properties: {
+                answer: {
+                  type: "string",
+                  title: prompt.trim(),
+                  oneOf: choices.map((label, i) => ({ const: `opt-${i}`, title: label })),
+                },
+                answer__other: { type: "string", title: "Other" },
+              },
+              required: ["answer"],
+            },
+            ...(review.trim() ? { acpio: { review: review.trim() } } : {}),
+          },
+        });
+        const reply = await waitForResponse(requestId);
+        const picked = String(reply?.content?.answer ?? "");
+        const label = choices[Number(picked.replace("opt-", ""))] ?? picked;
+        notify("session/update", {
+          sessionId: params.sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            messageId: `elicit-ask-${nextSession++}`,
+            content: { type: "text", text: `Принял: ${label}` },
+          },
+        });
+        return { stopReason: "end_turn" };
       }
       if (text.startsWith("ELICIT:")) {
         const requestId = `elicit-${nextSession++}-${Date.now()}`;

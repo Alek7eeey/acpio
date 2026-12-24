@@ -1291,6 +1291,7 @@ export const en = {
     planProblem: "Problem",
     planSolution: "Solution",
     openPlan: "Open plan",
+    openFile: "Open file",
   },
   modes: {
     label: "Mode",

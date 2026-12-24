@@ -2223,6 +2223,7 @@ function QuestionPartView({ part, sessionId }: { part: MessagePartDto; sessionId
       <ChatQuestionPrompt
         embedded
         payload={payload}
+        sessionId={sessionId}
         onAnswer={(result) => void answerQuestionFor(sessionId, requestId, result)}
       />
     );
@@ -7680,8 +7681,14 @@ function ChatThread() {
     return (activeSession?.queuedMessageIds ?? []).flatMap((id) => {
       const m = byId.get(id);
       if (!m) return [];
+      const text = messagePlainText(m);
+      // A harness note waiting its turn — a stage chat finished, a background
+      // job settled — is not a request the reader queued: it sat in the bar as
+      // their own line under a pending question card, while the transcript
+      // draws it as its own card once it wakes the chat.
+      if (m.role === "user" && (parseChatDoneNote(text) || parseBackgroundJobNote(text))) return [];
       const origin = m.origin ?? "human";
-      return [{ id: m.id, text: messagePlainText(m), label: origin === "human" ? "" : originLabel(origin) }];
+      return [{ id: m.id, text, label: origin === "human" ? "" : originLabel(origin) }];
     });
   }, [activeSession?.messages, activeSession?.queuedMessageIds]);
 
@@ -10073,16 +10080,24 @@ export function ChatPage() {
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const selectSession = useAppStore((s) => s.selectSession);
   const taskPaneId = useAppStore((s) => s.taskPaneId);
-  const taskPaneReport = useAppStore((s) => s.taskPaneReport);
-  const consumeTaskReport = useAppStore((s) => s.consumeTaskReport);
+  const reportView = useAppStore((s) => s.reportView);
+  const closeReportView = useAppStore((s) => s.closeReportView);
+  const answerQuestionFor = useAppStore((s) => s.answerQuestionFor);
   const openTaskPane = useAppStore((s) => s.openTaskPane);
   const closeTaskPane = useAppStore((s) => s.closeTaskPane);
   const taskPaneTitle = useAppStore((s) =>
     s.taskPaneId ? s.activeSession?.tasks?.find((x) => x.id === s.taskPaneId)?.title : undefined,
   );
-  // The card pane belongs to the chat it was opened over: leaving the page or
-  // switching chats drops it, so the next chat starts as it was.
-  useEffect(() => closeTaskPane, [closeTaskPane, activeSessionId]);
+  // The card pane and the report belong to the chat they were opened over:
+  // leaving the page or switching chats drops them, so the next chat starts as
+  // it was.
+  useEffect(
+    () => () => {
+      closeTaskPane();
+      closeReportView();
+    },
+    [closeTaskPane, closeReportView, activeSessionId],
+  );
   const setFocusMessageId = useAppStore((s) => s.setFocusMessageId);
   const collapseToSinglePane = useAppStore((s) => s.collapseToSinglePane);
   const slots = desktop && splitSetting && paneIds.length > 1 ? paneIds : [activeSessionId];
@@ -10162,8 +10177,6 @@ export function ChatPage() {
           key={taskPaneId}
           taskId={taskPaneId}
           fallbackTitle={taskPaneTitle}
-          initialReportPath={taskPaneReport}
-          onInitialReportOpened={consumeTaskReport}
           onSelectTask={openTaskPane}
           onOpen={(chatId) => {
             closeTaskPane();
@@ -10172,6 +10185,41 @@ export function ChatPage() {
           onClose={closeTaskPane}
         />
       ) : null}
+      {reportView
+        ? createPortal(
+            <FileViewer
+              file={{
+                name: reportView.path,
+                url: `/api/tasks/${encodeURIComponent(reportView.taskId)}/context-file?path=${encodeURIComponent(reportView.path)}`,
+              }}
+              onClose={closeReportView}
+              feedback={{ kind: "task", taskId: reportView.taskId, path: reportView.path }}
+              // Opened from the question card: the reader came to look at the
+              // file before answering, so remarks are on at once and the card's
+              // own options sit bottom-right — one click answers and closes.
+              initialFeedbackOn={reportView.answer !== null}
+              actions={
+                reportView.answer
+                  ? {
+                      options: reportView.answer.options,
+                      onChoose: (optionId) => {
+                        const answer = reportView.answer;
+                        if (!answer) return;
+                        void answerQuestionFor(answer.sessionId, answer.requestId, {
+                          outcome: {
+                            outcome: "answered",
+                            answers: [{ questionId: answer.questionId, selectedOptionIds: [optionId] }],
+                          },
+                        });
+                        closeReportView();
+                      },
+                    }
+                  : undefined
+              }
+            />,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

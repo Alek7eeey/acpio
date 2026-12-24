@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { I18nProvider } from "../lib/i18n";
+import { useAppStore } from "../lib/store";
 import { ChatQuestionPrompt, type QuestionPromptPayload } from "./ChatQuestionPrompt";
 import styles from "./ChatInlinePrompt.module.css";
 
@@ -22,6 +23,7 @@ beforeEach(() => {
 
 afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  useAppStore.setState({ activeSession: null, taskPaneId: null, reportView: null });
   cleanup();
 });
 
@@ -166,5 +168,208 @@ describe("ChatQuestionPrompt", () => {
         answers: [{ questionId: "answer", selectedOptionIds: ["approve"] }],
       },
     });
+  });
+
+  it("opens the reviewed file in the task's viewer without answering the question", () => {
+    useAppStore.setState({
+      activeSession: { id: "s1", cwd: "/w", taskId: "t1", messages: [] } as never,
+    });
+    const onAnswer = vi.fn();
+    render(
+      <I18nProvider>
+        <ChatQuestionPrompt
+          sessionId="s1"
+          payload={{
+            title: "Апрув?",
+            acpio: { review: "reports/analysis.md" },
+            questions: [
+              {
+                id: "answer",
+                prompt: "Аналитика готова. Апрув перехода к разработке?",
+                options: [{ id: "1", label: "Апрув, в разработку" }],
+              },
+            ],
+          }}
+          onAnswer={onAnswer}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /analysis\.md/ }));
+
+    expect(useAppStore.getState().reportView).toEqual({
+      taskId: "t1",
+      path: "reports/analysis.md",
+      answer: null,
+    });
+    // Looking at the file is not an answer: the card still waits for one.
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("hands the viewer the card's own question, so the file itself can answer it", () => {
+    // A pending question opens its file with the question attached: remarks are
+    // on and the card's options sit in the viewer, one click answers both.
+    useAppStore.setState({
+      activeSession: { id: "s1", cwd: "/w", taskId: "t1", messages: [] } as never,
+    });
+    render(
+      <I18nProvider>
+        <ChatQuestionPrompt
+          sessionId="s1"
+          payload={{
+            title: "Апрув?",
+            requestId: "req-1",
+            pending: true,
+            acpio: { review: "reports/analysis.md" },
+            questions: [
+              {
+                id: "answer",
+                prompt: "Апрув перехода к разработке?",
+                options: [
+                  { id: "approve", label: "Апрув, в разработку" },
+                  { id: "keep", label: "Отправить на доработку" },
+                ],
+              },
+            ],
+          }}
+          onAnswer={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /analysis\.md/ }));
+
+    expect(useAppStore.getState().reportView?.answer).toEqual({
+      sessionId: "s1",
+      requestId: "req-1",
+      questionId: "answer",
+      options: [
+        { id: "approve", label: "Апрув, в разработку" },
+        { id: "keep", label: "Отправить на доработку" },
+      ],
+    });
+  });
+
+  it("opens the file in the task the question names, not the chat's single task", () => {
+    // An orchestrator leading several tasks has no one task of its own: the
+    // review request carries the task whose context holds the file.
+    useAppStore.setState({
+      activeSession: { id: "s1", cwd: "/w", messages: [] } as never,
+    });
+    render(
+      <I18nProvider>
+        <ChatQuestionPrompt
+          sessionId="s1"
+          payload={{
+            title: "Апрув?",
+            acpio: { review: "reports/analysis.md", taskId: "t9" },
+            questions: [{ id: "answer", prompt: "Апрув?", options: [{ id: "1", label: "Да" }] }],
+          }}
+          onAnswer={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /analysis\.md/ }));
+
+    expect(useAppStore.getState().reportView).toEqual({
+      taskId: "t9",
+      path: "reports/analysis.md",
+      answer: null,
+    });
+    // The file opens over the chat: the card pane is not what the button asked for.
+    expect(useAppStore.getState().taskPaneId).toBeNull();
+  });
+
+  it("opens the file in the task an orchestrator leads, not in its own card", () => {
+    // The chat is a card of its own (`taskId`) and leads one task: the report
+    // lies in the led task's context, so that is where the button opens it.
+    useAppStore.setState({
+      activeSession: {
+        id: "s1",
+        cwd: "/w",
+        taskId: "t0",
+        orchestrator: true,
+        tasks: [{ id: "t0", title: "моя карточка" }, { id: "t1", title: "ведомая" }],
+        messages: [],
+      } as never,
+    });
+    render(
+      <I18nProvider>
+        <ChatQuestionPrompt
+          sessionId="s1"
+          payload={{
+            title: "Апрув?",
+            acpio: { review: "reports/analysis.md" },
+            questions: [{ id: "answer", prompt: "Апрув?", options: [{ id: "1", label: "Да" }] }],
+          }}
+          onAnswer={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.queryByRole("button", { name: /\.md/ })).toBeNull();
+  });
+
+  it("opens the file in the single task an orchestrator leads", () => {
+    useAppStore.setState({
+      activeSession: {
+        id: "s1",
+        cwd: "/w",
+        taskId: "t0",
+        orchestrator: true,
+        tasks: [{ id: "t7", title: "ведомая" }],
+        messages: [],
+      } as never,
+    });
+    render(
+      <I18nProvider>
+        <ChatQuestionPrompt
+          sessionId="s1"
+          payload={{
+            title: "Апрув?",
+            acpio: { review: "reports/analysis.md" },
+            questions: [{ id: "answer", prompt: "Апрув?", options: [{ id: "1", label: "Да" }] }],
+          }}
+          onAnswer={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /analysis\.md/ }));
+
+    expect(useAppStore.getState().reportView).toEqual({
+      taskId: "t7",
+      path: "reports/analysis.md",
+      answer: null,
+    });
+  });
+
+  it("offers no file button when the question asks for no review", () => {
+    useAppStore.setState({
+      activeSession: { id: "s1", cwd: "/w", taskId: "t1", messages: [] } as never,
+    });
+    render(
+      <I18nProvider>
+        <ChatQuestionPrompt
+          sessionId="s1"
+          payload={{
+            title: "Апрув?",
+            questions: [
+              {
+                id: "answer",
+                prompt: "Написал reports/analysis.md — апрув?",
+                options: [{ id: "1", label: "Да" }],
+              },
+            ],
+          }}
+          onAnswer={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    // A path mentioned in the words is not a review request: only the tool's
+    // own `review` makes a button.
+    expect(screen.queryByRole("button", { name: /\.md/ })).toBeNull();
   });
 });

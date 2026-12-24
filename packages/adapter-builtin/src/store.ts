@@ -158,6 +158,9 @@ export interface BuiltinStoredSession {
      *  only for heads frozen with it: a chat that already sent its tools gets
      *  no new declaration mid-session. */
     stageOffer?: boolean;
+    /** The orchestrator's `ask_human` accepts `review` (the file the answer is
+     *  about) — frozen with the head for the same reason. */
+    askReview?: boolean;
   };
   /**
    * The MCP tool declarations this chat's first turn sent — the half of the head
@@ -329,6 +332,7 @@ export function loadBuiltinSession(stateDir: string, sessionId: string): Builtin
               ? { taskFacts: headRaw.taskFacts }
               : {}),
             ...(headRaw.stageOffer === true ? { stageOffer: true } : {}),
+            ...(headRaw.askReview === true ? { askReview: true } : {}),
           }
         : undefined;
     const count = (value: unknown) =>

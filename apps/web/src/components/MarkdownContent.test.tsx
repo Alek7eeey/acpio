@@ -8,7 +8,7 @@ import { MarkdownContent } from "./MarkdownContent";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  useAppStore.setState({ activeSession: null, taskPaneId: null, taskPaneReport: null });
+  useAppStore.setState({ activeSession: null, taskPaneId: null, reportView: null });
 });
 
 function renderMarkdown(text: string, sessionId: string | null = "s1") {
@@ -142,8 +142,13 @@ describe("a link to a file in agent markdown", () => {
     const allowed = fireEvent.click(link);
 
     expect(allowed).toBe(false);
-    expect(useAppStore.getState().taskPaneId).toBe("t1");
-    expect(useAppStore.getState().taskPaneReport).toBe("reports/analysis.md");
+    expect(useAppStore.getState().reportView).toEqual({
+      taskId: "t1",
+      path: "reports/analysis.md",
+      answer: null,
+    });
+    // A report link opens over the chat, not in the card pane.
+    expect(useAppStore.getState().taskPaneId).toBeNull();
   });
 
   it("resolves a context-folder link to the report in reports/", () => {
@@ -157,7 +162,11 @@ describe("a link to a file in agent markdown", () => {
 
     fireEvent.click(link);
 
-    expect(useAppStore.getState().taskPaneReport).toBe("reports/dev.md");
+    expect(useAppStore.getState().reportView).toEqual({
+      taskId: "t1",
+      path: "reports/dev.md",
+      answer: null,
+    });
   });
 });
 

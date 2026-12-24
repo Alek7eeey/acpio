@@ -231,6 +231,18 @@ export type PendingAttachment = {
 export type OpenEditor = { root: string; sessionId: string | null; tabs: number };
 
 /** A file waiting to be shown in the code pane: its folder and its path inside it. */
+/**
+ * The pending question a report was opened from. The viewer's own buttons
+ * send exactly the answer the chat card's Send sends, so a reader who came to
+ * look at the file does not go back to the card to say yes.
+ */
+export type ReportAnswer = {
+  sessionId: string;
+  requestId: string;
+  questionId: string;
+  options: Array<{ id: string; label: string }>;
+};
+
 export type EditorReveal = {
   root: string;
   rel: string;
@@ -435,12 +447,16 @@ type AppState = {
    * thrown to the board and back.
    */
   taskPaneId: string | null;
-  /** A report link the chat clicked: the card pane opens this context file. */
-  taskPaneReport: string | null;
   openTaskPane: (taskId: string) => void;
-  /** Open a task's context report (e.g. the link the agent put in its reply). */
-  openTaskReport: (taskId: string, report: string) => void;
-  consumeTaskReport: () => void;
+  /**
+   * A report the chat opened — the link the agent put in its reply, or the
+   * question card's file button. It opens over the chat itself: the reader
+   * came for the file, not for the card pane behind it. `answer` is the
+   * question the file was opened from, when the card offered it.
+   */
+  reportView: { taskId: string; path: string; answer: ReportAnswer | null } | null;
+  openTaskReport: (taskId: string, report: string, answer?: ReportAnswer | null) => void;
+  closeReportView: () => void;
   closeTaskPane: () => void;
   connected: boolean;
   /** Fine-grained socket state for the toolbar chip; `connected` mirrors it. */
@@ -2604,7 +2620,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   boardFilterCwd: readStoredBoardFilterCwd(),
   boardFavoritesOnly: {},
   taskPaneId: null,
-  taskPaneReport: null,
+  reportView: null,
   connected: false,
   connection: "connecting",
   agentAvailable: false,
@@ -4246,19 +4262,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   openTaskPane(taskId) {
-    set({ taskPaneId: taskId, taskPaneReport: null });
+    set({ taskPaneId: taskId });
   },
 
-  openTaskReport(taskId, report) {
-    set({ taskPaneId: taskId, taskPaneReport: report });
+  openTaskReport(taskId, report, answer = null) {
+    set({ reportView: { taskId, path: report, answer } });
   },
 
-  consumeTaskReport() {
-    set({ taskPaneReport: null });
+  closeReportView() {
+    set({ reportView: null });
   },
 
   closeTaskPane() {
-    set({ taskPaneId: null, taskPaneReport: null });
+    set({ taskPaneId: null });
   },
 
   setConnection(connection) {

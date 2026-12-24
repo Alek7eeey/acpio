@@ -71,8 +71,6 @@ export function BoardTaskPeek({
   onClose,
   onTaskChanged,
   onSelectTask,
-  initialReportPath,
-  onInitialReportOpened,
 }: {
   taskId: string;
   /** The card's title and folder while the task detail is still on its way. */
@@ -85,9 +83,6 @@ export function BoardTaskPeek({
   onTaskChanged?: () => void;
   /** Switch the pane to another task of the same orchestrator. */
   onSelectTask?: (taskId: string) => void;
-  /** A report link the chat clicked: open this context file once the card loads. */
-  initialReportPath?: string | null;
-  onInitialReportOpened?: () => void;
 }) {
   const t = useT();
   const navigate = useNavigate();
@@ -251,20 +246,6 @@ export function BoardTaskPeek({
   }, [taskId]);
 
   useEffect(() => load(), [load]);
-
-  // A report link in the chat opens the viewer straight away; the card pane
-  // stays behind it so closing the report leaves the reader at the approval bar.
-  useEffect(() => {
-    const path = initialReportPath?.trim();
-    if (!detail || !path) return;
-    const file = detail.context?.find((f) => f.path === path);
-    setViewing({
-      name: path,
-      url: `/api/tasks/${encodeURIComponent(taskId)}/context-file?path=${encodeURIComponent(path)}`,
-      size: file?.size ?? 0,
-    });
-    onInitialReportOpened?.();
-  }, [detail, initialReportPath, onInitialReportOpened, taskId]);
 
   // Escape dismisses the pane; a press on the backdrop does the same.
   useEffect(() => {

@@ -1527,6 +1527,7 @@
     "planReady": "Plan ready for approval",
     "planAwaiting": "Awaiting",
     "openPlan": "Open plan",
+    "openFile": "Open file",
     "planApprove": "Approve",
     "planPace": "How should the steps be done?",
     "planDismiss": "Close the card and write a new prompt",

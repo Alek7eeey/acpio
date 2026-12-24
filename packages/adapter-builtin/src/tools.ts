@@ -139,6 +139,9 @@ export interface BuiltinToolOptions {
   /** `stage_offer` is declared only for heads frozen after it existed — a chat
    *  that already sent its tool list keeps the bytes the provider cached. */
   stageOffer?: boolean;
+  /** `ask_human` accepts `review` (the file the answer is about) only for heads
+   *  frozen after it existed — same reason as `stageOffer`. */
+  askReview?: boolean;
 }
 
 /**
@@ -638,7 +641,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
     ? { task: makeTaskTool({ ...opts.subagents, readOnly }) }
     : {};
   const boardTools: ToolSet = opts.orchestrator
-    ? makeOrchestratorTools({ host, sessionId, readOnly, stageOffer: opts.stageOffer === true })
+    ? makeOrchestratorTools({
+        host,
+        sessionId,
+        readOnly,
+        stageOffer: opts.stageOffer === true,
+        askReview: opts.askReview === true,
+      })
     : {};
 
   const read = tool({

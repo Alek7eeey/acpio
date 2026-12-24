@@ -7,6 +7,7 @@ import { reportBrokenPicture } from "../lib/brokenPictures";
 import { lastPathSegment } from "../lib/pathSegments";
 import { absoluteFor, isAbsolutePath, openFileInEditor } from "../lib/fileOpen";
 import { selectLiveSessionDetail, useAppStore } from "../lib/store";
+import { useReportTaskId } from "../lib/taskReport";
 import { ImageViewer, type ViewerPicture } from "./ImageViewer";
 import { toggleWrapLines, useWrapLines } from "../lib/wrapLines";
 import { ChartBlock, parseChartSpec } from "./ChartBlock";
@@ -458,11 +459,7 @@ function MarkdownLink({
   const cwd = useAppStore((s) =>
     sessionId ? (selectLiveSessionDetail(s, sessionId)?.cwd ?? null) : null,
   );
-  const taskId = useAppStore((s) => {
-    if (!sessionId) return null;
-    const detail = selectLiveSessionDetail(s, sessionId);
-    return detail?.taskId ?? (detail?.tasks?.length === 1 ? detail.tasks[0]!.id : null);
-  });
+  const taskId = useReportTaskId(sessionId);
   const openTaskReport = useAppStore((s) => s.openTaskReport);
   /** The path the link names: its own text when that is a path, the destination otherwise. */
   const target = isPathText(text) ? text : (href ?? "");

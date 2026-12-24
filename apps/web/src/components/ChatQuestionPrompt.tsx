@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { summarizeQuestionAnswer } from "@acpio/shared";
 import { useT } from "../lib/i18n";
+import { lastPathSegment } from "../lib/pathSegments";
+import { useAppStore, type ReportAnswer } from "../lib/store";
+import { useReportTaskId } from "../lib/taskReport";
+import { MarkdownContent } from "./MarkdownContent";
 import styles from "./ChatInlinePrompt.module.css";
 
 export type InlineQuestion = {
@@ -24,8 +28,13 @@ export type QuestionPromptPayload = {
   pending?: boolean;
   requestId?: string;
   elicitation?: boolean;
-  /** Host markers: `submitOnChoose` turns options into one-click action buttons. */
-  acpio?: { submitOnChoose?: boolean };
+  /**
+   * Host markers: `submitOnChoose` turns options into one-click action buttons;
+   * `review` is the task-context file the answer is about (the orchestrator
+   * names it, with `taskId` when it leads several tasks) — the card opens it in
+   * the viewer, where the reader leaves remarks.
+   */
+  acpio?: { submitOnChoose?: boolean; review?: string; taskId?: string };
 };
 
 type NavItem = {
@@ -87,12 +96,17 @@ export function ChatQuestionPrompt({
   payload,
   onAnswer,
   embedded = false,
+  sessionId = null,
 }: {
   payload: QuestionPromptPayload;
   onAnswer: (result: Record<string, unknown>) => void | Promise<void>;
   embedded?: boolean;
+  /** The chat the question was asked in: its task's reports open in the viewer. */
+  sessionId?: string | null;
 }) {
   const t = useT();
+  const openTaskReport = useAppStore((s) => s.openTaskReport);
+  const reportTaskId = useReportTaskId(sessionId);
   const cardRef = useRef<HTMLDivElement>(null);
   const firstTextInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -110,6 +124,23 @@ export function ChatQuestionPrompt({
     [payload.questions],
   );
   const submitOnChoose = payload.acpio?.submitOnChoose === true && questions.length === 1;
+  // The file the question asks the reader to look at, as the orchestrator named
+  // it — a task-context path such as `reports/analysis.md`.
+  const reviewPath = String(payload.acpio?.review ?? "").trim();
+  const reviewTaskId = String(payload.acpio?.taskId ?? "").trim() || reportTaskId;
+  // The card's question travels with the file: the viewer's own buttons then
+  // answer exactly as the card's Send would — one click, no trip back.
+  const reviewAnswer = useMemo<ReportAnswer | null>(() => {
+    const requestId = String(payload.requestId ?? "").trim();
+    const only = questions.length === 1 ? questions[0] : undefined;
+    if (!sessionId || !requestId || !only || only.options.length === 0) return null;
+    return {
+      sessionId,
+      requestId,
+      questionId: only.id,
+      options: only.options.map((o) => ({ id: o.id, label: o.label })),
+    };
+  }, [payload.requestId, questions, sessionId]);
 
   const navItems = useMemo(() => listNavItems(questions), [questions]);
   const questionResetKey =
@@ -250,6 +281,9 @@ export function ChatQuestionPrompt({
     // letting the card handle the same key answered the question twice, and the
     // repeat came back as "Question request not found" while the agent worked on.
     if (isTextField(e.target)) return;
+    // The report button opens its own viewer: Enter on it is the button's, not
+    // the card's answer.
+    if ((e.target as HTMLElement | null)?.closest?.("[data-open-report]")) return;
     if (e.key === "ArrowDown" || e.key === "ArrowRight") {
       e.preventDefault();
       moveNav(1);
@@ -310,12 +344,37 @@ export function ChatQuestionPrompt({
     >
       <div className={styles.eyebrow}>{t("question.agentQuestion")}</div>
       {headline ? <div className={styles.title}>{headline}</div> : null}
+      {/* The file is the result the question is about: it goes before the words,
+          the reader opens it first and comes back to answer. */}
+      {reviewTaskId && reviewPath ? (
+        <div className={styles.reportRow}>
+          <button
+            type="button"
+            className={styles.reportBtn}
+            data-open-report=""
+            title={reviewPath}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => openTaskReport(reviewTaskId, reviewPath, reviewAnswer)}
+          >
+            {t("question.openFile")} · {lastPathSegment(reviewPath)}
+          </button>
+        </div>
+      ) : null}
       <div className={styles.questions}>
         {questions.map((q) => {
           const showPrompt = questionShowsPrompt(payload, q, headline);
           return (
             <div key={q.id} className={styles.q}>
-              {showPrompt ? <div className={styles.qPrompt}>{q.prompt}</div> : null}
+              {showPrompt ? (
+                // Markdown, not a text node: the question arrives with paragraphs,
+                // lists and `code` (an orchestrator's report of a stage) and a
+                // plain div collapsed all of it into one unreadable wall.
+                <MarkdownContent
+                  text={q.prompt}
+                  className={styles.qPrompt}
+                  sessionId={sessionId}
+                />
+              ) : null}
               {q.description ? <p className={styles.qHint}>{q.description}</p> : null}
               {q.booleanChoice ? (
                 <div className={styles.qOptions} role="radiogroup">

@@ -155,9 +155,10 @@ describe("FeedbackReview journal layer", () => {
     );
     const card = container.querySelector<HTMLElement>("[data-feedback-thread='r1']")!;
     expect(card).toBeTruthy();
-    // The card lives in the list under the report, never inside the paragraph it annotates.
-    expect(container.querySelector("p [data-feedback-thread]")).toBeNull();
-    expect(screen.getByText("Замечания в тексте")).toBeTruthy();
+    // The card hangs right under the paragraph it annotates: a list at the end
+    // of the report made the reader scroll back and forth to read the numbers.
+    expect(container.querySelector("p [data-feedback-thread='r1']")).toBeTruthy();
+    expect(screen.queryByText("Замечания в тексте")).toBeNull();
     fireEvent.mouseOver(card);
     await waitFor(() =>
       expect(

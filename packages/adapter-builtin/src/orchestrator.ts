@@ -20,6 +20,9 @@ export interface OrchestratorToolOptions {
   readOnly?: boolean;
   /** Declare `stage_offer`; frozen in the head so an older chat keeps its tools. */
   stageOffer?: boolean;
+  /** `ask_human` may name the file to review; frozen with the head so an older
+   *  chat keeps the declaration bytes it already sent. */
+  askReview?: boolean;
 }
 
 const READ_ONLY_REFUSAL =
@@ -115,18 +118,47 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     execute: async (input) => call({ op: "chat_stop", ...input }),
   });
 
+  const askReview = opts.askReview === true;
   const askHuman = tool({
     description:
       "Ask the human a question and wait for the answer. Use it when the decision is theirs — a choice between two " +
       "approaches, missing access. For a `human` gate on the flow use `stage_offer`: its buttons do the move. " +
-      "`options` turns it into a choice list.",
+      "`options` turns it into a choice list." +
+      (askReview
+        ? " When the answer needs a file read first — a stage's plan or report — pass `review`: the card then leads " +
+          "with a button that opens that file in the viewer, where the person reads it and leaves remarks. " +
+          "The question is the question alone, one line (e.g. «Approve the move to development?»): the result is that " +
+          "file and the person opens it from the card — do not retell it in the question. " +
+          "An approval's options name the action the person takes, not a state: e.g. «Апрув, в разработку» / " +
+          "«Отправить на доработку» (approve and move / send back for rework), not «Есть замечания»."
+        : ""),
     inputSchema: z.object({
       question: z.string(),
       options: z.array(z.string()).optional(),
       multiple: z.boolean().optional(),
+      ...(askReview
+        ? {
+            review: z
+              .string()
+              .optional()
+              .describe(
+                "A file of the task context the person should read before answering, e.g. `reports/analysis.md`. " +
+                  "The card gives them a button that opens it in the report viewer, where they leave remarks.",
+              ),
+            taskId: z
+              .string()
+              .optional()
+              .describe(
+                "The task whose context holds `review` — only needed when this chat leads more than one task.",
+              ),
+          }
+        : {}),
     }),
     execute: async (input) => {
       guard();
+      const marked = input as { review?: string; taskId?: string };
+      const review = askReview ? String(marked.review ?? "").trim() : "";
+      const reviewTaskId = askReview ? String(marked.taskId ?? "").trim() : "";
       const questions: AskQuestion[] = [
         {
           id: "answer",
@@ -144,6 +176,9 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
         mode: "form",
         message: input.question,
         requestedSchema: askRequestedSchema(questions),
+        // The card draws the file the question is about as a button into the
+        // viewer: the reader reads it and leaves remarks there (host marker).
+        ...(review ? { acpio: { review, ...(reviewTaskId ? { taskId: reviewTaskId } : {}) } } : {}),
       });
       if (res?.action === "decline") return "The human declined to answer. Do not ask again — continue on a stated assumption or stop and explain.";
       if (res?.action !== "accept") return "The question was left unanswered. Ask again if it still blocks you, otherwise continue and state what you assumed.";
@@ -223,13 +258,29 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
       "Ask the person to approve a `human` gate in the chat: shows two buttons — move the task to `to`, or keep the " +
       "stage. The task moves only when the person clicks the move button (that click is the human approval), and the " +
       "next stage chat opens right away. Use it instead of `ask_human` or `stage_move` on a human gate; do not move " +
-      "the task yourself.",
+      "the task yourself." +
+      (askReview
+        ? " Pass `review` when the approval needs a file read first: the same card then has a button that opens that " +
+          "file in the viewer, where the person leaves remarks."
+        : ""),
     inputSchema: z.object({
       taskId: z.string().optional(),
       to: z.string(),
+      ...(askReview
+        ? {
+            review: z
+              .string()
+              .optional()
+              .describe(
+                "A file of the task context the person should read before approving, e.g. `reports/analysis.md` — " +
+                  "the card gives them a button that opens it in the report viewer, where they leave remarks.",
+              ),
+          }
+        : {}),
     }),
     execute: async (input) => {
       guard();
+      const review = askReview ? String((input as { review?: string }).review ?? "").trim() : "";
       const info = await host.request<{
         taskId?: string;
         fromTitle?: string;
@@ -266,8 +317,14 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
         requestedSchema: askRequestedSchema(questions),
         // The chat card draws these as direct buttons: one click answers the
         // question and the server moves the task under the person's click.
-        acpio: { submitOnChoose: true },
+        acpio: { submitOnChoose: true, ...(review ? { review, ...(taskId ? { taskId } : {}) } : {}) },
       });
+      // A question cancelled without an answer (Stop, or a queued message sent
+      // ahead of it) is not the person refusing: the offer is still open, so
+      // ask again instead of recording a decision nobody made.
+      if (res?.action === "cancel") {
+        return "Вопрос снят без ответа (ход остановлен или человек отправил сообщение раньше ответа) — задача осталась на стадии. Если предложение ещё в силе, предложи переход заново через stage_offer.";
+      }
       if (res?.action !== "accept") {
         return "Человек не подтвердил переход — задача осталась на стадии. Не двигай её без нового согласия.";
       }

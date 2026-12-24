@@ -10,6 +10,7 @@ import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { DEFAULT_SETTINGS, type SessionDetailDto } from "@acpio/shared";
+import { api } from "../lib/api";
 import { useAppStore } from "../lib/store";
 import { I18nProvider } from "../lib/i18n";
 import { ChatPage } from "./ChatPage";
@@ -264,5 +265,122 @@ describe("a message another chat queued in a chat that is still working", () => 
     expect(queue?.textContent).toContain("chat 212d51b");
     // ...and is not drawn in the transcript while it waits.
     expect(container.textContent?.split(queuedText)).toHaveLength(2);
+  }, 20_000);
+});
+
+// The orchestrator asked the human a question; the stage chat finished its turn
+// and the note landed in the orchestrator's queue behind the answer. It is the
+// harness waking the chat, not a request the reader queued — and it hung in the
+// composer's queue bar as the reader's own line under the question card.
+describe("a stage chat's turn-done note waiting behind a question", () => {
+  const noteText =
+    '[Чат] «Аналитика и план» (id ab12cd34-0000-0000-0000-000000000000) закончил ход (status idle). Результат — chat_result, отчёты — reports/.';
+  const waiting: SessionDetailDto = {
+    ...emptyChat(),
+    status: "waiting",
+    queuedMessageIds: ["n1"],
+    messages: [
+      {
+        id: "n1",
+        sessionId: "s1",
+        role: "user",
+        createdAt: "2026-01-01T00:00:03.000Z",
+        parts: [
+          {
+            id: "pn",
+            messageId: "n1",
+            type: "text",
+            order: 0,
+            payload: { text: noteText },
+            createdAt: "2026-01-01T00:00:03.000Z",
+          },
+        ],
+      },
+    ],
+  };
+
+  it("stays out of the queue bar and out of the transcript", async () => {
+    useAppStore.setState({
+      sessions: [waiting],
+      activeSessionId: "s1",
+      activeSession: waiting,
+      sessionDetails: { s1: waiting },
+      promptQueue: [],
+      inflightBySession: { s1: 1 },
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <I18nProvider>
+          <ChatPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(container.querySelector("[data-prompt-queue]")).toBeNull();
+    expect(container.textContent).not.toContain("Аналитика и план");
+  }, 20_000);
+});
+
+// A message another chat sent into this chat waits in the server queue while
+// the agent is parked on a question to the human. The queue cannot move until
+// the answer — unless the row's own arrow sends that message now, the same
+// «send now» the reader's own queued rows carry.
+describe("a message queued by another chat behind a pending question", () => {
+  const queued: SessionDetailDto = {
+    ...emptyChat(),
+    status: "waiting",
+    queuedMessageIds: ["u2"],
+    messages: [
+      {
+        id: "u2",
+        sessionId: "s1",
+        role: "user",
+        origin: "chat:212d51bc-0000-0000-0000-000000000000",
+        createdAt: "2026-01-01T00:00:03.000Z",
+        parts: [
+          {
+            id: "p2",
+            messageId: "u2",
+            type: "text",
+            order: 0,
+            payload: { text: "сообщение другого чата" },
+            createdAt: "2026-01-01T00:00:03.000Z",
+          },
+        ],
+      },
+    ],
+  };
+
+  it("sends it now from its queue row", async () => {
+    const deliver = api.deliverQueuedMessage as unknown as ReturnType<typeof vi.fn>;
+    deliver.mockClear();
+    useAppStore.setState({
+      sessions: [queued],
+      activeSessionId: "s1",
+      activeSession: queued,
+      sessionDetails: { s1: queued },
+      promptQueue: [],
+      inflightBySession: { s1: 1 },
+      pendingQuestion: {
+        sessionId: "s1",
+        requestId: "req1",
+        kind: "ask_question",
+        payload: { title: "Переводить задачу?", questions: [] },
+      },
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <I18nProvider>
+          <ChatPage />
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+
+    const row = container.querySelector('[data-queue-id="u2"]') as HTMLElement | null;
+    expect(row).toBeTruthy();
+    await userEvent.click(row!.querySelector("button")!);
+    expect(deliver).toHaveBeenCalledWith("s1", "u2");
   }, 20_000);
 });

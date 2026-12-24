@@ -453,6 +453,29 @@ export function FeedbackReview({
     [],
   );
 
+  // The remark sits under the block it quotes, not in a list at the end of the
+  // report: the reader saw numbers down the page and had to scroll back and
+  // forth to learn what they meant.
+  const anchoredRef = useRef({ anchored, act });
+  anchoredRef.current = { anchored, act };
+  const renderThread = useCallback(
+    (id: string) => {
+      const { anchored, act } = anchoredRef.current;
+      const hit = anchored.find(({ thread }) => thread.id === id);
+      if (!hit) return null;
+      return (
+        <FeedbackThreadCard
+          key={id}
+          thread={hit.thread}
+          number={hit.number}
+          act={act}
+          onHighlight={(on) => highlightNote(on ? hit.thread.id : null)}
+        />
+      );
+    },
+    [highlightNote],
+  );
+
   const onSurfaceMouseUp = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!enabled) return;
     const surface = surfaceRef.current;
@@ -592,22 +615,12 @@ export function FeedbackReview({
       data-commenting={enabled ? "true" : undefined}
       onMouseUp={enabled ? onSurfaceMouseUp : undefined}
     >
-      <MarkdownContent text={text} fitWidth annotations={enabled ? annotations : undefined} />
-      {enabled && anchored.length ? (
-        <div className={styles.looseList} data-plan-note-ui="true">
-          <div className={styles.looseTitle}>{t("feedback.inText")}</div>
-          {anchored.map(({ thread, number }) => (
-            <FeedbackThreadCard
-              key={thread.id}
-              thread={thread}
-              number={number}
-              act={act}
-              showQuote
-              onHighlight={(on) => highlightNote(on ? thread.id : null)}
-            />
-          ))}
-        </div>
-      ) : null}
+      <MarkdownContent
+        text={text}
+        fitWidth
+        annotations={enabled ? annotations : undefined}
+        renderAnnotation={enabled ? renderThread : undefined}
+      />
       {enabled ? (
         <div className={styles.generalBox} data-plan-note-ui="true">
           <input

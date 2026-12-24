@@ -55,6 +55,32 @@
   word-break: break-word;
 }
 
+/* The report a question asks about: the reader opens it in the viewer beside
+   the chat and leaves remarks there before answering. */
+.reportRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reportBtn {
+  border: none;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 550;
+  line-height: 1.2;
+  cursor: pointer;
+  color: color-mix(in srgb, var(--accent, #0866ff) 70%, var(--text));
+  background: color-mix(in srgb, var(--accent, #0866ff) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #0866ff) 30%, var(--border));
+}
+
+.reportBtn:hover {
+  background: color-mix(in srgb, var(--accent, #0866ff) 16%, transparent);
+}
+
 .actions {
   position: relative;
   z-index: 1;
@@ -183,10 +209,31 @@
   gap: 8px;
 }
 
-.qPrompt {
+/* The question is markdown now (MarkdownContent): its own `.root` carries the
+   message metrics, the doubled class keeps the card's compact ones on top. */
+.qPrompt.qPrompt {
   font-weight: 550;
   margin-bottom: 6px;
   font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.qPrompt.qPrompt p {
+  margin: 0 0 0.5em;
+}
+
+.qPrompt.qPrompt ul,
+.qPrompt.qPrompt ol {
+  margin: 0.1em 0 0.5em;
+  padding-left: 1.2em;
+}
+
+.qPrompt.qPrompt li {
+  margin: 0 0 0.2em;
+}
+
+.qPrompt.qPrompt > div > :last-child {
+  margin-bottom: 0;
 }
 
 .qOptions {

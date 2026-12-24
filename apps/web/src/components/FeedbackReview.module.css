@@ -9,6 +9,13 @@
   font-size: 0.78rem;
 }
 
+/* A remark hangs inside the paragraph it quotes: the text above it needs air,
+   the number badge would otherwise touch the line it marks. */
+.surface p > .listCard,
+.surface li > .listCard {
+  margin: 6px 0 2px;
+}
+
 .cardHead {
   display: flex;
   align-items: center;

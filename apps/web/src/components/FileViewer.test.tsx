@@ -262,4 +262,53 @@ describe("FileViewer", () => {
     );
     expect(screen.getByRole("button", { name: /Замечания/ })).toBeTruthy();
   });
+
+  it("opens straight into remarks when the file came from a question card", async () => {
+    // The card offered the file to be reviewed: the reader is already in the
+    // remarks mode, no toggle to find first.
+    answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
+    render(
+      <I18nProvider>
+        <FileViewer
+          file={{ name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 }}
+          feedback={{ kind: "task", taskId: "t1", path: "reports/analysis.md" }}
+          initialFeedbackOn
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Первый пункт");
+    expect(
+      screen.getByRole("button", { name: /Замечания/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.mouseUp(screen.getByText("Первый пункт"));
+    expect(await screen.findByRole("dialog", { name: "Комментарий" })).toBeTruthy();
+  });
+
+  it("answers the question the file was opened from with the options bottom-right", async () => {
+    answerWith(new TextEncoder().encode("# Отчёт\n\nПервый пункт\n"));
+    const onChoose = vi.fn();
+    render(
+      <I18nProvider>
+        <FileViewer
+          file={{ name: "reports/analysis.md", url: "/api/x/analysis.md", size: 40 }}
+          onClose={() => {}}
+          actions={{
+            options: [
+              { id: "approve", label: "Апрув, в разработку" },
+              { id: "keep", label: "Отправить на доработку" },
+            ],
+            onChoose,
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Первый пункт");
+    fireEvent.click(screen.getByRole("button", { name: "Апрув, в разработку" }));
+    expect(onChoose).toHaveBeenCalledWith("approve");
+    fireEvent.click(screen.getByRole("button", { name: "Отправить на доработку" }));
+    expect(onChoose).toHaveBeenLastCalledWith("keep");
+  });
 });

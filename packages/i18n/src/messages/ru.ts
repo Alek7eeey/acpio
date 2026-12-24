@@ -1311,6 +1311,7 @@ export const ru = {
     planProblem: "Проблема",
     planSolution: "Решение",
     openPlan: "Открыть план",
+    openFile: "Открыть файл",
   },
   modes: {
     label: "Режим",

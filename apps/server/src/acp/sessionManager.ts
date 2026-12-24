@@ -3387,6 +3387,10 @@ export async function runPrompt(
   // carries the dropped Done mark — a Done task the user wrote into stands in
   // "in progress" while the agent works, and falls back to Wait when it ends.
   await claimBoardTaskTurn(sessionId).catch(() => {});
+  // Work began: rent the task's environment off the pool right here, so the
+  // card holds one from its first turn — the orchestrator's own `lease_env`
+  // becomes a way to name it, not the only door to getting it.
+  await boardWs.claimTaskEnv(sessionId).catch(() => {});
   // Persist the busy state too (not just in memory): a reload reads the list and
   // the detail row, and both must already say "running".
   await updateSession(sessionId, { status: "running" }).catch(() => {});
@@ -3962,6 +3966,11 @@ async function stopLiveTurn(
   opts?: { interruptNote?: boolean; by?: TurnStopBy },
 ) {
   const sessionId = rt.sessionId;
+  // An idle chat has no turn to announce: `assistantMessageId` outlives the
+  // turn it named, so a cancel that reaches an idle chat — a closed task stops
+  // every chat it owns — wrote «Turn stopped by the user» into a finished
+  // answer, twice on the board's e2e flow.
+  const hadTurn = rt.running;
   rt.acceptingStream = false;
   rt.running = false;
   rt.lastStopAt = Date.now();
@@ -3990,7 +3999,9 @@ async function stopLiveTurn(
   }
   // A stopped turn ends on a tool call and no words. Without this line the
   // transcript cannot tell "the reader pressed Stop" from "the agent died".
-  if (!keepTurnQueue && opts?.interruptNote !== false) await appendInterruptNote(rt, halted, opts?.by);
+  if (hadTurn && !keepTurnQueue && opts?.interruptNote !== false) {
+    await appendInterruptNote(rt, halted, opts?.by);
+  }
   for (const [reqKey, p] of rt.pending) {
     const id = p.rpcId ?? parseRpcId(reqKey, sessionId);
     try {

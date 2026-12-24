@@ -1116,6 +1116,9 @@ export class BuiltinAgent implements InProcessAgentTransport {
     /** `stage_offer` is part of this chat's tool list and prompt — frozen with
      *  the head: an older orchestrator chat keeps the declarations it sent. */
     stageOffer?: boolean;
+    /** The orchestrator's `ask_human` may name a file to review — frozen with
+     *  the head like `stageOffer`: the declaration bytes of an older chat stay. */
+    askReview?: boolean;
     /** The server's facts about the task (env, port, manifest, context) — a
      *  child chat's head block, written once and sent with every request. */
     taskFacts: string;
@@ -2967,7 +2970,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
         respectReasoningHistory: live.builtinRespectReasoningHistory !== false,
         subagents: live.builtinSubagents ?? DEFAULT_BUILTIN_SUBAGENTS,
         orchestrator: this.orchestratorLive,
-        ...(this.orchestratorLive ? { stageOffer: true } : {}),
+        ...(this.orchestratorLive ? { stageOffer: true, askReview: true } : {}),
         taskFacts: this.taskFactsLive,
       };
       this.persist();
@@ -3062,6 +3065,7 @@ export class BuiltinAgent implements InProcessAgentTransport {
         // (its own toolset is built from `createBuiltinTools` with no flag).
         orchestrator: head.orchestrator === true,
         stageOffer: head.stageOffer === true,
+        askReview: head.askReview === true,
         readOnly: opts.readOnly === true,
         // Same channel as the MCP tools: `read` on a picture hands the bytes to
         // the turn, which puts them right after that call's result.

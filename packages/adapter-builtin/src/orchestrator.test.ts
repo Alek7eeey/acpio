@@ -63,6 +63,41 @@ describe("orchestrator tools", () => {
     expect(String(out)).toContain("да");
   });
 
+  it("ask_human names the file to review only in a head frozen with it", async () => {
+    const host = { request: vi.fn(async () => ({ action: "accept", content: { answer: "да" } })) };
+    const shapeOf = (tools: unknown) =>
+      (toolOf(tools, "ask_human") as unknown as { inputSchema: { shape: Record<string, unknown> } })
+        .inputSchema.shape;
+
+    // An older head keeps the declaration bytes it already sent: no `review`
+    // field, and a call that carries one leaves no marker for the card.
+    const old = createBuiltinTools({ host, ask, sessionId: "S1", orchestrator: true, stageOffer: true });
+    expect(shapeOf(old).review).toBeUndefined();
+    await toolOf(old, "ask_human").execute(
+      { question: "Апрув?", review: "reports/analysis.md" },
+      CTX,
+    );
+    expect((host.request.mock.calls[0]![1] as Record<string, unknown>).acpio).toBeUndefined();
+
+    // Frozen with the head: the field is declared and the card gets the file.
+    const orch = createBuiltinTools({ host, ask, sessionId: "S1", orchestrator: true, askReview: true });
+    expect(shapeOf(orch).review).toBeDefined();
+    await toolOf(orch, "ask_human").execute(
+      { question: "Апрув?", options: ["да", "нет"], review: " reports/analysis.md " },
+      CTX,
+    );
+    const [, params] = host.request.mock.calls[1] as unknown as [string, Record<string, unknown>];
+    expect(params.acpio).toEqual({ review: "reports/analysis.md" });
+
+    // A chat leading several tasks names the one whose context holds the file.
+    await toolOf(orch, "ask_human").execute(
+      { question: "Апрув?", review: "reports/analysis.md", taskId: "t9" },
+      CTX,
+    );
+    const [, scoped] = host.request.mock.calls[2] as unknown as [string, Record<string, unknown>];
+    expect(scoped.acpio).toEqual({ review: "reports/analysis.md", taskId: "t9" });
+  });
+
   it("stage_offer shows chat buttons and moves the task only after the person clicks approve", async () => {
     const host = {
       request: vi
@@ -95,6 +130,60 @@ describe("orchestrator tools", () => {
     expect(String(out)).toContain("подтвердил");
   });
 
+  it("stage_offer names the file to review only in a head frozen with it", async () => {
+    const offer = {
+      taskId: "t1",
+      from: "analytics",
+      fromTitle: "Аналитика и план",
+      to: "development",
+      toTitle: "Разработка и проверка на живую",
+    };
+    const host = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce(offer)
+        .mockResolvedValueOnce({ action: "accept", content: { answer: "keep" } }),
+    };
+    const shapeOf = (tools: unknown) =>
+      (toolOf(tools, "stage_offer") as unknown as { inputSchema: { shape: Record<string, unknown> } })
+        .inputSchema.shape;
+
+    // An older head keeps its declaration bytes: no `review` field, no marker.
+    const old = createBuiltinTools({ host, ask, sessionId: "S1", orchestrator: true, stageOffer: true });
+    expect(shapeOf(old).review).toBeUndefined();
+    await toolOf(old, "stage_offer").execute(
+      { to: "development", review: "reports/analysis.md" },
+      CTX,
+    );
+    expect((host.request.mock.calls[1]![1] as Record<string, unknown>).acpio).toEqual({
+      submitOnChoose: true,
+    });
+
+    // Frozen with the head: the approving card carries the file and the task
+    // whose context holds it, so the viewer opens the report, not the chat's.
+    host.request
+      .mockResolvedValueOnce(offer)
+      .mockResolvedValueOnce({ action: "accept", content: { answer: "keep" } });
+    const orch = createBuiltinTools({
+      host,
+      ask,
+      sessionId: "S1",
+      orchestrator: true,
+      stageOffer: true,
+      askReview: true,
+    });
+    expect(shapeOf(orch).review).toBeDefined();
+    await toolOf(orch, "stage_offer").execute(
+      { to: "development", review: " reports/analysis.md " },
+      CTX,
+    );
+    expect((host.request.mock.calls[3]![1] as Record<string, unknown>).acpio).toEqual({
+      submitOnChoose: true,
+      review: "reports/analysis.md",
+      taskId: "t1",
+    });
+  });
+
   it("stage_offer leaves the task where it is when the person keeps the stage", async () => {
     const host = {
       request: vi
@@ -112,6 +201,32 @@ describe("orchestrator tools", () => {
     const out = await toolOf(orch, "stage_offer").execute({ to: "development" }, CTX);
     expect(host.request).toHaveBeenCalledTimes(2);
     expect(String(out)).toContain("оставил задачу на месте");
+  });
+
+  // A question cancelled without an answer (Stop, or a queued message sent
+  // ahead of it) is not the person keeping the stage: the task stays put, but
+  // the orchestrator must know the offer is still open and ask again.
+  it("stage_offer tells a cancelled question apart from a refusal", async () => {
+    const host = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({
+          taskId: "t1",
+          from: "analytics",
+          fromTitle: "Аналитика и план",
+          to: "development",
+          toTitle: "Разработка и проверка на живую",
+        })
+        .mockResolvedValueOnce({ action: "cancel" }),
+    };
+    const orch = createBuiltinTools({ host, ask, sessionId: "S1", orchestrator: true, stageOffer: true });
+    const out = await toolOf(orch, "stage_offer").execute({ to: "development" }, CTX);
+    expect(host.request).toHaveBeenCalledTimes(2);
+    expect(String(out)).toContain("Вопрос снят");
+    expect(String(out)).toContain("stage_offer");
+    expect(
+      host.request.mock.calls.some((c) => (c[1] as { op?: string } | undefined)?.op === "stage_approve"),
+    ).toBe(false);
   });
 });
 

@@ -176,14 +176,6 @@ const detail = {
   events: [],
 } as unknown as TaskDetailDto;
 
-function answerReport(text = "# Отчёт\n\nПервая строка отчёта\n") {
-  return vi.fn(async () => ({
-    ok: true,
-    statusText: "OK",
-    arrayBuffer: async () => new TextEncoder().encode(text).buffer,
-  }));
-}
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -194,116 +186,17 @@ afterEach(() => {
   prompt.mockClear();
 });
 
-function view(initialReportPath?: string) {
+function view() {
   return (
     <MemoryRouter>
       <I18nProvider>
-        <BoardTaskPeek
-          taskId="t1"
-          initialReportPath={initialReportPath}
-          onInitialReportOpened={() => {}}
-          onOpen={() => {}}
-          onClose={() => {}}
-        />
+        <BoardTaskPeek taskId="t1" onOpen={() => {}} onClose={() => {}} />
       </I18nProvider>
     </MemoryRouter>
   );
 }
 
-describe("a report link opened from the chat", () => {
-  it("opens the viewer and turns remarking on only with the toggle", async () => {
-    journal = emptyJournal();
-    getTask.mockResolvedValue(detail);
-    getTaskFeedback.mockImplementation(async () => journal);
-    taskFeedback.mockImplementation(applyMockAction);
-    const fetchMock = answerReport();
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(view("reports/analysis.md"));
-
-    await screen.findByRole("dialog", { name: "File viewer" });
-    await screen.findByText("Первая строка отчёта");
-
-    // The reader is off by default: a click on the text selects nothing.
-    fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
-    expect(screen.queryByRole("dialog", { name: "Comment" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: /Remarks/ }));
-    fireEvent.mouseUp(screen.getByText("Первая строка отчёта"));
-    const composer = await screen.findByRole("dialog", { name: "Comment" });
-    fireEvent.change(within(composer).getByRole("textbox"), { target: { value: "Уточни цифры" } });
-    fireEvent.click(within(composer).getByRole("button", { name: "Add" }));
-
-    await waitFor(() =>
-      expect(taskFeedback).toHaveBeenCalledWith(
-        "t1",
-        "reports/analysis.md",
-        expect.objectContaining({
-          action: "add",
-          text: "Уточни цифры",
-          quote: "Первая строка отчёта",
-        }),
-      ),
-    );
-    await waitFor(() =>
-      expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe(
-        "Первая строка отчёта",
-      ),
-    );
-    expect(screen.getAllByText("Уточни цифры").length).toBeGreaterThan(0);
-  });
-
-  it("restores general and inline remarks from the journal after reopening", async () => {
-    journal = {
-      file: "reports/analysis.md",
-      journalPath: "reports/analysis.feedback.md",
-      round: 1,
-      threads: [
-        {
-          id: "r1",
-          resolved: false,
-          quote: null,
-          anchor: null,
-          messages: [{ role: "human", round: 1, text: "Общее замечание" }],
-        },
-        {
-          id: "r2",
-          resolved: false,
-          quote: "Первая строка отчёта",
-          anchor: {
-            quote: "Первая строка отчёта",
-            prefix: "Отчёт",
-            suffix: "",
-            section: "Отчёт",
-            rev: "test",
-            start: 0,
-            end: 20,
-            detached: false,
-          },
-          messages: [{ role: "human", round: 1, text: "Уточни цифры" }],
-        },
-      ],
-    };
-    getTask.mockResolvedValue(detail);
-    getTaskFeedback.mockImplementation(async () => journal);
-    taskFeedback.mockImplementation(applyMockAction);
-    vi.stubGlobal("fetch", answerReport());
-
-    render(view("reports/analysis.md"));
-
-    await screen.findByRole("dialog", { name: "File viewer" });
-    await screen.findByText("Первая строка отчёта");
-    // The general thread lives in the approval bar below the viewer.
-    expect(await screen.findByText("Общее замечание")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Remarks/ }));
-    await waitFor(() =>
-      expect(document.querySelector("mark[data-plan-note]")?.textContent).toBe(
-        "Первая строка отчёта",
-      ),
-    );
-    expect(screen.getAllByText("Уточни цифры").length).toBeGreaterThan(0);
-  });
-
+describe("the card pane", () => {
   it("writes a general remark into the journal as it is typed and sends a new round", async () => {
     journal = emptyJournal();
     getTask.mockResolvedValue(detail);
