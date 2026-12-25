@@ -2484,15 +2484,47 @@ async function handleBoardRequest(rt: SessionRuntime, req: AcpRequest) {
 }
 
 /** The chat of a flow node: belongs to the task (never a card), runs in the
- *  task's env (or the workspace folder), briefed from the node's instruction. */
+ *  task's env (or the workspace folder), briefed from the node's instruction.
+ *  A node the task already worked through keeps its chat: a return (rework,
+ *  acceptance → development) is a continuation — a fresh chat would rebuild the
+ *  context the old one already holds and is charged for again. Whether that
+ *  chat is still worth continuing (warm cache, room left) is `reuseStageChat`'s
+ *  call; a fresh chat opened on a return gets the same return brief. */
 export async function openStageChat(
   taskId: string,
   node: FlowNode,
   by: string,
   note?: string,
-): Promise<{ chatId: string } | null> {
+  from?: string | null,
+): Promise<{ chatId: string; reused: boolean } | null> {
   const task = await boardWs.getTask(taskId);
   if (!task) return null;
+  const prev = await boardWs.stageChatOf(taskId, node.id);
+  const prevChat = prev ? await getSessionDetail(prev.id) : null;
+  const returning = prevChat != null;
+  let brief = note?.trim() ?? "";
+  if (!brief) {
+    if (returning) {
+      const flow = from ? await boardWs.flowForTask(taskId) : null;
+      const fromTitle = from ? flow?.body.nodes.find((n) => n.id === from)?.title ?? from : null;
+      brief = boardWs.reentryBrief(node, fromTitle);
+    } else {
+      brief = boardWs.nodeBrief(node, note);
+    }
+  }
+  if (prevChat && boardWs.reuseStageChat(prevChat)) {
+    await boardWs.appendEvent({ taskId, kind: "node_chat", toNode: node.id, by, note: note ?? "", payload: { chatId: prevChat.id } });
+    void runPrompt(prevChat.id, brief, {
+      provider: prevChat.provider,
+      cwd: prevChat.cwd,
+      mode: prevChat.mode,
+      ...(prevChat.model ? { model: prevChat.model } : {}),
+      ...(prevChat.modelParams && Object.keys(prevChat.modelParams).length ? { modelParams: prevChat.modelParams } : {}),
+      delivery: "queue",
+      origin: "orchestrator",
+    }).catch((err) => console.warn(`[board] stage chat ${prevChat.id} failed:`, err));
+    return { chatId: prevChat.id, reused: true };
+  }
   const settings = await getSettings();
   const lead = task.leadSessionId ? await getSessionDetail(task.leadSessionId) : null;
   const env = await boardWs.taskEnv(taskId);
@@ -2512,7 +2544,7 @@ export async function openStageChat(
     console.warn(`[board] linkContextDir ${cwd}:`, err);
   }
   await boardWs.appendEvent({ taskId, kind: "node_chat", toNode: node.id, by, note: note ?? "", payload: { chatId: chat.id } });
-  void runPrompt(chat.id, boardWs.nodeBrief(node, note), {
+  void runPrompt(chat.id, brief, {
     provider,
     cwd,
     mode: "agent",
@@ -2520,10 +2552,10 @@ export async function openStageChat(
     delivery: "queue",
     origin: "orchestrator",
   }).catch((err) => console.warn(`[board] stage chat ${chat.id} failed:`, err));
-  return { chatId: chat.id };
+  return { chatId: chat.id, reused: false };
 }
 
-async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function runBoardOp(rt: Pick<SessionRuntime, "sessionId">, params: Record<string, unknown>): Promise<Record<string, unknown>> {
   const op = String(params.op ?? "");
   const sessionId = rt.sessionId;
   const self = await getSessionDetail(sessionId);
@@ -2540,7 +2572,24 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       if (t.leadSessionId !== sessionId) throw new Error(`задачу ${arg} ведёт не этот чат`);
       return t;
     }
+    // Several tasks under one orchestrator: "the first open" is a guess that
+    // moves the wrong task — name it, the tool takes `taskId`.
+    const open = (await boardWs.listTasksByLead(sessionId)).filter((t) => t.state === "open");
+    if (open.length > 1) {
+      throw new Error(
+        `этот чат ведёт несколько задач — укажи taskId: ${open.map((t) => `${t.id} («${t.title || "без названия"}»)`).join(", ")}`,
+      );
+    }
     return requireTask();
+  };
+  // A chat names its own task: an orchestrator that leads several still talks
+  // to the workers of each — resolving by "the first open task" refused them.
+  const ownChatTask = async (chat: { id: string; taskId?: string | null }): Promise<BoardTaskDto> => {
+    const t = chat.taskId
+      ? (await boardWs.listTasksByLead(sessionId)).find((row) => row.id === chat.taskId)
+      : undefined;
+    if (!t) throw new Error(`чат ${chat.id} не принадлежит ни одной задаче этого оркестратора`);
+    return t;
   };
   const envCwd = async (t: BoardTaskDto) => (await boardWs.taskEnv(t.id))?.path ?? t.cwd;
   const startChat = (chatId: string, text: string, chat: { provider: AgentProvider; cwd: string; mode: AgentMode; model?: string; modelParams?: Record<string, string> }, origin: string, delivery: PromptDelivery = "queue") => {
@@ -2557,7 +2606,7 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
 
   switch (op) {
     case "spawn_chat": {
-      const t = requireTask();
+      const t = await pickTask(params.taskId);
       const brief = boardStr(params.brief, "brief");
       const ws = await boardWs.workspaceDto(t.cwd);
       if (ws?.maxChildChats != null) {
@@ -2610,11 +2659,10 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       return { chatId: child.id, text: `Чат ${child.id} запущен в ${cwd}: «${title}». Окончание хода придёт отдельным сообщением.` };
     }
     case "chat_send": {
-      const t = requireTask();
       const chatId = boardStr(params.chatId, "chatId");
       const chat = await getSessionDetail(chatId);
       if (!chat) throw new Error(`чата ${chatId} нет`);
-      if (chat.taskId !== t.id) throw new Error(`чат ${chatId} не принадлежит задаче ${t.id}`);
+      await ownChatTask(chat);
       const text = boardStr(params.text, "text");
       // The orchestrator chooses between waiting for the chat's running turn
       // (`queue`, the default) and interrupting it to be heard at once.
@@ -2657,11 +2705,10 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       return { text: `Последние сообщения чата ${chatId} (${rows.length} из ${d.messages.length}):\n\n${rows.join("\n\n")}` };
     }
     case "chat_stop": {
-      const t = requireTask();
       const chatId = boardStr(params.chatId, "chatId");
       const chat = await getSessionDetail(chatId);
       if (!chat) throw new Error(`чата ${chatId} нет`);
-      if (chat.taskId !== t.id) throw new Error(`чат ${chatId} не принадлежит задаче ${t.id}`);
+      await ownChatTask(chat);
       if (chatId === sessionId) throw new Error("этот чат — ты сам: просто закончи ход");
       await cancelPrompt(chatId, { by: "orchestrator" });
       const after = await getSessionDetail(chatId);
@@ -2779,10 +2826,10 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       if (!outcome.ok) throw new Error(outcome.error);
       const from = outcome.from ?? "старт";
       if (outcome.node.kind === "chat") {
-        const chat = await openStageChat(t.id, outcome.node, "human");
+        const chat = await openStageChat(t.id, outcome.node, "human", undefined, outcome.from);
         return {
           chatId: chat?.chatId,
-          text: `Человек подтвердил: стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
+          text: `Человек подтвердил: стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). ${chat?.reused ? "Продолжен" : "Открыт"} чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
         };
       }
       if (outcome.closed) {
@@ -2799,10 +2846,10 @@ async function runBoardOp(rt: SessionRuntime, params: Record<string, unknown>): 
       if (!outcome.ok) throw new Error(outcome.error);
       const from = outcome.from ?? "старт";
       if (outcome.node.kind === "chat") {
-        const chat = await openStageChat(t.id, outcome.node, sessionId, note);
+        const chat = await openStageChat(t.id, outcome.node, sessionId, note, outcome.from);
         return {
           chatId: chat?.chatId,
-          text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). Открыт чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
+          text: `Стадия ${from} → ${outcome.node.id} («${outcome.node.title}»). ${chat?.reused ? "Продолжен" : "Открыт"} чат стадии ${chat?.chatId}; окончание хода придёт отдельным сообщением.`,
         };
       }
       if (outcome.closed) {

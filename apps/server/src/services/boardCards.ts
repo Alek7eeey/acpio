@@ -45,13 +45,25 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
     ? await db.select().from(boardTasks).where(inArray(boardTasks.boardId, boardIds))
     : [];
   const byId = new Map(taskRows.map((t) => [t.id, t]));
+  // A chat may lead several tasks (the orchestrator's own card task, plus the
+  // ones it created): one list per lead, not one task per lead — the card
+  // reads the life of every task it leads.
   const byLead = new Map<string, (typeof taskRows)[number]>();
+  const ledBy = new Map<string, (typeof taskRows)[number][]>();
   for (const t of taskRows) {
-    if (t.leadSessionId && !byLead.has(t.leadSessionId)) byLead.set(t.leadSessionId, t);
+    if (!t.leadSessionId) continue;
+    if (!byLead.has(t.leadSessionId)) byLead.set(t.leadSessionId, t);
+    const list = ledBy.get(t.leadSessionId);
+    if (list) list.push(t);
+    else ledBy.set(t.leadSessionId, [t]);
   }
   const taskOf = (card: SessionDto) =>
     (card.taskId ? byId.get(card.taskId) : undefined) ?? byLead.get(card.id);
-  const taskIds = [...new Set(cards.map((c) => taskOf(c)?.id).filter((id): id is string => Boolean(id)))];
+  const taskIdsOf = (card: SessionDto): string[] => [
+    ...(taskOf(card) ? [taskOf(card)!.id] : []),
+    ...(ledBy.get(card.id) ?? []).map((t) => t.id),
+  ];
+  const taskIds = [...new Set(cards.flatMap(taskIdsOf))];
   const chatRows = taskIds.length
     ? await db
         .select({
@@ -82,7 +94,8 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
       out.push(card);
       continue;
     }
-    const chats = chatsByTask.get(task.id) ?? [];
+    const led = ledBy.get(card.id) ?? [];
+    const chats = taskIdsOf(card).flatMap((id) => chatsByTask.get(id) ?? []);
     const others = chats.filter((c) => c.id !== card.id);
     let status = card.status;
     if (status === "idle") {
@@ -101,7 +114,15 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
       status,
       startedAt: started,
       leadSessionId: task.leadSessionId ?? null,
-      orchestrator: task.state === "open" && task.leadSessionId === card.id && wsCwds.has(task.cwd),
+      // A chat leads its own card task and any task it created afterwards: one
+      // of them open in a workspace makes it an orchestrator. A card that
+      // works for another chat's task is a worker — not one, whatever stale
+      // task row still names it lead.
+      orchestrator:
+        task.leadSessionId === card.id &&
+        [task, ...led].some(
+          (t) => t.state === "open" && t.leadSessionId === card.id && wsCwds.has(t.cwd),
+        ),
       workspace: wsCwds.has(task.cwd),
       stage: await taskStage(task, flowCache),
       taskId: task.id,
@@ -145,13 +166,13 @@ export async function enrichTaskChats(list: SessionDto[]): Promise<SessionDto[]>
       out.push(s);
       continue;
     }
+    const all = own ? [own, ...led] : led;
     out.push({
       ...s,
       taskId: own?.id ?? s.taskId ?? null,
       leadSessionId: own?.leadSessionId ?? s.leadSessionId ?? null,
-      orchestrator: own
-        ? own.state === "open" && own.leadSessionId === s.id && wsCwds.has(own.cwd)
-        : led.some((t) => t.state === "open" && t.leadSessionId === s.id && wsCwds.has(t.cwd)),
+      orchestrator: (own ? own.leadSessionId === s.id : true) &&
+        all.some((t) => t.state === "open" && t.leadSessionId === s.id && wsCwds.has(t.cwd)),
       workspace: own ? wsCwds.has(own.cwd) : led.some((t) => wsCwds.has(t.cwd)),
       stage: own ? await taskStage(own, flowCache) : (s.stage ?? null),
       tasks: [...(own ? [own] : []), ...led].map((t) => ({

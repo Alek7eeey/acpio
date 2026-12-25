@@ -1826,7 +1826,7 @@ export async function registerRoutes(app: FastifyInstance) {
     if (!outcome.ok) return reply.code(409).send({ error: outcome.error });
     let chatId: string | undefined;
     if (outcome.node.kind === "chat") {
-      const chat = await openStageChat(id, outcome.node, "human", body.note);
+      const chat = await openStageChat(id, outcome.node, "human", body.note, outcome.from);
       chatId = chat?.chatId;
     }
     if (outcome.closed) await stopTaskChats(id);

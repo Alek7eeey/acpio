@@ -72,13 +72,17 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
         .describe(
           "Folder for the chat, relative to the workspace root; default = the task environment. Your own new folder fits too: make it with bash first.",
         ),
+      taskId: z
+        .string()
+        .optional()
+        .describe("The task the chat works for — needed only when this chat leads more than one task."),
     }),
     execute: async (input) => call({ op: "spawn_chat", ...input }),
   });
 
   const chatSend = tool({
     description:
-      "Send a message to a chat of this task (it continues its work from where it is). When its turn ends a note " +
+      "Send a message to a chat of a task you lead (it continues its work from where it is). When its turn ends a note " +
       "arrives here on its own. By default the message waits in the chat's queue until its running turn ends; " +
       "`delivery: \"steer\"` interrupts that turn and delivers the message at once — what the chat was doing is stopped, " +
       "so reserve it for a change of plan rather than an addition.",
@@ -346,7 +350,8 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     description:
       "Move a task along its flow: `to` is a node id. The server checks that an edge exists from the current node; " +
       "an edge with gate `human` refuses an agent — use `stage_offer` and let the person click. A `chat` node " +
-      "opens its chat and starts it; the node's instruction and the task facts are in that chat's system prompt. " +
+      "starts its chat — the chat the task already worked through that node when it is a return (rework), else a " +
+      "new one; the node's instruction and the task facts are in that chat's system prompt. " +
       "A `decision` node is a pure choice point: the transition is the whole step.",
     inputSchema: z.object({
       taskId: z.string().optional(),

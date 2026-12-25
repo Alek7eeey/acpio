@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type {
+  AcpUsage,
   BoardTaskDto,
   FlowBody,
   FlowDraftDto,
@@ -1127,6 +1128,58 @@ export function nodeBrief(node: FlowNode, note?: string): string {
   // fills for the chat.
   const text = note?.trim();
   return text || `Приступай к стадии «${node.title}».`;
+}
+
+/** The chat this task already worked through the node in — a return to the node
+ *  (rework, acceptance → development) continues it instead of opening another:
+ *  its head is frozen with the same stage instruction and its history holds the
+ *  branch, the env and the decisions the provider already cached. */
+export async function stageChatOf(taskId: string, nodeId: string): Promise<{ id: string } | null> {
+  const rows = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.taskId, taskId), eq(sessions.nodeId, nodeId), eq(sessions.archived, false)))
+    .orderBy(desc(sessions.createdAt))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** Brief of a stage chat the task returns to when the caller gave no note: a
+ *  fresh chat learns the stage from its head, a continued one has to be told
+ *  why it was woken. */
+export function reentryBrief(node: FlowNode, fromTitle: string | null): string {
+  const from = fromTitle ? ` с «${fromTitle}»` : "";
+  return `Задача вернулась на стадию «${node.title}»${from}. Продолжи работу с места, где остановился: отчёты и замечания человека — в контексте задачи (reports/).`;
+}
+
+/** How long a provider is assumed to still serve a prefix from its cache: past
+ *  that, continuing a chat pays its whole history at the full price. */
+const STAGE_CHAT_CACHE_KEEP_MS = 10 * 60_000;
+/** Share of the context window past which a stage chat is not continued even
+ *  warm: a nearly full history compacts within the first turns and pays again. */
+const STAGE_CHAT_FULL_SHARE = 0.8;
+/** Share of the window a cold chat may hold and still beat a fresh one: a new
+ *  chat pays its head and a report read instead of this much uncached input. */
+const STAGE_CHAT_COLD_SHARE = 0.25;
+/** The same ceiling for harnesses that report tokens but no window size. */
+const STAGE_CHAT_COLD_TOKENS = 150_000;
+
+/** Whether a return to a stage should continue the node's chat or open a fresh
+ *  one. Measured stage chats end a stage at 60–600k tokens of a 1M window: a
+ *  warm cache makes continuing them cheap (95% of the session's input was
+ *  cache reads), while a cold 600k history billed in full on the first turn is
+ *  worse than a new chat that reads the reports. */
+export function reuseStageChat(
+  chat: { usage?: AcpUsage | null; lastMessageAt?: string | null; updatedAt?: string; status?: string },
+  now = Date.now(),
+): boolean {
+  const used = chat.usage?.usedTokens ?? 0;
+  const window = chat.usage?.contextWindow ?? 0;
+  if (window > 0 && used >= window * STAGE_CHAT_FULL_SHARE) return false;
+  const last = Date.parse(chat.lastMessageAt ?? chat.updatedAt ?? "");
+  if (Number.isFinite(last) && now - last < STAGE_CHAT_CACHE_KEEP_MS) return true;
+  if (used <= 0) return true; // nothing reported: no reason to drop the history
+  return used <= (window > 0 ? window * STAGE_CHAT_COLD_SHARE : STAGE_CHAT_COLD_TOKENS);
 }
 
 /** The server's facts about a task for a child chat's head: where the env is,
