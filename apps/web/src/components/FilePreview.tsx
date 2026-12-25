@@ -6,10 +6,10 @@
  * The git panel's diff and the chat's attachment viewer draw through this one
  * component, so a file looks the same wherever the reader meets it.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useT } from "../lib/i18n";
 import { isImageFile } from "../lib/pathSegments";
-import { MarkdownContent } from "./MarkdownContent";
+import { MarkdownContent, type MarkdownImageBase } from "./MarkdownContent";
 import { FeedbackReview, type FeedbackController } from "./FeedbackReview";
 import { OfficePreview, type OfficeKind } from "./OfficePreview";
 import styles from "./MediaDiff.module.css";
@@ -235,6 +235,37 @@ function TextPreview({
 }
 
 /**
+ * Where the pictures a Markdown file points at live: its own folder. A report
+ * writes `![](shot.png)` beside itself in the task context, a doc `![](img/a.png)`
+ * in its folder, and the viewer has no chat folder to resolve those against —
+ * the URL the file itself came from does. Every route that serves a document
+ * names its path in `path` (see `/api/tasks/:id/context-file`, `/api/fs/file`,
+ * `/api/sessions/:id/file`), so a path beside it is the same request with that
+ * one parameter replaced.
+ */
+function markdownImageBase(url: string): MarkdownImageBase | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url, window.location.origin);
+  } catch {
+    return null;
+  }
+  const own = parsed.searchParams.get("path")?.trim();
+  if (!own) return null;
+  const dir = own.replace(/\\/g, "/").split("/").slice(0, -1).join("/");
+  // The route's other parameters — `inline=1` on the session file route — are
+  // what makes the sibling a picture rather than a download.
+  const rest = Array.from(parsed.searchParams.entries())
+    .filter(([key]) => key !== "path")
+    .map(([key, value]) => `&${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join("");
+  return {
+    dir,
+    url: (path) => `${parsed.pathname}?path=${encodeURIComponent(path)}${rest}`,
+  };
+}
+
+/**
  * A Markdown document drawn as the page it describes — the chat's own renderer,
  * so a report reads as formatted text instead of its source.
  */
@@ -251,6 +282,8 @@ function MarkdownPreview({
 }) {
   const t = useT();
   const ready = useTextFile(url, size);
+  // One object per URL: a fresh one on every render would remount every picture.
+  const imageBase = useMemo(() => markdownImageBase(url), [url]);
 
   if (size > MAX_TEXT_BYTES) {
     return <FileCard url={url} path={path} size={size} note={t("fileViewer.textTooLarge")} />;
@@ -266,9 +299,14 @@ function MarkdownPreview({
   return (
     <div className={styles.markdown}>
       {review ? (
-        <FeedbackReview text={ready.text} controller={review.controller} enabled={review.enabled} />
+        <FeedbackReview
+          text={ready.text}
+          controller={review.controller}
+          enabled={review.enabled}
+          imageBase={imageBase}
+        />
       ) : (
-        <MarkdownContent text={ready.text} fitWidth />
+        <MarkdownContent text={ready.text} fitWidth imageBase={imageBase} />
       )}
     </div>
   );

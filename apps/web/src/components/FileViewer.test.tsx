@@ -157,6 +157,36 @@ describe("FileViewer", () => {
     expect(container.querySelector("pre")).toBeNull();
   });
 
+  // The report's screenshots lie beside it in the task context; the viewer has no
+  // chat folder to resolve that against, so the file's own route serves them.
+  it("draws a report's own screenshot through the route the report came from", async () => {
+    answerWith(new TextEncoder().encode("## Скриншоты\n\n- ![](review-empty.png) — окно\n"));
+
+    render(
+      <I18nProvider>
+        <FileViewer
+          file={{
+            name: "reports/review.md",
+            url: "/api/tasks/t1/context-file?path=reports%2Freview.md",
+            size: 60,
+          }}
+          feedback={{ kind: "task", taskId: "t1", path: "reports/review.md" }}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText(/окно/);
+    const img = await waitFor(() => {
+      const node = document.querySelector("img");
+      expect(node).toBeTruthy();
+      return node!;
+    });
+    expect(img.getAttribute("src")).toBe(
+      "/api/tasks/t1/context-file?path=reports%2Freview-empty.png",
+    );
+  });
+
   it("hands over a file whose bytes are not text", async () => {
     answerWith(new Uint8Array([0xff, 0xfe, 0x00, 0x01]));
 

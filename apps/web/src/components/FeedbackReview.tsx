@@ -21,7 +21,7 @@ import type {
 import { feedbackThreadState } from "@acpio/shared";
 import { api } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { MarkdownContent, type MarkdownAnnotation } from "./MarkdownContent";
+import { MarkdownContent, type MarkdownAnnotation, type MarkdownImageBase } from "./MarkdownContent";
 import { LINE_SELECTOR, flatText, fullQuote, quoteText } from "./MarkdownComments";
 import noteStyles from "./MarkdownComments.module.css";
 import styles from "./FeedbackReview.module.css";
@@ -378,10 +378,13 @@ export function FeedbackReview({
   text,
   controller,
   enabled,
+  imageBase = null,
 }: {
   text: string;
   controller: FeedbackController;
   enabled: boolean;
+  /** The Markdown file's own folder, for the pictures beside it (see `MarkdownContent`). */
+  imageBase?: MarkdownImageBase | null;
 }) {
   const t = useT();
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -618,6 +621,7 @@ export function FeedbackReview({
       <MarkdownContent
         text={text}
         fitWidth
+        imageBase={imageBase}
         annotations={enabled ? annotations : undefined}
         renderAnnotation={enabled ? renderThread : undefined}
       />

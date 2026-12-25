@@ -321,6 +321,19 @@ export type MarkdownAnnotation = {
   suffix?: string;
 };
 
+/**
+ * Where a picture path relative to a Markdown *file* is served from: the folder
+ * of that file inside the route's root, and the URL that serves a path of the
+ * same root. Agent text has no such file — there a relative path is the chat
+ * folder's (see `sessionId`) — and a report read in the viewer has no chat.
+ */
+export type MarkdownImageBase = {
+  /** The file's own folder, `/`-separated, relative to the route's root — `reports`. */
+  dir: string;
+  /** The URL a path of that same root is served from. */
+  url: (path: string) => string;
+};
+
 type MarkdownContentProps = {
   text: string;
   streaming?: boolean;
@@ -331,6 +344,13 @@ type MarkdownContentProps = {
   renderAnnotation?: (id: string) => ReactNode;
   /** The chat whose folder a local image path is resolved against. */
   sessionId?: string | null;
+  /**
+   * The Markdown file this text was read from, when it is a file on its own: a
+   * picture beside it is the file's folder's, not the chat's. A stage report
+   * writes `![](shot.png)` next to itself in the task context, and the viewer
+   * that opened it has no chat folder to resolve that against.
+   */
+  imageBase?: MarkdownImageBase | null;
   /**
    * The message this text is part of — what a failed picture is reported
    * against. Absent outside a message (a plan dialog, a bare render), and then
@@ -547,14 +567,36 @@ function localPath(url: string): string | null {
   return /^[a-z][a-z0-9+.-]+:/i.test(url) ? null : decodePath(url);
 }
 
+/** A picture path as its Markdown file wrote it, against that file's folder:
+ *  `reports` + `../shots/a.png` → `shots/a.png`. */
+function documentPath(dir: string, rel: string): string {
+  const parts = dir.replace(/\\/g, "/").split("/").filter(Boolean);
+  for (const seg of rel.replace(/\\/g, "/").split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join("/");
+}
+
 /** Where an image's bytes are: a URL the browser fetches as it stands, or a file
- *  served by this chat's own route (see `/api/sessions/:id/file`). */
-function imageTarget(raw: string, sessionId: string | null): string | null {
+ *  served by this chat's own route (see `/api/sessions/:id/file`) or by the route
+ *  the Markdown file itself came from (`imageBase`). */
+function imageTarget(
+  raw: string,
+  sessionId: string | null,
+  imageBase: MarkdownImageBase | null,
+): string | null {
   const url = raw.trim();
   if (!url) return null;
   if (/^data:image\//i.test(url) || /^https?:\/\//i.test(url)) return url;
   const filePath = localPath(url);
-  if (!filePath || !sessionId) return null;
+  if (!filePath) return null;
+  // A Markdown file's own picture sits beside it, not in the chat folder.
+  if (imageBase && !isAbsolutePath(filePath)) {
+    return imageBase.url(documentPath(imageBase.dir, filePath));
+  }
+  if (!sessionId) return null;
   const query = `path=${encodeURIComponent(filePath)}&inline=1`;
   return `/api/sessions/${encodeURIComponent(sessionId)}/file?${query}`;
 }
@@ -592,17 +634,19 @@ export function MarkdownImage({
   alt,
   sessionId = null,
   messageId = null,
+  imageBase = null,
 }: {
   src: string;
   alt?: string;
   sessionId?: string | null;
   messageId?: string | null;
+  imageBase?: MarkdownImageBase | null;
 }) {
   const t = useT();
   const [broken, setBroken] = useState(false);
   const [viewing, setViewing] = useState<{ pictures: ViewerPicture[]; index: number } | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const target = imageTarget(src, sessionId ?? null);
+  const target = imageTarget(src, sessionId ?? null, imageBase);
   // A caption the text did not give is the picture's own path, and a path is not
   // a caption: the reader gets the file's name, the path stays in the tooltip.
   const rawCaption = (alt ?? "").trim() || decodePath(src.trim());
@@ -1046,6 +1090,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   className,
   sessionId = null,
   messageId = null,
+  imageBase = null,
   fitWidth = false,
   annotations,
   renderAnnotation,
@@ -1065,6 +1110,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           alt={alt}
           sessionId={sessionId}
           messageId={messageId}
+          imageBase={imageBase}
         />
       ),
     };
@@ -1077,7 +1123,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         return <span {...props}>{children}</span>;
       },
     };
-  }, [sessionId, fitWidth, messageId, renderAnnotation]);
+  }, [sessionId, fitWidth, messageId, imageBase, renderAnnotation]);
   const annotationPlugin = useMemo(
     () => () => (tree: unknown) => annotateMarkdown(tree as HastNode, annotations ?? []),
     [annotations],

@@ -65,6 +65,27 @@ describe("a picture in agent markdown", () => {
     expect(imageSrcs(container)).toEqual(["https://example.com/a.png", data]);
   });
 
+  // A report read in the viewer has no chat folder to ask: its pictures sit
+  // beside the file itself, in the folder the file's own route names.
+  it("resolves a picture of a Markdown file against the file's own folder", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MarkdownContent
+          text="![](review-empty.png) и ![](../shots/a.png)"
+          imageBase={{
+            dir: "reports",
+            url: (path) => `/api/tasks/t1/context-file?path=${encodeURIComponent(path)}`,
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(imageSrcs(container)).toEqual([
+      "/api/tasks/t1/context-file?path=reports%2Freview-empty.png",
+      "/api/tasks/t1/context-file?path=shots%2Fa.png",
+    ]);
+  });
+
   // The source is chosen by the chat, never by the text: a scheme that is not an
   // image the browser may fetch shows its caption instead of becoming an element.
   it("renders no image for a source that is not a picture", () => {
