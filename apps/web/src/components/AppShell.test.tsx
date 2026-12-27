@@ -10,7 +10,12 @@ import { AppShell } from "./AppShell";
 import styles from "./AppShell.module.css";
 
 vi.mock("../lib/api", () => ({
-  api: { mcpStatus: async () => ({}), getSession: () => new Promise<never>(() => {}) },
+  api: {
+    mcpStatus: async () => ({}),
+    getSession: () => new Promise<never>(() => {}),
+    // What the settings PUT answers: the shell writes the editor's switch.
+    updateSettings: async (patch: Record<string, unknown>) => ({ ...DEFAULT_SETTINGS, ...patch }),
+  },
 }));
 // The shell picks a page from the path; which page it picked is the whole
 // point here, and the pages themselves bring terminals and networks with them.
@@ -22,8 +27,28 @@ vi.mock("../pages/SettingsPage", () => ({
 vi.mock("../pages/TasksPage", () => ({ TasksPage: () => <div data-testid="tasks-page" /> }));
 // The code pane is asked which folder it was given: one instance per folder is
 // the point, and the real page brings editors and language servers with it.
+// The real page draws the chat toggle in its status bar when the shell hands it
+// a handler — the only way out of a pane that has the whole window.
 vi.mock("../pages/EditorPage", () => ({
-  EditorPage: ({ root }: { root?: string }) => <div data-testid="editor-page" data-root={root ?? ""} />,
+  EditorPage: ({
+    root,
+    chatHidden,
+    onToggleChat,
+  }: {
+    root?: string;
+    chatHidden?: boolean;
+    onToggleChat?: () => void;
+  }) => (
+    <div data-testid="editor-page" data-root={root ?? ""}>
+      {onToggleChat ? (
+        <button
+          type="button"
+          aria-label={chatHidden ? "Показать чат" : "Скрыть чат"}
+          onClick={onToggleChat}
+        />
+      ) : null}
+    </div>
+  ),
 }));
 
 // jsdom has no matchMedia, and modules the shell imports read it in their own
@@ -325,5 +350,18 @@ describe("the code pane's stretch", () => {
     expect(chatPane.hidden).toBe(true);
     expect(editorPane.style.flex).toBe("");
     expect(container.querySelector(`.${styles.editorSplitter}`)).toBeNull();
+  });
+
+  // The pane holds the whole window, so the chat it stands in for is out of
+  // reach: the toggle has to close the pane — on a phone there is no other way
+  // out of an editor the desktop left open.
+  it("closes the pane that has the whole window and gives the chat back", async () => {
+    stubRoom(700);
+    const { chatPane } = renderSplit();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Показать чат" }));
+
+    await waitFor(() => expect(useAppStore.getState().settings.editorSplit).toBe("off"));
+    expect(chatPane.hidden).toBe(false);
   });
 });

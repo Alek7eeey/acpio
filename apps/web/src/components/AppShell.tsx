@@ -412,6 +412,7 @@ export function AppShell() {
   const editorShown = isChat && settings.editorSplit !== "off";
   const editorPlacement = settings.editorSplit === "left" ? "left" : "right";
   const openEditorCount = useAppStore((s) => s.openEditors.length);
+  const saveSettings = useAppStore((s) => s.saveSettings);
   const editorPanesMounted = editorShown || editorOnlyRoute || openEditorCount > 0;
   // The divider sets how much of the window the code pane takes.
   const [chatHidden, setChatHidden] = useState(() => readFlag(CHAT_HIDDEN_KEY));
@@ -2739,11 +2740,14 @@ export function AppShell() {
                 <EditorSlot
                   enabled={editorShown || editorOnlyRoute}
                   chatHidden={chatCollapsed}
-                  /* No room for the chat beside the pane: the button would do nothing. */
+                  /* With no room for the chat beside the pane, the button brings
+                     the chat back the only way there is: closing the pane. */
                   onToggleChat={
-                    editorOnlyRoute || editorRoomTooNarrow
+                    editorOnlyRoute
                       ? undefined
-                      : () => setChatHidden((prev) => !prev)
+                      : editorRoomTooNarrow
+                        ? () => void saveSettings({ editorSplit: "off" })
+                        : () => setChatHidden((prev) => !prev)
                   }
                 />
               </div>
