@@ -20,7 +20,7 @@ const editorMock = vi.hoisted(() => ({
     project: "acpio",
   })),
   lint: vi.fn(async () => ({ items: [], note: null })),
-  imports: vi.fn(async () => ({ paths: [] })),
+  imports: vi.fn(async () => [] as string[]),
   format: vi.fn(async () => ({ text: null })),
   save: vi.fn(async () => ({ ok: true })),
 }));
@@ -28,6 +28,7 @@ vi.mock("../lib/editorApi", () => ({ editorApi: editorMock }));
 
 const apiMock = vi.hoisted(() => ({
   gitStatus: vi.fn(),
+  gitStage: vi.fn(),
   gitFileText: vi.fn(async () => ({ text: "", exists: false })),
   openPath: vi.fn(async () => ({ ok: true })),
 }));
@@ -42,7 +43,7 @@ const archive: GitChangedFileDto = {
   index: "?",
   worktree: "?",
   staged: false,
-  unstaged: false,
+  unstaged: true,
   additions: 0,
   deletions: 0,
   stagedAdditions: 0,
@@ -50,6 +51,14 @@ const archive: GitChangedFileDto = {
   unstagedAdditions: 0,
   unstagedDeletions: 0,
 };
+
+if (!("ResizeObserver" in window)) {
+  (window as unknown as Record<string, unknown>).ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -72,6 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  apiMock.gitStage.mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -94,5 +104,74 @@ describe("EditorPage: changed files without text", () => {
     // The archive was never read into the code pane's text buffer.
     expect(editorMock.file).not.toHaveBeenCalled();
     expect(apiMock.gitFileText).not.toHaveBeenCalled();
+  });
+
+  it("opens a text change as one diff tab, without a second file tab", async () => {
+    const file: GitChangedFileDto = {
+      ...archive,
+      path: "src/a.ts",
+      index: "M",
+      worktree: "M",
+    };
+    apiMock.gitStatus.mockResolvedValue({ repo: true, root: "E:/repo", files: [file] });
+    editorMock.file.mockResolvedValueOnce({ path: "src/a.ts", text: "new\n" });
+
+    render(
+      <I18nProvider>
+        <EditorPage root="E:/repo" sessionId="s1" />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Изменения/ }));
+    fireEvent.click(await screen.findByTitle("src/a.ts"));
+
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(1));
+    expect(screen.getByRole("tab").textContent).toContain("±");
+    expect(editorMock.file).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps one tree split only by stage and stages a file from its context menu", async () => {
+    const file: GitChangedFileDto = {
+      ...archive,
+      path: "src/a.ts",
+      index: "M",
+      worktree: "M",
+    };
+    apiMock.gitStatus.mockResolvedValue({ repo: true, root: "E:/repo", files: [file] });
+    apiMock.gitStage.mockImplementation(async (_id: string, _paths: string[], staged: boolean) => ({
+      ok: true,
+      status: {
+        repo: true,
+        root: "E:/repo",
+        files: [{ ...file, staged, unstaged: !staged }],
+      },
+    }));
+
+    render(
+      <I18nProvider>
+        <EditorPage root="E:/repo" sessionId="s1" />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Изменения/ }));
+    // The old tracked/untracked split is gone: the only groups are stage halves.
+    expect(screen.getByText("Не в stage")).toBeTruthy();
+    expect(screen.queryByText("Неотслеживаемые")).toBeNull();
+    expect(screen.queryByText("В stage")).toBeNull();
+
+    fireEvent.contextMenu(await screen.findByTitle("src/a.ts"));
+    fireEvent.click(screen.getByText("Добавить в stage"));
+
+    await waitFor(() =>
+      expect(apiMock.gitStage).toHaveBeenCalledWith("s1", ["src/a.ts"], true),
+    );
+    await waitFor(() => expect(screen.getByText("В stage")).toBeTruthy());
+    expect(screen.queryByText("Не в stage")).toBeNull();
+
+    fireEvent.contextMenu(screen.getByTitle("src/a.ts"));
+    fireEvent.click(screen.getByText("Убрать из stage"));
+    await waitFor(() =>
+      expect(apiMock.gitStage).toHaveBeenLastCalledWith("s1", ["src/a.ts"], false),
+    );
   });
 });

@@ -56,7 +56,7 @@ import { readDiffMode, writeDiffMode, type DiffMode } from "../lib/editorDiffMod
 import { NavHistory, trapBrowserBack } from "../lib/editorNav";
 import { syncMergeScroll } from "../lib/mergeScrollSync";
 import { TsLsp, languageIdOf, uriToRelPath, type LspLocation } from "../lib/tsLsp";
-import { MergeView, unifiedMergeView } from "@codemirror/merge";
+import { MergeView, getChunks, unifiedMergeView } from "@codemirror/merge";
 import type { GitChangedFileDto } from "@acpio/shared";
 import { FileGlyph } from "../components/FileGlyph";
 import { FileViewer } from "../components/FileViewer";
@@ -109,6 +109,22 @@ export function askTargetOf(state: EditorState): AskTarget {
 /** `12` for one line, `12-18` for a range — a reference an agent reads the way grep writes it. */
 export const askRef = (target: AskTarget) =>
   target.from === target.to ? `${target.from}` : `${target.from}-${target.to}`;
+
+/**
+ * A diff opens at its first change: the top of the file is what the reader
+ * already knows, and it left the actual change a screenful below.
+ */
+function scrollToFirstChange(view: EditorView) {
+  const found = getChunks(view.state);
+  const chunk = found?.chunks[0];
+  if (!found || !chunk) return;
+  const doc = view.state.doc;
+  const pos = Math.min(doc.length, Math.max(0, found.side === "a" ? chunk.fromA : chunk.fromB));
+  // The deleted block hangs above the chunk's own position in the live
+  // document: land two lines early so the whole change shows under the tab bar.
+  const anchor = doc.line(Math.max(1, doc.lineAt(pos).number - 2)).from;
+  view.dispatch({ effects: EditorView.scrollIntoView(anchor, { y: "start" }) });
+}
 
 const setAsk = StateEffect.define<AskTarget | null>();
 
@@ -311,6 +327,9 @@ function writeTreeOpen(root: string, paths: string[]): void {
 
 /** «Изменения» показываются деревом папок или плоским списком путей. */
 type ChangeView = "tree" | "list";
+
+/** Какая половина правки в строке: то, что лежит в индексе, или то, что ещё нет. */
+type ChangeZone = "staged" | "unstaged";
 const CHANGE_VIEW_KEY = "acpio.editor.changeView.v1";
 
 function readChangeView(): ChangeView {
@@ -805,7 +824,12 @@ export function EditorPage({
     root: string;
     files: GitChangedFileDto[];
   } | null>(null);
-  const [changeMenu, setChangeMenu] = useState<{ x: number; y: number; path: string } | null>(null);
+  const [changeMenu, setChangeMenu] = useState<{
+    x: number;
+    y: number;
+    path: string;
+    zone: ChangeZone;
+  } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tab: EditorTab } | null>(null);
   /** A non-text file opened from the tree, or a Markdown preview with remarks. */
   const [viewing, setViewing] = useState<{
@@ -838,6 +862,12 @@ export function EditorPage({
   const mergeHostRef = useRef<HTMLDivElement | null>(null);
   /** Diff layout: two columns like VS Code's split view, or one unified column. */
   const [diffMode, setDiffMode] = useState<DiffMode>(readDiffMode);
+  /**
+   * Bumped when a diff's base revision lands. The base lives in a ref and a
+   * restored diff tab is already active at the same key: without the bump the
+   * memo keeps its old empty base and the pane stays blank forever.
+   */
+  const [diffBaseTick, setDiffBaseTick] = useState(0);
 
   useEffect(() => {
     writeDiffMode(diffMode);
@@ -854,7 +884,8 @@ export function EditorPage({
   const diffPath = activeTab?.kind === "diff" ? activeTab.path : null;
   const diff = useMemo(
     () => (diffPath ? { path: diffPath, base: diffBaseRef.current.get(diffPath) ?? "" } : null),
-    [diffPath],
+    // diffBaseTick: the base arrives after the restored tab is already active.
+    [diffPath, diffBaseTick],
   );
 
   /** Give the document back to the tab view, with whatever the user did in the diff. */
@@ -1347,6 +1378,22 @@ export function EditorPage({
     void loadChanges();
   }, [loadChanges, root]);
 
+  /** Отметить файл отревьюенным — в stage — или вернуть в работу. */
+  const setPathStage = useCallback(
+    async (path: string, staged: boolean) => {
+      if (!sessionId || !changes) return;
+      try {
+        const res = await api.gitStage(sessionId, [paneToRepo(changes.root, root, path)], staged);
+        setChanges({ repo: res.status.repo, root: res.status.root, files: res.status.files });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Не удалось изменить stage", {
+          tone: "danger",
+        });
+      }
+    },
+    [changes, root, sessionId],
+  );
+
   /**
    * VS Code's "Open Changes": the file on the left as the revision has it, the
    * live buffer on the right — and the right side is a real editor, so the diff
@@ -1365,30 +1412,26 @@ export function EditorPage({
       // read a picture or an archive as UTF-8 and save the garbage back.
       if (!canOpenInEditor(path)) {
         addTab(tab);
-        activeRef.current = path;
-        setActiveKey(tabKey(tab));
+        activateTab(tab);
         return;
       }
       try {
-        // The ordinary open first: the tab, the language server and the linter,
-        // exactly as a plain open would give them.
-        await openFile(path);
-        // A deleted file has no working copy to put on the right, and the diff
-        // effect refuses a tab without a document: the open above has already
-        // said why it failed.
-        if (!statesRef.current.has(path)) return;
+        // Where the right side of the diff comes from: the document, the
+        // language server and the linter — everything a plain open sets up,
+        // minus a file tab the reader did not ask for.
+        if (!(await ensureDocument(path))) return;
         const base = await api.gitFileText(sessionId, paneToRepo(changes.root, root, path));
         diffBaseRef.current.set(path, base.text);
+        setDiffBaseTick((n) => n + 1);
         addTab(tab);
-        activeRef.current = path;
-        setActiveKey(tabKey(tab));
+        activateTab(tab);
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Не удалось прочитать изменения", {
           tone: "danger",
         });
       }
     },
-    [addTab, changes, openFile, root, sessionId, tabs],
+    [activateTab, addTab, changes, ensureDocument, root, sessionId, tabs],
   );
 
   /** Bring a path on screen: the file tree, its folders open, the row visible. */
@@ -1737,7 +1780,14 @@ export function EditorPage({
         doc: state.doc.toString(),
         extensions: [
           ...docExtensions(diff.path, rootPath),
-          unifiedMergeView({ original: diff.base, highlightChanges: true, gutter: true }),
+          // No per-chunk Accept/Reject buttons: they belong to merging two
+          // documents, not to reviewing the working copy against a revision.
+          unifiedMergeView({
+            original: diff.base,
+            highlightChanges: true,
+            gutter: true,
+            mergeControls: false,
+          }),
         ],
         parent: host,
       });
@@ -1750,6 +1800,11 @@ export function EditorPage({
       observer.observe(host);
       applyEditorConfig(view);
       applyDiagnostics(diff.path);
+      // The layout settles on the next frame; scrolling before it lands on the
+      // unmeasured viewport and stays at the top of the file.
+      requestAnimationFrame(() => {
+        if (viewRef.current === view) scrollToFirstChange(view);
+      });
       return () => {
         observer.disconnect();
         statesRef.current.set(diff.path, view.state);
@@ -1788,6 +1843,9 @@ export function EditorPage({
     statesRef.current.set(diff.path, merge.b.state);
     applyEditorConfig(merge.b);
     applyDiagnostics(diff.path);
+    requestAnimationFrame(() => {
+      if (viewRef.current === merge.b) scrollToFirstChange(merge.b);
+    });
     // shortcut: the right side starts with a fresh undo history, so undo across
     // opening a diff stops at the diff. Upgrade when edits have to be undoable
     // through the tab view as one history.
@@ -1977,13 +2035,14 @@ export function EditorPage({
   );
 
   const changeCount = changes?.repo ? changes.files.length : 0;
-  // Source-control reads in two groups: what git tracks, and what it has never seen.
-  const untrackedChanges = useMemo(
-    () => (changes?.files ?? []).filter((file) => file.index === "?" || file.worktree === "?"),
+  // Одно дерево, разделённое только по stage: что уже отревьюено и уйдёт в
+  // коммит, и что ещё нет. Неотслеживаемый файл — просто ещё не в stage.
+  const unstagedChanges = useMemo(
+    () => (changes?.files ?? []).filter((file) => file.unstaged),
     [changes],
   );
-  const trackedChanges = useMemo(
-    () => (changes?.files ?? []).filter((file) => !(file.index === "?" || file.worktree === "?")),
+  const stagedChanges = useMemo(
+    () => (changes?.files ?? []).filter((file) => file.staged),
     [changes],
   );
   const changedPaths = useMemo(() => {
@@ -2223,25 +2282,27 @@ export function EditorPage({
                 {changes?.repo ? (
                   <>
                     <ChangeGroup
-                      title="Изменения"
-                      files={trackedChanges}
+                      title="Не в stage"
+                      zone="unstaged"
+                      files={unstagedChanges}
                       repoRoot={changes.root}
                       paneRoot={root}
                       view={changeView}
                       onOpen={(path) => void openDiff(path)}
-                      onMenu={(event, path) =>
-                        setChangeMenu({ x: event.clientX, y: event.clientY, path })
+                      onMenu={(event, path, zone) =>
+                        setChangeMenu({ x: event.clientX, y: event.clientY, path, zone })
                       }
                     />
                     <ChangeGroup
-                      title="Неотслеживаемые"
-                      files={untrackedChanges}
+                      title="В stage"
+                      zone="staged"
+                      files={stagedChanges}
                       repoRoot={changes.root}
                       paneRoot={root}
                       view={changeView}
                       onOpen={(path) => void openDiff(path)}
-                      onMenu={(event, path) =>
-                        setChangeMenu({ x: event.clientX, y: event.clientY, path })
+                      onMenu={(event, path, zone) =>
+                        setChangeMenu({ x: event.clientX, y: event.clientY, path, zone })
                       }
                     />
                   </>
@@ -2726,6 +2787,18 @@ export function EditorPage({
                 type="button"
                 className={styles.menuItem}
                 onClick={() => {
+                  const { path, zone } = changeMenu;
+                  setChangeMenu(null);
+                  void setPathStage(path, zone === "unstaged");
+                }}
+              >
+                <span>{changeMenu.zone === "unstaged" ? "Добавить в stage" : "Убрать из stage"}</span>
+                <span className={styles.menuKey}>stage</span>
+              </button>
+              <button
+                type="button"
+                className={styles.menuItem}
+                onClick={() => {
                   const path = changeMenu.path;
                   setChangeMenu(null);
                   void openDiff(path);
@@ -3163,6 +3236,7 @@ function changeTreeOf(files: GitChangedFileDto[]): ChangeNode[] {
  */
 function ChangeGroup({
   title,
+  zone,
   files,
   repoRoot,
   paneRoot,
@@ -3171,12 +3245,13 @@ function ChangeGroup({
   onMenu,
 }: {
   title: string;
+  zone: ChangeZone;
   files: GitChangedFileDto[];
   repoRoot: string;
   paneRoot: string;
   view: ChangeView;
   onOpen: (path: string) => void;
-  onMenu: (event: ReactMouseEvent, path: string) => void;
+  onMenu: (event: ReactMouseEvent, path: string, zone: ChangeZone) => void;
 }) {
   const [open, setOpen] = useState(true);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -3221,11 +3296,16 @@ function ChangeGroup({
       {open
         ? rows.map(({ node, depth }) => {
             const where = repoToPane(repoRoot, paneRoot, node.path);
+            // Каждая половина показывает свою букву и свои строки: файл,
+            // поправленный после stage, — две разные правки в двух группах.
             const letter = node.file
-              ? (node.file.index !== " " && node.file.index !== "?"
-                  ? node.file.index
-                  : node.file.worktree) || "?"
+              ? (zone === "staged" ? node.file.index : node.file.worktree).trim() || "?"
               : "";
+            const stats = node.file
+              ? zone === "staged"
+                ? { additions: node.file.stagedAdditions, deletions: node.file.stagedDeletions }
+                : { additions: node.file.unstagedAdditions, deletions: node.file.unstagedDeletions }
+              : null;
             return (
               <button
                 type="button"
@@ -3242,7 +3322,7 @@ function ChangeGroup({
                 onContextMenu={(event) => {
                   if (node.dir || !where) return;
                   event.preventDefault();
-                  onMenu(event, where);
+                  onMenu(event, where, zone);
                 }}
               >
                 {Array.from({ length: depth }, (_, level) => (
@@ -3269,10 +3349,10 @@ function ChangeGroup({
                 <span className={`${styles.label} ${where ? styles.labelChanged : ""}`}>
                   {node.name}
                 </span>
-                {node.file ? (
+                {stats ? (
                   <span className={styles.changeStat}>
-                    {node.file.additions > 0 ? `+${node.file.additions}` : ""}
-                    {node.file.deletions > 0 ? ` −${node.file.deletions}` : ""}
+                    {stats.additions > 0 ? `+${stats.additions}` : ""}
+                    {stats.deletions > 0 ? ` −${stats.deletions}` : ""}
                   </span>
                 ) : null}
               </button>
