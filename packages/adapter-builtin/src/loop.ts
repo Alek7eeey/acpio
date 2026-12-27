@@ -266,6 +266,18 @@ function isCutBoundary(message: ModelMessage | undefined): boolean {
 }
 
 /**
+ * Where a compaction pass may start the verbatim tail. Unlike a bare prune, a
+ * pass puts a digest — a user message — in front of the tail, so the tail may
+ * also begin at a step's assistant message: the cut lands before its tool
+ * calls, keeping every call with its results. Without this a turn that runs
+ * for an hour has no boundary after its opening prompt and the view rides past
+ * the line untouched (chat f04e8e54: 604 284 tokens against a 200 000 line).
+ */
+function isDigestBoundary(message: ModelMessage | undefined): boolean {
+  return isCutBoundary(message) || message?.role === "assistant";
+}
+
+/**
  * Tool pictures → one user message per tool result that carried them.
  *
  * The wire cannot hold an image inside a tool result — an OpenAI-compatible
@@ -578,11 +590,12 @@ export async function compactHistory(
 
   const covered = state?.covered ?? 0;
   const tailBudget = contextWindow * ((opts.keepRecentPercent ?? DEFAULT_KEEP_RECENT_PERCENT) / 100);
+  const fit = contextWindow * ((opts.fitPercent ?? opts.thresholdPercent) / 100);
   // Newest-first turn boundary that leaves a tail no bigger than the budget.
   // Never cut inside the already-covered prefix: its messages are spoken for.
   let cut = 0;
   for (let i = Math.max(1, covered); i < messages.length; i++) {
-    if (!isCutBoundary(messages[i])) continue;
+    if (!isDigestBoundary(messages[i])) continue;
     if (estimateTokens(messages.slice(i)) <= tailBudget) {
       cut = i;
       break;
@@ -594,14 +607,23 @@ export async function compactHistory(
     // digest — giving up here used to send it straight into `pruneFallback`,
     // which cut the head without a digest request ever going out (chat 5d7ab80d:
     // 4 messages off the chat's opening turn, 190 498 tokens re-read at full
-    // price, nothing on the wire that asked for a summary).
+    // price, nothing on the wire that asked for a summary). A finished turn
+    // keeps its opening prompt verbatim; a turn that has not ended has no turn
+    // boundary after its opening prompt, so a step's assistant message starts
+    // the tail instead.
     for (let i = messages.length - 1; i > covered; i--) {
       if (!isCutBoundary(messages[i])) continue;
       cut = i;
       break;
     }
+    if (cut <= covered) {
+      for (let i = messages.length - 1; i > covered; i--) {
+        if (!isDigestBoundary(messages[i])) continue;
+        cut = i;
+        break;
+      }
+    }
   }
-  const fit = contextWindow * ((opts.fitPercent ?? opts.thresholdPercent) / 100);
   // A digest that cannot land under the fit line is not asked for: the tail past
   // the newest boundary is the least the fold could leave behind, so a tail
   // already above the line never gets under it at any digest size. Asking anyway

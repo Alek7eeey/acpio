@@ -3314,13 +3314,13 @@ export class BuiltinAgent implements InProcessAgentTransport {
       // minutes. This hands the loop the same pass a turn boundary runs — digest
       // and all — at the step where the view crosses the line.
       //
-      // One pass per turn. The pass hands the loop a rewritten chain — the digest
-      // plus the verbatim tail, not one entry per stored message — and a second
-      // pass over that chain would have to count its cut against the digest, not
-      // against the transcript. One per turn is also all the bill justifies.
-      let passedInTurn = false;
+      // It runs every time the view crosses the line, not once per turn: one
+      // long turn (chat f04e8e54 ran 70 minutes on a single prompt) folded once
+      // and then grew to 604 284 tokens against the 200 000 line. A folded view
+      // is measured against the digest it starts with (`foldedBase` below), so
+      // each later pass only folds what the previous one did not.
       const compactBetweenSteps = async (view: ModelMessage[], billed: number) => {
-        if (live.builtinContextMode !== "summary" || passedInTurn) return undefined;
+        if (live.builtinContextMode !== "summary") return undefined;
         const line = contextWindow * (live.builtinCompactionThresholdPercent / 100);
         if (!(line > 0) || !(billed > line)) return undefined;
         // The view this step sends is the turn's own: a boundary pass that folded
@@ -3353,10 +3353,6 @@ export class BuiltinAgent implements InProcessAgentTransport {
           ...(foldedBase !== undefined ? { foldedBase } : {}),
           measuredTokens: billed,
         });
-        // One pass per turn, whether or not it squeezed: a second attempt over a
-        // chain the first one rewrote would have to count its cut against the
-        // digest instead of the transcript, and the bill has no room for it.
-        passedInTurn = true;
         return passed.messages;
       };
       const turnOnce = async () => {

@@ -154,6 +154,130 @@ describe("compactMessages", () => {
     expect(text(result.messages[result.messages.length - 1]!)).toMatch(/^t2-a/);
   });
 
+  it("folds a turn that never ended at its step boundary instead of riding past the line", async () => {
+    // One prompt, then a long run of tool steps: there is no user message after
+    // index 0 to cut at. The digest itself is a user message, so a step's
+    // assistant message can start the verbatim tail and its call stays with
+    // the result that follows. Before this a pass found no boundary, pruned
+    // nothing below the window, and a single long turn grew past the line
+    // untouched (chat f04e8e54: 604 284 tokens against a 200 000 line).
+    const step = (i: number): ModelMessage[] => [
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: `думаю ${i}` },
+          {
+            type: "tool-call",
+            toolCallId: `c${i}`,
+            toolName: "bash",
+            input: { command: "echo hi" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: `c${i}`,
+            toolName: "bash",
+            output: { type: "text", value: "р".repeat(800) },
+          },
+        ],
+      },
+    ];
+    const messages: ModelMessage[] = [
+      { role: "user", content: "сделай" },
+      ...Array.from({ length: 10 }, (_, i) => step(i)).flat(),
+    ];
+    const summarize = vi.fn(async () => "конспект");
+    const folded = await compactHistory({
+      messages,
+      contextWindow: 10_000,
+      thresholdPercent: 20,
+      keepRecentPercent: 10,
+      summarize,
+    });
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(folded.state?.covered).toBeGreaterThan(0);
+    const cut = folded.state!.covered;
+    // The cut is a step boundary, and the folded prefix holds whole steps.
+    expect(messages[cut]!.role).toBe("assistant");
+    expect(messages[cut - 1]!.role).toBe("tool");
+    expect(summarize.mock.calls[0]![0].at(-1)!.role).toBe("tool");
+    expect(text(folded.messages[0]!)).toContain("конспект");
+    expect(estimateTokens(folded.messages)).toBeLessThan(estimateTokens(messages));
+    expect(estimateTokens(folded.messages)).toBeLessThanOrEqual(10_000 * 0.2);
+  });
+
+  it("rolls the digest forward on a second pass over a folded view", async () => {
+    // A second pass inside the same turn sees [digest, ...tail], not one entry
+    // per stored message: its cut counts view messages and folds only what the
+    // previous pass did not (see `foldedBase` in the agent).
+    const step = (i: number): ModelMessage[] => [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: `c${i}`,
+            toolName: "bash",
+            input: { command: "echo hi" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: `c${i}`,
+            toolName: "bash",
+            output: { type: "text", value: "р".repeat(800) },
+          },
+        ],
+      },
+    ];
+    const first: ModelMessage[] = [
+      { role: "user", content: "сделай" },
+      ...Array.from({ length: 10 }, (_, i) => step(i)).flat(),
+    ];
+    const summarize = vi.fn(async () => "первый конспект");
+    const update = vi.fn(async () => "второй конспект");
+    const once = await compactHistory({
+      messages: first,
+      contextWindow: 10_000,
+      thresholdPercent: 20,
+      keepRecentPercent: 10,
+      summarize,
+      update,
+    });
+    expect(once.state).toBeDefined();
+    const kept = first.slice(once.state!.covered).length;
+    // Append enough new steps to cross the line again on the folded view.
+    const more = Array.from({ length: 5 }, (_, i) => step(10 + i)).flat();
+    const view = [...once.messages, ...more];
+    const again = await compactHistory({
+      messages: view,
+      contextWindow: 10_000,
+      thresholdPercent: 20,
+      keepRecentPercent: 10,
+      state: { summary: "первый конспект", covered: 1 },
+      summarize,
+      update,
+    });
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0]![1]).toBe("первый конспект");
+    // The second pass folds only messages the first one left verbatim, and the
+    // digest it writes stands at the head of a view that starts mid-turn.
+    expect(again.state?.covered ?? 0).toBeGreaterThan(1);
+    expect(view[again.state!.covered]!.role).toBe("assistant");
+    expect(text(again.messages[0]!)).toContain("второй конспект");
+    expect(again.messages.length).toBeLessThan(view.length);
+    expect(kept).toBeGreaterThan(0);
+  });
+
   it("does not ask for a digest whose tail alone sits above the fit line", async () => {
     // The tail past the newest boundary is the least a fold could leave behind:
     // above the fit line no digest gets the view under it. Asking anyway buys a

@@ -4827,9 +4827,8 @@ describe("compaction reporting", () => {
     const session = `note-mid-${Date.now()}`;
     const stub = await midTurnPass(session, 2, "mcp__cad_get_screenshot");
     const dir = tempDir();
-    // A history well under the 4k line (20% of 20k) and a small tail, so the
-    // pass that the turn's own step triggers is the only one this chat needs:
-    // a second one would be the re-summary this test is counting.
+    // A history well under the 4k line (20% of 20k): the pass that the turn's
+    // own step triggers is the first one this chat needs.
     saveBuiltinSession(dir, session, {
       version: 1,
       cwd: dir,
@@ -4869,7 +4868,7 @@ describe("compaction reporting", () => {
       });
       await call("session/prompt", { prompt: [{ type: "text", text: "сделай" }] });
 
-      expect(compactionRows(frames)).toHaveLength(1);
+      expect(compactionRows(frames).length).toBeGreaterThanOrEqual(1);
       // The digest the pass paid for is the state the next turn starts from.
       const stored = loadBuiltinSession(dir, session);
       expect(stored?.compaction?.summary).toBe("конспект");
@@ -5198,14 +5197,61 @@ describe("compaction reporting", () => {
     }
   });
 
-  it("does not fold the same turn twice, nor lose the steps it kept", async () => {
+  it("folds a fresh chat's first long turn again and again at step boundaries", async () => {
+    // One prompt and a long run of tool steps: the only user message sits at
+    // index 0, so a pass could look for a turn boundary and find none. Chat
+    // f04e8e54 rode a single turn for 70 minutes: one pass at its start, then
+    // 604 284 tokens against the 200 000 line, because the between-steps pass
+    // ran at most once per turn and only cut at a user message.
+    const session = `fresh-mid-${Date.now()}`;
+    const stub = await midTurnPass(session, 3);
+    const dir = tempDir();
+    saveBuiltinSession(dir, session, { version: 1, cwd: dir, modelId: "p1::m1", messages: [] });
+    const cards: string[] = [];
+    const digestAsks = () => stub.bodies.filter((body) => body.stream !== true);
+    try {
+      const { call, frames } = boot(
+        {
+          builtinProviders: [provider(stub.url, 20_000)],
+          builtinCompactionThresholdPercent: 20,
+          diagnosticsContextDrift: true,
+          locale: "ru",
+        },
+        dir,
+        midTurnHost(cards),
+      );
+      await call("session/load", { sessionId: session, cwd: dir });
+      await call("session/prompt", { prompt: [{ type: "text", text: "сделай" }] });
+
+      const rows = compactionRows(frames);
+      expect(rows.length).toBeGreaterThanOrEqual(2);
+      expect(digestAsks()).toHaveLength(rows.length);
+      for (const [i, row] of rows.entries()) {
+        expect(Number(row.coveredAfter)).toBeGreaterThan(Number(row.coveredBefore));
+        if (i > 0) expect(row.coveredBefore).toBe(rows[i - 1]!.coveredAfter);
+      }
+      // The stored digest boundary names a step's assistant message, not a
+      // user turn: the next turn has to continue from that same index.
+      const stored = loadBuiltinSession(dir, session);
+      const covered = stored?.compaction?.covered ?? 0;
+      expect(covered).toBeGreaterThan(0);
+      expect(stored?.messages[covered]?.role).toBe("assistant");
+      // The final step still carries its tool result, and the pass's own
+      // rewrite never became a drift the reader has to answer for.
+      const last = sentMessages(stub.bodies.at(-1)!);
+      expect(last.some((message) => message.role === "tool")).toBe(true);
+      expect(cards).toEqual([]);
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("folds again between the steps of one turn when the view crosses the line again", async () => {
     // The pass hands the loop a chain of its own making: the digest plus the
-    // verbatim tail, not one entry per stored message. Measured on a live chat,
-    // the next between-steps call read that shorter array against
-    // `covered` — an index in the *stored* transcript — and `promptView` sliced
-    // the turn's own steps away: a 5-message request became a 2-message one
-    // (the digest alone), the summariser was asked a second time, and the chat
-    // grew a second "контекст сжат" row in the same turn.
+    // verbatim tail. Each later pass has to measure its cut against that view
+    // (the digest at index 0, the turn's steps after it) and map it back into
+    // stored indices — otherwise it folds the same prefix again or slices the
+    // turn's own steps away (chat 0be3205c read 5 messages instead of 2).
     const session = `double-mid-${Date.now()}`;
     const stub = await midTurnPass(session, 3);
     const dir = tempDir();
@@ -5226,8 +5272,13 @@ describe("compaction reporting", () => {
       await call("session/load", { sessionId: session, cwd: dir });
       await call("session/prompt", { prompt: [{ type: "text", text: "сделай" }] });
 
-      expect(compactionRows(frames)).toHaveLength(1);
-      expect(digestAsks()).toHaveLength(1);
+      const rows = compactionRows(frames);
+      expect(rows.length).toBeGreaterThanOrEqual(2);
+      expect(digestAsks()).toHaveLength(rows.length);
+      for (const [i, row] of rows.entries()) {
+        if (i > 0) expect(row.coveredBefore).toBe(rows[i - 1]!.coveredAfter);
+        expect(Number(row.coveredAfter)).toBeGreaterThan(Number(row.coveredBefore));
+      }
       // The chain never shrinks back to the digest alone, and the last request
       // still carries the tool result of the step that ran after the pass.
       const last = sentMessages(stub.bodies.at(-1)!);
