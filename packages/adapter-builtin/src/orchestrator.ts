@@ -51,7 +51,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   const spawnChat = tool({
     description:
       "Open a new worker chat in a folder of the workspace and give it a brief right away. Returns the chat id; when " +
-      "the chat finishes its turn (or asks a human) a note arrives here on its own with that id — read the answer " +
+      "the chat finishes its turn (or asks a question) a note arrives here on its own with that id — read the answer " +
       "with `chat_result`. Brief it as you would a person: what to do, not where things are — the chat's " +
       "system prompt names its env, its task context and where the report goes. " +
       "`cwd` is a folder relative to the workspace root: a folder of your own (make it with bash first) works — it " +
@@ -83,7 +83,8 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
   const chatSend = tool({
     description:
       "Send a message to a chat of a task you lead (it continues its work from where it is). When its turn ends a note " +
-      "arrives here on its own. By default the message waits in the chat's queue until its running turn ends; " +
+      "arrives here on its own. When the chat is waiting on a question (its question is relayed here), the message is " +
+      "delivered as the answer and the chat carries on. By default the message waits in the chat's queue until its running turn ends; " +
       "`delivery: \"steer\"` interrupts that turn and delivers the message at once — what the chat was doing is stopped, " +
       "so reserve it for a change of plan rather than an addition.",
     inputSchema: z.object({

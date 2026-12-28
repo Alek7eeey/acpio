@@ -85,6 +85,37 @@ async function waitForUserText(sessionId: string, needle: string): Promise<Sessi
   throw new Error(`no user message with «${needle}» in ${sessionId}: ${JSON.stringify(userTexts(last))}`);
 }
 
+/** Poll the chat until `cond` holds on its detail. */
+async function waitForDetail(
+  sessionId: string,
+  cond: (detail: SessionDetailDto) => boolean,
+): Promise<SessionDetailDto> {
+  const deadline = Date.now() + 10_000;
+  let last: SessionDetailDto | null = null;
+  while (Date.now() < deadline) {
+    last = await getSessionDetail(sessionId);
+    if (last && cond(last)) return last;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  throw new Error(`condition not met in ${sessionId} (status ${last?.status ?? "none"})`);
+}
+
+function allTexts(detail: SessionDetailDto | null): string[] {
+  return (detail?.messages ?? []).flatMap((m) =>
+    m.parts.filter((p) => p.type === "text").map((p) => String(p.payload?.text ?? "")),
+  );
+}
+
+/** The question the chat is parked on, if any. */
+function openQuestion(detail: SessionDetailDto | null) {
+  for (const m of detail?.messages ?? []) {
+    for (const p of m.parts) {
+      if (p.type === "question" && p.payload.pending) return p;
+    }
+  }
+  return null;
+}
+
 describe("board orchestrator: stage chats and several tasks", () => {
   beforeEach(async () => {
     app = await buildApp();
@@ -270,5 +301,40 @@ describe("board orchestrator: stage chats and several tasks", () => {
     expect(row.status).toBe("running");
     const detail = (await app.inject({ method: "GET", url: `/api/sessions/${lead.id}` })).json() as SessionDto;
     expect(detail.orchestrator).toBe(true);
+  });
+
+  it("a child chat's question is relayed to the orchestrator, and its chat_send is the answer", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    await connectAgent();
+    const boardId = await newBoard(cwd);
+    const lead = await newCard(boardId, cwd, "Оркестратор");
+
+    // The child asks on its first turn (`ELICIT:` is the fake agent's question
+    // card) and stays parked on it.
+    const spawned = await runBoardOp({ sessionId: lead.id }, { op: "spawn_chat", brief: "ELICIT:Which branch?" });
+    const childId = String((spawned as { chatId?: string }).chatId);
+    await waitForDetail(childId, (d) => d.status === "waiting" && Boolean(openQuestion(d)));
+
+    // The orchestrator wakes on the question itself — it does not have to be
+    // watching the child chat: the note names the chat, the question and its
+    // options, and the one way to answer.
+    const woken = await waitForUserText(lead.id, "Which branch?");
+    const note = userTexts(woken).find((t) => t.includes("Which branch?"))!;
+    expect(note).toContain(childId);
+    expect(note).toContain("Pick one");
+    expect(note).toContain("red / green");
+    expect(note).toContain("chat_send");
+
+    // The orchestrator's message answers the question: the child's parked card
+    // takes it and the turn runs on with that answer.
+    const answered = await runBoardOp({ sessionId: lead.id }, { op: "chat_send", chatId: childId, text: "green" });
+    expect(String((answered as { text?: string }).text)).toContain("Ответ передан");
+    const done = await waitForDetail(
+      childId,
+      (d) => d.status === "idle" && allTexts(d).some((t) => t.includes('"answer":"green"')),
+    );
+    expect(openQuestion(done)).toBeNull();
   });
 });

@@ -651,7 +651,10 @@ function MessageArticle({
   // own text, and it does not read as one: see {@link BackgroundNoteMessage}.
   const t = useT();
   const note = msg.role === "user" ? parseBackgroundJobNote(messagePlainText(msg)) : null;
-  const chatNote = msg.role === "user" && !note ? parseChatDoneNote(messagePlainText(msg)) : null;
+  const chatQuestion =
+    msg.role === "user" && !note ? parseChatQuestionNote(messagePlainText(msg)) : null;
+  const chatNote =
+    msg.role === "user" && !note && !chatQuestion ? parseChatDoneNote(messagePlainText(msg)) : null;
   // A line another chat or a stage move wrote into this transcript reads as
   // the harness's, not as the reader's: the badge says who spoke.
   const origin = msg.role === "user" && msg.origin && msg.origin !== "human" ? msg.origin : null;
@@ -659,7 +662,7 @@ function MessageArticle({
     <article
       key={msg.id}
       data-message-id={msg.id}
-      className={`${styles.msg} ${styles[msg.role]} ${note || chatNote ? styles.note : ""} ${isLiveAssistant ? styles.live : ""}`}
+      className={`${styles.msg} ${styles[msg.role]} ${note || chatNote || chatQuestion ? styles.note : ""} ${isLiveAssistant ? styles.live : ""}`}
       onMouseEnter={() => setMessageHotkeyHover(msg.id)}
       onMouseLeave={() => setMessageHotkeyHover(null)}
       onMouseDown={(e) => {
@@ -681,6 +684,10 @@ function MessageArticle({
       {msg.role === "user" ? (
         note ? (
           <BackgroundNoteMessage message={msg} note={note} />
+        ) : chatQuestion ? (
+          <div className={styles.noteMsg}>
+            <ChatQuestionNoteCard note={chatQuestion} />
+          </div>
         ) : chatNote ? (
           <div className={styles.noteMsg}>
             <ChatNoteCard note={chatNote} />
@@ -1148,10 +1155,45 @@ function parseChatDoneNote(text: string): ChatDoneNote | null {
   };
 }
 
+/** A child chat's question, as the server relays it into the owner's
+ *  transcript: `[Чат] «<title>» (id <uuid>) спрашивает и ждёт ответа:` then the
+ *  question, a blank line, and how to answer. The answering line names the
+ *  tools for the model — the reader gets the question itself. */
+interface ChatQuestionNote {
+  id: string;
+  title: string;
+  question: string;
+}
+
+function parseChatQuestionNote(text: string): ChatQuestionNote | null {
+  const body = text.trim();
+  const m =
+    /^\[(?:Чат|Chat)\]\s*[«"]([\s\S]*?)[»"]\s*\(id\s+([^()\s]+)\)\s*(?:спрашивает и ждёт ответа|asks and waits for an answer)/i.exec(
+      body,
+    );
+  if (!m) return null;
+  const rest = body.slice(m[0].length).replace(/^:?\s*\n?/, "");
+  // The paragraph after the blank line tells the model how to answer; it is
+  // not the question and has no business in the card.
+  const question = rest.split(/\n\s*\n/)[0]!.trim();
+  return { title: m[1]!.trim(), id: m[2]!.trim(), question };
+}
+
 /** One chat, one card — wherever the orchestrator's history mentions a chat
- *  (the note about its finished turn, the row that opened it), it draws this
- *  card; only the status chip inside says what the chat is doing right now. */
-function ChatCard({ id, title, status }: { id: string; title: string; status: string }) {
+ *  (the note about its finished turn, the row that opened it, its question), it
+ *  draws this card; only the status chip inside says what the chat is doing
+ *  right now. */
+function ChatCard({
+  id,
+  title,
+  status,
+  children,
+}: {
+  id: string;
+  title: string;
+  status: string;
+  children?: ReactNode;
+}) {
   const t = useT();
   const selectSession = useAppStore((s) => s.selectSession);
   const chip =
@@ -1190,6 +1232,7 @@ function ChatCard({ id, title, status }: { id: string; title: string; status: st
         <span className={styles.noteSpacer} />
         <span className={styles.noteMeta}>{id.slice(0, 8)}</span>
       </button>
+      {children ? <div className={styles.noteBody}>{children}</div> : null}
     </div>
   );
 }
@@ -1198,6 +1241,25 @@ function ChatCard({ id, title, status }: { id: string; title: string; status: st
  *  was written with. */
 function ChatNoteCard({ note }: { note: ChatDoneNote }) {
   return <ChatCard id={note.id} title={note.title} status={note.status} />;
+}
+
+/** The card for a chat's question: the same card, its chip saying the chat is
+ *  waiting, and the question the chat asks inside it. */
+function ChatQuestionNoteCard({ note }: { note: ChatQuestionNote }) {
+  return (
+    <ChatCard id={note.id} title={note.title} status="waiting">
+      <div className={styles.noteQuestion}>
+        {note.question.split("\n").map((line, i) => (
+          <div
+            key={i}
+            className={/^\s{2,}/.test(line) ? styles.noteQuestionSub : styles.noteQuestionLine}
+          >
+            {line.trim()}
+          </div>
+        ))}
+      </div>
+    </ChatCard>
+  );
 }
 
 /** A note the chat had to deliver as a prompt: it is a message of its own, so
@@ -2194,6 +2256,8 @@ function PartView({
 
   if (part.type === "note") {
     const text = String(part.payload.text ?? "").trim();
+    const question = parseChatQuestionNote(text);
+    if (question) return <ChatQuestionNoteCard note={question} />;
     const chatNote = parseChatDoneNote(text);
     if (chatNote) return <ChatNoteCard note={chatNote} />;
     const note = parseBackgroundJobNote(text);
@@ -3802,6 +3866,8 @@ function AgentTimelineItems({
           // it belongs to the work above and to the answer below it alike, so it
           // is drawn between them rather than appended to the turn's tail.
           const text = String(item.part.payload.text ?? "").trim();
+          const question = parseChatQuestionNote(text);
+          if (question) return <ChatQuestionNoteCard key={item.key} note={question} />;
           const chatNote = parseChatDoneNote(text);
           if (chatNote) return <ChatNoteCard key={item.key} note={chatNote} />;
           const note = parseBackgroundJobNote(text);
@@ -7687,7 +7753,11 @@ function ChatThread() {
       // job settled — is not a request the reader queued: it sat in the bar as
       // their own line under a pending question card, while the transcript
       // draws it as its own card once it wakes the chat.
-      if (m.role === "user" && (parseChatDoneNote(text) || parseBackgroundJobNote(text))) return [];
+      if (
+        m.role === "user" &&
+        (parseChatDoneNote(text) || parseChatQuestionNote(text) || parseBackgroundJobNote(text))
+      )
+        return [];
       const origin = m.origin ?? "human";
       return [{ id: m.id, text, label: origin === "human" ? "" : originLabel(origin) }];
     });

@@ -1796,6 +1796,28 @@
   min-width: 0;
 }
 
+/* The question a child chat waits on, inside its own note card: the question
+   reads like the answer's text, its description and options sit muted under
+   it — the same indentation the server wrote the card's lines with. */
+.noteQuestion {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.noteQuestionLine {
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.noteQuestionSub {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
 .noteField {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

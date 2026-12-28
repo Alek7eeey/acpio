@@ -89,6 +89,7 @@ import {
   type BrokenPicture,
 } from "../services/messageSnapshots.js";
 import { addBrokenPictures, takePictureNote } from "../services/pictureNote.js";
+import { answerOutcomeFromText, formatQuestionNote } from "./questionRelay.js";
 import { broadcastToSession } from "../services/wsHub.js";
 import {
   backgroundJobNoteTail,
@@ -2261,6 +2262,11 @@ async function handleIncomingRequest(rt: SessionRuntime, req: AcpRequest) {
       kind: "ask_question",
       payload: uiPayload,
     });
+    // A child chat's question is relayed to the orchestrator that owns it: the
+    // chat is parked until an answer comes, and the reader may not be looking
+    // at it — the orchestrator answers with `chat_send` (see answerOpenQuestion)
+    // or asks the human itself with `ask_human`.
+    void relayQuestionToOwner(rt, { ...uiPayload });
     await answered;
     return;
   }
@@ -2454,6 +2460,9 @@ async function handleIncomingRequest(rt: SessionRuntime, req: AcpRequest) {
         ? normalizePlanPartPayload(req.params as Record<string, unknown>)
         : req.params,
   });
+  // A plan approval is the reader's own (the panel shows the file and takes the
+  // verdict); a question is the orchestrator's to answer or to hand to a human.
+  if (req.kind === "ask_question") void relayQuestionToOwner(rt, req.params);
 
   await interactiveAnswered;
 }
@@ -2664,6 +2673,11 @@ export async function runBoardOp(rt: Pick<SessionRuntime, "sessionId">, params: 
       if (!chat) throw new Error(`чата ${chatId} нет`);
       await ownChatTask(chat);
       const text = boardStr(params.text, "text");
+      // The chat is parked on a question (its `ask` was relayed here): the
+      // message is that question's answer — a turn queued behind the question
+      // would wait for an answer nobody is about to give.
+      const answered = await answerOpenQuestion(chatId, text);
+      if (answered) return { text: answered };
       // The orchestrator chooses between waiting for the chat's running turn
       // (`queue`, the default) and interrupting it to be heard at once.
       const delivery: PromptDelivery = params.delivery === "steer" ? "steer" : "queue";
@@ -3968,8 +3982,8 @@ async function notifyOwnerTurnDone(sessionId: string): Promise<void> {
     const note =
       status === "waiting"
         ? ru
-          ? `${head} ждёт ответа человека (status waiting) — вопрос в чате: chat_read.`
-          : `${head} is waiting for a human (status waiting) — the question is in the chat: chat_read.`
+          ? `${head} ждёт ответа на вопрос (status waiting) — вопрос в чате: chat_read; ответить — chat_send.`
+          : `${head} is waiting for an answer (status waiting) — the question is in the chat: chat_read; answer with chat_send.`
         : status === "error"
           ? ru
             ? `${head} закончил ход с ошибкой (status error). Загляни: chat_read.`
@@ -3990,6 +4004,86 @@ async function notifyOwnerTurnDone(sessionId: string): Promise<void> {
   } catch (err) {
     console.error(`[board] could not deliver ${sessionId} turn-done note`, err);
   }
+}
+
+/**
+ * A child chat asked a question and its turn is parked until someone answers:
+ * the question goes to the chat's owner — the orchestrator that spawned it, or
+ * the lead of the task whose stage chat it is — as a note, so work does not
+ * stop on a card nobody is looking at. The orchestrator answers with
+ * `chat_send` (the message becomes the answer, see {@link answerOpenQuestion})
+ * or asks the human itself with `ask_human` and passes their answer on.
+ */
+async function relayQuestionToOwner(rt: SessionRuntime, payload: Record<string, unknown>): Promise<void> {
+  try {
+    const sessionId = rt.sessionId;
+    if (mutedOwnerNotes.has(sessionId)) return;
+    const ownerId = await boardWs.chatOwner(sessionId);
+    if (!ownerId || ownerId === sessionId) return;
+    if (mutedOwnerNotes.has(ownerId)) return;
+    const owner = await getSessionDetail(ownerId);
+    if (!owner) return;
+    const detail = await getSessionDetail(sessionId);
+    const settings = await getSettings();
+    const locale = (settings.locale ?? "en") === "ru" ? "ru" : "en";
+    const note = formatQuestionNote({
+      locale,
+      chatName: detail?.title || sessionId.slice(0, 8),
+      chatId: sessionId,
+      payload,
+    });
+    // The task may be deleted while the note was being built: a deleted chat's
+    // note must not wake its owner (same guard as the turn-done note).
+    if (mutedOwnerNotes.has(sessionId) || mutedOwnerNotes.has(ownerId)) return;
+    await runPrompt(ownerId, note, {
+      provider: owner.provider,
+      cwd: owner.cwd,
+      mode: owner.mode,
+      delivery: "afterStep",
+      backgroundJobNote: true,
+      origin: `chat:${sessionId}`,
+    });
+  } catch (err) {
+    console.error(`[board] could not relay the question of ${rt.sessionId}`, err);
+  }
+}
+
+/**
+ * The question a chat is parked on, if any: the pending `question` part and the
+ * request id its answer is addressed to. Plan approvals and drift rows are not
+ * questions — they are the reader's own.
+ */
+function findOpenQuestionPart(
+  detail: SessionDetailDto | null,
+): { requestId: string; payload: Record<string, unknown> } | null {
+  if (!detail) return null;
+  for (let mi = detail.messages.length - 1; mi >= 0; mi -= 1) {
+    const msg = detail.messages[mi];
+    if (!msg) continue;
+    for (let pi = msg.parts.length - 1; pi >= 0; pi -= 1) {
+      const part = msg.parts[pi];
+      if (part?.type !== "question" || !part.payload.pending) continue;
+      const requestId = String(part.payload.requestId ?? "");
+      if (!requestId) continue;
+      return { requestId, payload: part.payload as Record<string, unknown> };
+    }
+  }
+  return null;
+}
+
+/**
+ * The orchestrator's message to a chat parked on a question is the answer to
+ * that question, not a turn queued behind a question nobody else would answer:
+ * the text goes through the same `answerQuestion` path the card's own answer
+ * takes (the ACP request is answered, or the turn is re-driven after a
+ * restart). Returns the tool text, or null when the chat waits on nothing —
+ * then the message is an ordinary `chat_send`.
+ */
+export async function answerOpenQuestion(sessionId: string, text: string): Promise<string | null> {
+  const open = findOpenQuestionPart(await getSessionDetail(sessionId));
+  if (!open) return null;
+  await answerQuestion(sessionId, open.requestId, answerOutcomeFromText(open.payload, text));
+  return `Ответ передан чату ${sessionId}: вопрос закрыт, чат продолжает ход.`;
 }
 
 /**
