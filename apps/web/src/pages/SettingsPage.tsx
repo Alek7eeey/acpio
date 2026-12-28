@@ -172,11 +172,24 @@ function diagSizeLabel(bytes: number): string {
 }
 
 /**
- * Fields the page's Save never sends: the agent is bound via Connect and the
- * theme/locale are toggled from the shell, so edits to them are not this Save's
- * to persist — counting them would keep the button lit on every page.
+ * Fields this form's Save is not the gate for: the agent is bound via Connect,
+ * theme/locale are toggled from the shell, and a model default is applied and
+ * saved live by the picker (the model page also seeds one from the provider
+ * catalog on open) — counting them would keep the button lit and make an
+ * untouched model page ask «changes may be lost» on the way out.
  */
-const SAVE_GATED_OMIT = new Set(["defaultProvider", "theme", "locale"]);
+const SAVE_GATED_OMIT = new Set([
+  "defaultProvider",
+  "theme",
+  "locale",
+  "defaultModel",
+  "defaultModelParams",
+  "defaultModelByProvider",
+  "defaultModelParamsByProvider",
+  "modelParamsByProviderModel",
+  "recentModelsByProvider",
+  "favoriteModelsByProvider",
+]);
 
 /**
  * Text of the settings the page's Save persists, keys sorted: two payloads

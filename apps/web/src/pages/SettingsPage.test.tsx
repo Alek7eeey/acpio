@@ -49,6 +49,12 @@ const apiMock = vi.hoisted(() => ({
   getExportDefaultDir: vi.fn(async () => ({ path: "E:/exports" })),
   pickDirectory: vi.fn(async () => ({ path: null })),
   browseDirectory: vi.fn(async () => ({ path: "E:/", parent: null, entries: [] })),
+  listModels: vi.fn(async () => ({
+    ok: true,
+    provider: "omp",
+    models: [{ value: "m1", name: "Model 1" }],
+    modelParams: [],
+  })),
 }));
 vi.mock("../lib/api", () => ({ api: apiMock }));
 
@@ -1404,6 +1410,58 @@ describe("Unsaved settings guard", () => {
       ),
     );
     expect(saveBtn().disabled).toBe(true);
+  });
+
+  it("does not warn after just opening the model page", async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({
+      settings: DEFAULT_SETTINGS,
+      bootstrapped: true,
+      adapters: [
+        {
+          id: "omp",
+          label: "OMP",
+          enabled: true,
+          commandField: "ompCommand",
+          argsField: "ompArgs",
+          defaultCommand: "omp",
+          defaultArgs: [],
+          installHint: "",
+          restoreMode: "load",
+          parameterizedModelPicker: false,
+        } as never,
+      ],
+      agentAvailability: { omp: true } as never,
+      modelsCatalog: {
+        provider: "omp",
+        models: [{ value: "m1", name: "Model 1" }],
+        modelParams: [],
+        modes: [],
+        at: Date.now(),
+      } as never,
+    });
+    window.history.replaceState({}, "", "/settings?section=agent&leaf=model");
+    render(
+      <BrowserRouter>
+        <I18nProvider>
+          <SettingsPage />
+          <Link to="/settings?section=interface&leaf=appearance">appearance</Link>
+          <Where />
+        </I18nProvider>
+      </BrowserRouter>,
+    );
+
+    // The page only showed the default its provider probe brought — nothing was edited.
+    await screen.findByText("Model 1");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.click(screen.getByRole("link", { name: "appearance" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(
+        "/settings?section=interface&leaf=appearance",
+      ),
+    );
   });
 
   it("lets the page go once Save wrote the edits", async () => {
