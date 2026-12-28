@@ -1,7 +1,8 @@
 /**
  * A diff shows the changes, not the whole file: unchanged stretches between two
- * changes are folded into one row, with arrows that reveal the gap from either
- * end — the reading a git diff gives, applied to the editor's own diff view.
+ * changes are folded into one row whose arrows load the gap a step at a time —
+ * from above or from below — the reading a git diff gives, applied to the
+ * editor's own diff view.
  *
  * The extension is per editor side: a merge view holds the revision in one state
  * and the working copy in another, and each folds the gaps of its own document.
@@ -22,49 +23,58 @@ import { getChunks, mergeViewSiblings } from "@codemirror/merge";
 const MARGIN = 3;
 /** A shorter gap is not worth a row of its own. */
 const MIN_GAP = 5;
+/** Lines one press of an arrow adds to the context. */
+const STEP = 20;
 
 /** The words a gap row shows; the caller translates them. */
 export type GapLabels = {
   hidden: (lines: number) => string;
+  above: (lines: number) => string;
+  below: (lines: number) => string;
 };
 
-/** The effect a click on a band sends: open gap `index` whole. */
-const openGap = StateEffect.define<number>();
+/** The effect a click on an arrow sends: load more lines from that end. */
+const revealGap = StateEffect.define<{ index: number; side: "above" | "below" }>();
 
 /** The effect that puts the rows in once the view exists (see `seedFoldRows`). */
 const seedRows = StateEffect.define<null>();
 
-/** The gaps the reader has opened; a gap is shown whole from then on. */
-const opened = StateField.define<ReadonlySet<number>>({
-  create: () => new Set(),
+/** How many lines the reader has loaded at each end of a gap. */
+type Revealed = { above: number; below: number };
+
+/** What the reader loaded; a gap stays that open as the document is read. */
+const revealed = StateField.define<ReadonlyMap<number, Revealed>>({
+  create: () => new Map(),
   update(value, tr) {
-    let next: Set<number> | null = null;
+    let next: Map<number, Revealed> | null = null;
     for (const effect of tr.effects) {
-      if (!effect.is(openGap)) continue;
-      next ??= new Set(value);
-      next.add(effect.value);
+      if (!effect.is(revealGap)) continue;
+      next ??= new Map(value);
+      const current = next.get(effect.value.index) ?? { above: 0, below: 0 };
+      next.set(effect.value.index, {
+        above: current.above + (effect.value.side === "above" ? STEP : 0),
+        below: current.below + (effect.value.side === "below" ? STEP : 0),
+      });
     }
     return next ?? value;
   },
 });
 
-/** One click opens the whole gap in both halves of the diff. */
-function open(view: EditorView, index: number) {
-  view.dispatch({ effects: openGap.of(index) });
+/** One arrow loads the same gap in both halves of the diff. */
+function reveal(view: EditorView, index: number, side: "above" | "below") {
+  view.dispatch({ effects: revealGap.of({ index, side }) });
   const siblings = mergeViewSiblings(view);
   const other = siblings === null ? null : siblings.a === view ? siblings.b : siblings.a;
-  other?.dispatch({ effects: openGap.of(index) });
+  other?.dispatch({ effects: revealGap.of({ index, side }) });
 }
 
 /** Which way a band can be opened: a file edge has only one side. */
 type Arrows = "both" | "up" | "down";
 
-const CHEVRON: Record<Arrows, string> = {
-  // Two chevrons: the band has lines to open on both sides.
-  both: "M3 4.5 6 1.7l3 2.8M3 7.5 6 10.3l3-2.8",
+const CHEVRON = {
   up: "M3 8 6 5l3 3",
   down: "M3 4 6 7l3-3",
-};
+} as const;
 
 class GapRow extends WidgetType {
   constructor(
@@ -82,22 +92,37 @@ class GapRow extends WidgetType {
 
   toDOM(view: EditorView) {
     const label = this.labels.hidden(this.hidden);
-    const row = document.createElement("button");
-    row.type = "button";
+    const row = document.createElement("div");
     row.className = "cm-diffGap";
     row.dataset.gap = String(this.index);
     row.dataset.arrows = this.arrows;
     row.title = label;
     row.setAttribute("aria-label", label);
-    row.innerHTML =
-      '<svg viewBox="0 0 12 12" aria-hidden="true">' +
-      `<path d="${CHEVRON[this.arrows]}" fill="none" stroke="currentColor" ` +
-      'stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    row.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      open(view, this.index);
-    });
+    const text = document.createElement("span");
+    text.className = "cm-diffGapText";
+    text.textContent = label;
+    row.append(text);
+    const step = Math.min(STEP, this.hidden);
+    const arrow = (side: "above" | "below") => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "cm-diffGapBtn";
+      button.dataset.gapSide = side;
+      const words = side === "above" ? this.labels.above(step) : this.labels.below(step);
+      button.title = words;
+      button.setAttribute("aria-label", words);
+      button.innerHTML =
+        `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="${CHEVRON[side === "above" ? "up" : "down"]}" ` +
+        'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        reveal(view, this.index, side);
+      });
+      return button;
+    };
+    if (this.arrows !== "down") row.append(arrow("above"));
+    if (this.arrows !== "up") row.append(arrow("below"));
     return row;
   }
 
@@ -122,7 +147,7 @@ function build(state: EditorState, labels: GapLabels): DecorationSet {
   if (!diff || diff.side === null || diff.chunks.length === 0) return Decoration.none;
   const { chunks } = diff;
   const side = diff.side;
-  const openedGaps = state.field(opened);
+  const opened = state.field(revealed);
   const lines = state.doc.lines;
   const clampLine = (line: number) => Math.max(1, Math.min(lines, line));
   const builder = new RangeSetBuilder<Decoration>();
@@ -136,16 +161,24 @@ function build(state: EditorState, labels: GapLabels): DecorationSet {
     const toLine = chunk
       ? state.doc.lineAt(side === "a" ? chunk.fromA : chunk.fromB).number - 1 - MARGIN
       : lines;
-    const length = toLine - fromLine + 1;
+    const total = toLine - fromLine + 1;
     // The first gap is the top of the file and the last one its end: each
     // points at the side its hidden lines live on.
     const arrows: Arrows = index === 0 ? "up" : chunk === null ? "down" : "both";
+    // `below` eats the gap from its top (under the change above), `above` from
+    // its bottom (over the change below); the two ends meet in the middle.
+    const loaded = opened.get(index) ?? { above: 0, below: 0 };
+    const top = Math.min(total, Math.max(0, loaded.below));
+    const bottom = Math.min(total - top, Math.max(0, loaded.above));
+    const hiddenFrom = fromLine + top;
+    const hiddenTo = toLine - bottom;
+    const hidden = hiddenTo - hiddenFrom + 1;
     // A band hiding two or three lines is longer than the lines themselves.
-    if (length >= MIN_GAP && !openedGaps.has(index)) {
+    if (hidden >= MIN_GAP) {
       builder.add(
-        state.doc.line(clampLine(fromLine)).from,
-        state.doc.line(clampLine(toLine)).to,
-        Decoration.replace({ block: true, widget: new GapRow(index, length, arrows, labels) }),
+        state.doc.line(clampLine(hiddenFrom)).from,
+        state.doc.line(clampLine(hiddenTo)).to,
+        Decoration.replace({ block: true, widget: new GapRow(index, hidden, arrows, labels) }),
       );
     }
     if (!chunk) break;
@@ -166,12 +199,12 @@ export function collapseUnchangedGaps(labels: GapLabels): Extension {
   const fold: StateField<DecorationSet> = StateField.define<DecorationSet>({
     create: () => Decoration.none,
     update: (value, tr) =>
-      tr.effects.some((effect) => effect.is(seedRows) || effect.is(openGap))
+      tr.docChanged || tr.effects.some((effect) => effect.is(seedRows) || effect.is(revealGap))
         ? build(tr.state, labels)
-        : value.map(tr.changes),
+        : value,
     provide: (field) => EditorView.decorations.from(field),
   });
-  return [opened, fold];
+  return [revealed, fold];
 }
 
 /** Ask the editors of a diff to draw their folded stretches. */

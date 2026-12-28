@@ -1436,6 +1436,8 @@
     "resizeHistoryDetail": "Изменить высоту списка коммитов · двойной клик — сбросить",
     "resizeCommitDescription": "Изменить высоту между описанием и списком файлов",
     "diffHiddenLines": "Скрыто строк: {{count}}",
+    "diffShowAbove": "Показать ещё {{count}} строк выше",
+    "diffShowBelow": "Показать ещё {{count}} строк ниже",
     "diffViewMode": "Вид diff",
     "diffSplit": "Две колонки — было и стало",
     "diffInline": "Одна колонка — изменения внутри текста",

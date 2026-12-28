@@ -343,8 +343,7 @@
     display: none;
   }
 
-  .splitChrome,
-  .splitFab {
+  .splitChrome {
     display: none !important;
   }
 }

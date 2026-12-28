@@ -2627,6 +2627,34 @@ export function AppShell() {
                         </span>
                       </button>
                     ) : null}
+                    {isChat && activeSession ? (
+                      <button
+                        type="button"
+                        className={`${styles.mobileMenuRow}${
+                          settings.editorSplit !== "off" ? ` ${styles.mobileMenuRowActive}` : ""
+                        }`}
+                        aria-pressed={settings.editorSplit !== "off"}
+                        onClick={() => {
+                          closeMobileMenu();
+                          void saveSettings({
+                            editorSplit: settings.editorSplit === "off" ? "left" : "off",
+                          });
+                        }}
+                      >
+                        <span className={styles.mobileMenuIcon} aria-hidden>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path
+                              d="M9 8 5 12l4 4M15 8l4 4-4 4"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </span>
+                        <span className={styles.mobileMenuLabel}>{t("common.editor")}</span>
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className={`${styles.mobileMenuRow}${isTasks ? ` ${styles.mobileMenuRowActive}` : ""}`}

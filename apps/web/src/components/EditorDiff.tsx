@@ -207,7 +207,11 @@ export function EditorDiff({
   const hostRef = useRef<HTMLDivElement | null>(null);
   /** The words a folded gap's row shows. */
   const labels = useMemo(
-    () => ({ hidden: (lines: number) => t("git.diffHiddenLines", { count: lines }) }),
+    () => ({
+      hidden: (lines: number) => t("git.diffHiddenLines", { count: lines }),
+      above: (lines: number) => t("git.diffShowAbove", { count: lines }),
+      below: (lines: number) => t("git.diffShowBelow", { count: lines }),
+    }),
     [t],
   );
 
@@ -281,7 +285,9 @@ export function EditorDiff({
    * chose, and the choice stays in force for the next real change.
    */
   const oneSided = sides !== null && (sides.base === "" || sides.text === "");
-  const layout: DiffMode = oneSided ? "inline" : mode;
+  // The panel always folds unchanged stretches, so the hunks mode of the
+  // editor reads here as its one-column layout.
+  const layout: DiffMode = oneSided || mode === "hunks" ? "inline" : mode;
 
   useEffect(() => {
     const host = hostRef.current;

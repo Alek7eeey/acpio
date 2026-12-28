@@ -1416,6 +1416,8 @@
     "resizeHistoryDetail": "Resize commit list · double-click to reset",
     "resizeCommitDescription": "Resize between description and changed files",
     "diffHiddenLines": "{{count}} lines hidden",
+    "diffShowAbove": "Show {{count}} more lines above",
+    "diffShowBelow": "Show {{count}} more lines below",
     "diffViewMode": "Diff view",
     "diffSplit": "Side by side — before and after",
     "diffInline": "One column — changes inside the text",

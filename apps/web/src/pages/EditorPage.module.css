@@ -276,6 +276,7 @@
 }
 
 .body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -404,8 +405,45 @@
 }
 
 /* Одна строка изменённого файла: буква статуса, имя, +/−. */
+.changeRowWrap {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+}
+
+.changeRowWrap .changeRow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .changeRow {
   gap: 6px;
+}
+
+/* На телефоне у строки есть своя кнопка меню: правого клика там нет. */
+.changeRowMore {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 22px;
+  margin-right: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.changeRowMore:hover {
+  background: var(--accent-soft);
+  color: var(--text);
 }
 
 .changeBadge {
@@ -469,18 +507,35 @@
 /* Two views of the same diff: side by side, or one column. Sits over the corner
    of the code, below the tab row: over the tabs it swallowed their wheel and
    clicks. */
-.diffMode {
+.diffTools {
   position: absolute;
   top: 28px;
   right: 18px;
   z-index: 4;
   display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.diffMode,
+.diffNav,
+.diffFileNav {
+  display: flex;
+  align-items: center;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: color-mix(in srgb, var(--surface, var(--bg)) 88%, transparent);
   backdrop-filter: blur(6px);
+}
+
+.diffNavCount {
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .diffModeButton {
@@ -510,6 +565,68 @@
 .diffModeButton[aria-pressed="true"] {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.diffModeButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+}
+
+/* A folded unchanged stretch in the «вырезками» diff: its words and the two
+   arrows that load more lines from above or from below. */
+/* width: 100% stretches the band across the pane, not across the longest line:
+   the label keeps its width (flex-grow: 0) so the arrows stay at the left edge.
+   The widget sits inside .cm-content (as wide as the longest line), so the
+   band spans the whole scrollable row and the visible width. */
+.mergeHost :global(.cm-diffGap) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 6px;
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.mergeHost :global(.cm-diffGapText) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mergeHost :global(.cm-diffGapBtn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.mergeHost :global(.cm-diffGapBtn:hover) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mergeHost :global(.cm-diffGapBtn svg) {
+  width: 12px;
+  height: 12px;
 }
 
 .mergeHost :global(.cm-mergeView) {
@@ -680,17 +797,26 @@
   min-height: 0;
 }
 
+/* Та же высота, что у шапки дерева: пустая полоса иначе схлопывается в
+ * одну линию, и на стыке двух панелей видна ступенька. */
+.tabsRow {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  min-width: 0;
+  height: var(--bar-row);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
 .tabs {
   display: flex;
   align-items: stretch;
   gap: 2px;
   overflow-x: auto;
-  /* Та же высота, что у шапки дерева: пустая полоса иначе схлопывается в
-   * одну линию, и на стыке двух панелей видна ступенька. */
-  height: var(--bar-row);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-2);
-  flex: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
 }
 
 .tab {
@@ -1151,4 +1277,395 @@
 :global(.cm-askCancel:hover) {
   border-color: var(--border);
   color: var(--text);
+}
+
+/* Кнопка списка в начале полосы вкладок: только в компактной раскладке. */
+.tabsTree {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.tabsTree[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tabsTree svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.tabsTreeLabel {
+  font-size: 12.5px;
+  line-height: 1;
+}
+
+.tabsTreeBadge {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Компактная раскладка (телефон или планшет с пальцем): дерево — лист поверх
+   кода, инструменты диффа — своя полоса под вкладками. */
+.pageCompact .tabsRow {
+  order: 0;
+}
+
+.pageCompact .diffTools {
+  order: 1;
+  position: static;
+  z-index: auto;
+  flex: none;
+  align-self: stretch;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.pageCompact .diffMode,
+.pageCompact .diffNav,
+.pageCompact .diffFileNav {
+  background: var(--surface);
+  backdrop-filter: none;
+}
+
+.pageCompact .editor,
+.pageCompact .noTab,
+.pageCompact .mergeHost,
+.pageCompact .mediaHost,
+.pageCompact .refs {
+  order: 2;
+}
+
+.pageCompact .barTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.pageCompact .barCursor,
+.pageCompact .sourceDot,
+.pageCompact .barNote {
+  display: none;
+}
+
+.treeSheet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  width: min(86vw, 340px);
+  max-width: 86vw;
+  border-right: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.treeSheet .treeTabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+}
+
+.treeBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  padding: 0;
+  border: 0;
+  background: rgb(0 0 0 / 42%);
+  cursor: pointer;
+}
+
+/* До 1180px панель редактора чаще всего идёт без колонки чата: инструменты
+   диффа встают полосой под вкладками, а не поверх кода. */
+@media (max-width: 1180px) {
+  .tabsRow {
+    order: 0;
+  }
+
+  .diffTools {
+    order: 1;
+    position: static;
+    z-index: auto;
+    flex: none;
+    align-self: stretch;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .diffMode,
+  .diffNav {
+    background: var(--surface);
+    backdrop-filter: none;
+  }
+
+  .editor,
+  .noTab,
+  .mergeHost,
+  .mediaHost,
+  .refs {
+    order: 2;
+  }
+}
+
+/* Телефон (один в один с одноручной раскладкой AppShell): код занимает всю
+   ширину, дерево и изменения — выдвижной лист, инструменты — крупные. */
+@media (max-width: 899px) {
+  .page {
+    --bar-row: 42px;
+  }
+
+  /* На 390px колонка номеров съедает ~40px; прячем гуттеры, чтобы код и
+     вырезки диффа занимали всю ширину экрана. */
+  .editor :global(.cm-gutters),
+  .mergeHost :global(.cm-gutters) {
+    display: none;
+  }
+
+  .tab {
+    max-width: 170px;
+    padding: 6px 4px 6px 10px;
+    font-size: 13px;
+  }
+
+  .tabPin,
+  .tabClose {
+    width: 26px;
+    height: 26px;
+    opacity: 0.65;
+    font-size: 14px;
+  }
+
+  .treeTab {
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+
+  .changeViewButton {
+    width: 32px;
+    height: 30px;
+  }
+
+  .treeRow {
+    height: 40px;
+    padding: 0 10px 0 8px;
+    font-size: 13.5px;
+    line-height: 40px;
+  }
+
+  .changeGroupHead {
+    min-height: 38px;
+    padding: 7px 8px;
+  }
+
+  .changeRowMore {
+    display: flex;
+    width: 36px;
+    height: 36px;
+    font-size: 20px;
+  }
+
+  .diffTools {
+    min-height: var(--bar-row);
+    padding: 4px 8px;
+  }
+
+  .diffMode,
+  .diffNav,
+  .diffFileNav {
+    gap: 3px;
+    padding: 3px;
+    border-radius: 9px;
+  }
+
+  .diffModeButton {
+    width: 34px;
+    height: 32px;
+    border-radius: 7px;
+  }
+
+  .diffModeButton svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .diffNavCount {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  .noTab {
+    padding: 24px 16px;
+    font-size: 13.5px;
+  }
+
+  .statusBar {
+    height: 34px;
+    gap: 4px;
+    padding: 0 4px 0 8px;
+    font-size: 12px;
+  }
+
+  .barTitle {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .barCursor,
+  .sourceDot,
+  .barNote {
+    display: none;
+  }
+
+  .barChip {
+    height: 30px;
+    min-width: 30px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .barProblems {
+    padding-left: 6px;
+  }
+
+  .barAction {
+    justify-content: center;
+  }
+
+  .mergeHost :global(.cm-diffGap) {
+    height: 32px;
+    gap: 8px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .mergeHost :global(.cm-diffGapBtn) {
+    width: 32px;
+    height: 28px;
+    border-radius: 6px;
+  }
+
+  .mergeHost :global(.cm-diffGapBtn svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  .menu {
+    font-size: 13.5px;
+  }
+
+  .menuItem {
+    min-height: 40px;
+    padding: 9px 10px;
+  }
+}
+
+/* Планшет с пальцем: раскладка ещё с колонкой дерева, но мишени уже под палец. */
+@media (min-width: 900px) and (pointer: coarse) {
+  .page {
+    --bar-row: 40px;
+  }
+
+  .tab {
+    padding: 5px 6px 5px 10px;
+    font-size: 13px;
+  }
+
+  .tabPin,
+  .tabClose {
+    width: 26px;
+    height: 26px;
+    opacity: 0.65;
+    font-size: 14px;
+  }
+
+  .diffModeButton {
+    width: 32px;
+    height: 30px;
+  }
+
+  .diffModeButton svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .treeRow {
+    height: 36px;
+    line-height: 36px;
+    font-size: 13.5px;
+  }
+
+  .treeTab {
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+
+  .changeViewButton {
+    width: 32px;
+    height: 30px;
+  }
+
+  .changeGroupHead {
+    min-height: 36px;
+    padding: 7px 8px;
+  }
+
+  .changeRowMore {
+    display: flex;
+    width: 36px;
+    height: 36px;
+    font-size: 20px;
+  }
+
+  .statusBar {
+    height: 32px;
+  }
+
+  .barChip {
+    height: 28px;
+    min-width: 28px;
+    padding: 0 6px;
+  }
+
+  .mergeHost :global(.cm-diffGap) {
+    height: 32px;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .mergeHost :global(.cm-diffGapBtn) {
+    width: 32px;
+    height: 28px;
+  }
+
+  .mergeHost :global(.cm-diffGapBtn svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  .menuItem {
+    min-height: 40px;
+    padding: 9px 10px;
+  }
 }

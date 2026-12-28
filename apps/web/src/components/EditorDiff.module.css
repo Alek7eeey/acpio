@@ -64,36 +64,54 @@
 /* A folded stretch of unchanged code: a thin band, and one icon at its left
    edge — two chevrons, because the band opens onto the change above it as much
    as onto the one below. The count lives in the tooltip. */
+/* fit-content: a block widget is as wide as the longest line of the file, and
+   the arrows would sit at the far end of it, off screen in a narrow pane. */
 .diff :global(.cm-diffGap) {
   display: flex;
   align-items: center;
-  width: 100%;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
   height: 22px;
-  padding: 0 2px;
-  border: none;
+  padding: 0 4px;
   border-top: 1px solid var(--border-soft);
   border-bottom: 1px solid var(--border-soft);
   background: var(--bg-tertiary);
   color: var(--text-secondary);
+}
+
+.diff :global(.cm-diffGapText) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff :global(.cm-diffGapBtn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
-.diff :global(.cm-diffGap svg) {
-  width: 14px;
-  height: 14px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--surface);
+.diff :global(.cm-diffGapBtn svg) {
+  width: 12px;
+  height: 12px;
 }
 
-.diff :global(.cm-diffGap:hover) {
-  background: var(--accent-soft);
+.diff :global(.cm-diffGapBtn:hover) {
   color: var(--accent);
-}
-
-.diff :global(.cm-diffGap:hover svg) {
   border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 /* The divider between the two columns, dragged to give one side more room. */

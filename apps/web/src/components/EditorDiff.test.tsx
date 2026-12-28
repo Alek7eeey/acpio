@@ -127,7 +127,7 @@ describe("EditorDiff", () => {
     await waitFor(() => expect(apiMock.gitFileText).toHaveBeenCalledTimes(2));
   });
 
-  it("folds the unchanged stretch into a band that opens it whole", async () => {
+  it("folds the unchanged stretch into a band that loads it a step at a time", async () => {
     const long = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n");
     apiMock.gitFileText.mockResolvedValue({ text: long, exists: true });
     fileMock.mockResolvedValue({ path: PATH, text: long.replace("line 3", "line three") });
@@ -141,16 +141,29 @@ describe("EditorDiff", () => {
       expect(node).toBeTruthy();
       return node!;
     });
-    const label = band.getAttribute("aria-label") ?? "";
-    expect(Number(label.split(": ")[1])).toBeGreaterThan(40);
+    const hiddenAtStart = Number((band.getAttribute("aria-label") ?? "").split(": ")[1]);
+    expect(hiddenAtStart).toBeGreaterThan(40);
     // The change is near the top and the band runs to the end of the file: the
     // hidden lines are all below it, so it points down alone.
     expect(band.querySelector("svg")).toBeTruthy();
     expect(band.dataset.arrows).toBe("down");
 
-    // Both columns carry the band; one click opens the gap in both.
-    await user.click(screen.getAllByRole("button", { name: label })[0]!);
-    await waitFor(() => expect(container.querySelector(".cm-diffGap")).toBeNull());
+    // Both columns carry the band; one click loads the lines right under the
+    // change in both — the gap gets shorter instead of opening at once.
+    await user.click(screen.getAllByRole("button", { name: /Показать ещё \d+ строк ниже/ })[0]!);
+    await waitFor(() => {
+      const smaller = container.querySelector<HTMLElement>(".cm-diffGap");
+      expect(smaller).toBeTruthy();
+      expect(Number((smaller!.getAttribute("aria-label") ?? "").split(": ")[1])).toBe(
+        hiddenAtStart - 20,
+      );
+    });
+
+    // Pressing on loads the rest; the band goes once too few lines remain.
+    while (container.querySelector(".cm-diffGap")) {
+      await user.click(screen.getAllByRole("button", { name: /Показать ещё \d+ строк ниже/ })[0]!);
+    }
+    expect(container.textContent).toContain("line 60");
   });
 
   it("points the band one way at a file edge and both ways in between", async () => {
@@ -169,6 +182,53 @@ describe("EditorDiff", () => {
     });
     // Top of the file, between the two changes, end of the file.
     expect(arrows.slice(0, 3)).toEqual(["up", "both", "down"]);
+  });
+
+  it("loads the lines above and below a change separately", async () => {
+    const lines = Array.from({ length: 80 }, (_, i) => `row ${i + 1}`);
+    const text = [...lines];
+    text[19] = "row twenty";
+    text[59] = "row sixty";
+    apiMock.gitFileText.mockResolvedValue({ text: lines.join("\n"), exists: true });
+    fileMock.mockResolvedValue({ path: PATH, text: text.join("\n") });
+    const user = userEvent.setup();
+    const { container } = renderDiff();
+
+    // Between the changes there is a long unchanged stretch, and a band with
+    // both arrows.
+    const middle = await waitFor(() => {
+      const band = [...container.querySelectorAll<HTMLElement>(".cm-diffGap")].find(
+        (node) => node.dataset.arrows === "both",
+      );
+      expect(band).toBeTruthy();
+      return band!;
+    });
+    expect(middle).toBeTruthy();
+    const countOf = (band: HTMLElement) =>
+      Number((band.getAttribute("aria-label") ?? "").split(": ")[1]);
+    const before = countOf(middle);
+    expect(before).toBeGreaterThan(25);
+
+    // Up loads the lines just over the change below (the bottom of the gap).
+    await user.click(
+      middle.querySelector<HTMLButtonElement>(".cm-diffGapBtn[data-gap-side='above']")!,
+    );
+    await waitFor(() => {
+      const band = container.querySelector<HTMLElement>(".cm-diffGap[data-arrows='both']");
+      expect(band).toBeTruthy();
+      expect(countOf(band!)).toBe(before - 20);
+    });
+
+    // Down loads the lines under the change above (the top of the gap) until
+    // the two ends meet and the band goes.
+    await user.click(
+      container.querySelector<HTMLButtonElement>(
+        ".cm-diffGap[data-arrows='both'] .cm-diffGapBtn[data-gap-side='below']",
+      )!,
+    );
+    await waitFor(() =>
+      expect(container.querySelector(".cm-diffGap[data-arrows='both']")).toBeNull(),
+    );
   });
 
   it("gives the two columns a divider, and none in one column", async () => {

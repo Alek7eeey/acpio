@@ -71,7 +71,7 @@ import {
 } from "../lib/composerDrafts";
 import { splitLinkNames } from "../lib/linkNames";
 import { isLargePastedText, pastedTextFileName } from "../lib/pasteAsFile";
-import { useChatSplitAllowed } from "../lib/panelLayout";
+import { useChatSplitAllowed, usePhonePanelLayout } from "../lib/panelLayout";
 import { isTypingKey, useFixedMenuPlacement } from "../lib/menuPosition";
 import { sanitizeCatalogModes, selectLiveSessionDetail, useAppStore, type PendingAttachment } from "../lib/store";
 import { buildAgentTimeline, finalAnswerPart, isSingleItemTimeline, splitQuestionPreamble, stepsPartsStillLive, turnAnswerVisible, unansweredQuestionParts, type AgentQuestionItem, type AgentTimelineItem } from "../lib/assistantTurnTimeline.js";
@@ -10148,6 +10148,7 @@ export function ChatPage() {
   const navigate = useNavigate();
   const { search } = useBrowserLocation();
   const desktop = useDesktopSplit();
+  const phone = usePhonePanelLayout();
   const splitSetting = useAppStore((s) => s.settings.chatSplit !== false);
   const paneIds = useAppStore((s) => s.chatPaneIds) ?? FALLBACK_CHAT_PANES;
   const focusedPaneIndex = useAppStore((s) => s.focusedPaneIndex ?? 0);
@@ -10209,7 +10210,7 @@ export function ChatPage() {
     <div className={split ? styles.splitWorkspace : styles.splitSingle}>
       <div className={styles.fabRow}>
         <SplitToggleFab />
-        <EditorToggleFab enabled={desktop} />
+        <EditorToggleFab enabled={!phone} />
       </div>
       <div
         className={split ? styles.splitCols : styles.splitColsSingle}

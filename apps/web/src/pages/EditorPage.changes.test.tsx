@@ -63,6 +63,7 @@ if (!("ResizeObserver" in window)) {
 beforeEach(() => {
   localStorage.clear();
   editorMock.file.mockClear();
+  apiMock.gitFileText.mockClear();
   apiMock.gitStatus.mockResolvedValue({ repo: true, root: "E:/repo", files: [archive] });
   useAppStore.setState({
     settings: { ...DEFAULT_SETTINGS, locale: "ru", editorSplit: "off" },
@@ -128,6 +129,122 @@ describe("EditorPage: changed files without text", () => {
     await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(1));
     expect(screen.getByRole("tab").textContent).toContain("±");
     expect(editorMock.file).toHaveBeenCalledTimes(1);
+  });
+
+  it("on a phone the change list is a sheet and folds away when a file opens", async () => {
+    const file: GitChangedFileDto = {
+      ...archive,
+      path: "src/a.ts",
+      index: "M",
+      worktree: "M",
+    };
+    apiMock.gitStatus.mockResolvedValue({ repo: true, root: "E:/repo", files: [file] });
+    editorMock.file.mockResolvedValueOnce({ path: "src/a.ts", text: "new\n" });
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      render(
+        <I18nProvider>
+          <EditorPage root="E:/repo" sessionId="s1" active />
+        </I18nProvider>,
+      );
+      // No tab is open: the sheet opens on the list by itself.
+      expect(await screen.findByRole("button", { name: "Закрыть список файлов" })).toBeTruthy();
+      fireEvent.click(await screen.findByRole("button", { name: /Изменения \(1\)/ }));
+      fireEvent.click(await screen.findByTitle("src/a.ts"));
+      // The file takes the full pane: the sheet closes and the diff fills it.
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Закрыть список файлов" })).toBeNull(),
+      );
+      expect(screen.getByRole("tab").textContent).toContain("±");
+      // Split would put two unreadable columns in a phone width; it is not offered.
+      expect(screen.queryByTitle("Две колонки — было и стало")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    }
+  });
+
+  it("remembers folded folders in the changes tree across reloads", async () => {
+    const first: GitChangedFileDto = {
+      ...archive,
+      path: "src/a.ts",
+      index: "M",
+      worktree: "M",
+    };
+    const second: GitChangedFileDto = {
+      ...archive,
+      path: "src/nested/b.ts",
+      index: "M",
+      worktree: "M",
+    };
+    apiMock.gitStatus.mockResolvedValue({ repo: true, root: "E:/repo", files: [first, second] });
+
+    const view = () =>
+      render(
+        <I18nProvider>
+          <EditorPage root="E:/repo" sessionId="s1" />
+        </I18nProvider>,
+      );
+
+    const before = view();
+    fireEvent.click(await screen.findByRole("button", { name: /Изменения/ }));
+    expect(await screen.findByTitle("src/a.ts")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("src"));
+    expect(screen.queryByTitle("src/a.ts")).toBeNull();
+    before.unmount();
+
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: /Изменения/ }));
+    expect(await screen.findByTitle("src")).toBeTruthy();
+    expect(screen.queryByTitle("src/a.ts")).toBeNull();
+
+    fireEvent.click(screen.getByTitle("src"));
+    expect(await screen.findByTitle("src/a.ts")).toBeTruthy();
+  });
+
+  it("steps to the next changed file from the compact diff toolbar", async () => {
+    const first: GitChangedFileDto = {
+      ...archive,
+      path: "src/a.ts",
+      index: "M",
+      worktree: "M",
+    };
+    const second: GitChangedFileDto = {
+      ...archive,
+      path: "src/b.ts",
+      index: "M",
+      worktree: "M",
+    };
+    apiMock.gitStatus.mockResolvedValue({
+      repo: true,
+      root: "E:/repo",
+      files: [first, second],
+    });
+    editorMock.file
+      .mockResolvedValueOnce({ path: "src/a.ts", text: "a\n" })
+      .mockResolvedValueOnce({ path: "src/b.ts", text: "b\n" });
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      render(
+        <I18nProvider>
+          <EditorPage root="E:/repo" sessionId="s1" active />
+        </I18nProvider>,
+      );
+      expect(await screen.findByRole("button", { name: "Закрыть список файлов" })).toBeTruthy();
+      fireEvent.click(await screen.findByRole("button", { name: /Изменения \(2\)/ }));
+      fireEvent.click(await screen.findByTitle("src/a.ts"));
+      await waitFor(() => expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", "src/a.ts"));
+      fireEvent.click(await screen.findByRole("button", { name: "Следующий файл" }));
+      await waitFor(() => expect(apiMock.gitFileText).toHaveBeenCalledWith("s1", "src/b.ts"));
+      expect(screen.getAllByRole("tab")).toHaveLength(2);
+      fireEvent.click(screen.getByRole("button", { name: "Предыдущий файл" }));
+      await waitFor(() =>
+        expect(apiMock.gitFileText).toHaveBeenLastCalledWith("s1", "src/a.ts"),
+      );
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    }
   });
 
   it("keeps one tree split only by stage and stages a file from its context menu", async () => {

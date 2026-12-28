@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -53,6 +52,7 @@ import { dropBuffer, loadBuffers, requestPersistence, saveBuffer } from "../lib/
 import { editorTheme, type EditorScheme } from "../lib/editorTheme";
 import { languageFor, primeLanguage } from "../lib/editorLanguage";
 import { readDiffMode, writeDiffMode, type DiffMode } from "../lib/editorDiffMode";
+import { collapseUnchangedGaps, seedFoldRows, type GapLabels } from "../lib/editorDiffCollapse";
 import { NavHistory, trapBrowserBack } from "../lib/editorNav";
 import { syncMergeScroll } from "../lib/mergeScrollSync";
 import { TsLsp, languageIdOf, uriToRelPath, type LspLocation } from "../lib/tsLsp";
@@ -65,6 +65,7 @@ import { canOpenInEditor } from "../lib/fileOpen";
 import { useAppStore } from "../lib/store";
 import { showToast } from "../lib/toast";
 import { useOutsidePointerClose } from "../lib/useOutsidePointerClose";
+import { usePhonePanelLayout } from "../lib/panelLayout";
 import styles from "./EditorPage.module.css";
 
 // shortcut: spike copy is hardcoded; move it into @acpio/i18n if the pane stays.
@@ -110,20 +111,43 @@ export function askTargetOf(state: EditorState): AskTarget {
 export const askRef = (target: AskTarget) =>
   target.from === target.to ? `${target.from}` : `${target.from}-${target.to}`;
 
+/** Words of a folded gap in the «вырезками» mode: the pane has no t(). */
+const GAP_LABELS: GapLabels = {
+  hidden: (lines) => `Скрыто строк: ${lines}`,
+  above: (lines) => `Показать ещё ${lines} строк выше`,
+  below: (lines) => `Показать ещё ${lines} строк ниже`,
+};
+
 /**
- * A diff opens at its first change: the top of the file is what the reader
- * already knows, and it left the actual change a screenful below.
+ * Where a change starts in this view: the position of its first changed line in
+ * the live document, plus the line above it so the change opens fully visible.
  */
-function scrollToFirstChange(view: EditorView) {
+function chunkReveal(view: EditorView, chunk: { fromA: number; fromB: number }) {
   const found = getChunks(view.state);
-  const chunk = found?.chunks[0];
-  if (!found || !chunk) return;
+  if (!found) return null;
   const doc = view.state.doc;
   const pos = Math.min(doc.length, Math.max(0, found.side === "a" ? chunk.fromA : chunk.fromB));
   // The deleted block hangs above the chunk's own position in the live
   // document: land two lines early so the whole change shows under the tab bar.
   const anchor = doc.line(Math.max(1, doc.lineAt(pos).number - 2)).from;
-  view.dispatch({ effects: EditorView.scrollIntoView(anchor, { y: "start" }) });
+  return { pos, anchor };
+}
+
+/**
+ * A diff opens at its first change: the top of the file is what the reader
+ * already knows, and it left the actual change a screenful below.
+ */
+function scrollToFirstChange(view: EditorView) {
+  const chunk = getChunks(view.state)?.chunks[0];
+  const at = chunk && chunkReveal(view, chunk);
+  if (!at) return;
+  view.dispatch({ effects: EditorView.scrollIntoView(at.anchor, { y: "start" }) });
+}
+
+/** Where the change walk stands: zero-based chunk and how many there are. */
+function changeNavStart(view: EditorView) {
+  const total = getChunks(view.state)?.chunks.length ?? 0;
+  return total > 0 ? { index: 0, total } : null;
 }
 
 const setAsk = StateEffect.define<AskTarget | null>();
@@ -331,6 +355,36 @@ type ChangeView = "tree" | "list";
 /** Какая половина правки в строке: то, что лежит в индексе, или то, что ещё нет. */
 type ChangeZone = "staged" | "unstaged";
 const CHANGE_VIEW_KEY = "acpio.editor.changeView.v1";
+
+/** Свёрнутые папки и закрытая группа stage в дереве изменений — на воркспейс. */
+type ChangesFold = { open: boolean; folders: string[] };
+const changesFoldKey = (root: string, zone: ChangeZone) =>
+  `acpio.editor.changesFold.v1:${normPath(root)}:${zone}`;
+
+function readChangesFold(root: string, zone: ChangeZone): ChangesFold {
+  if (typeof window === "undefined") return { open: true, folders: [] };
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(changesFoldKey(root, zone)) ?? "null");
+    if (!raw || typeof raw !== "object") return { open: true, folders: [] };
+    const stored = raw as { open?: unknown; folders?: unknown };
+    return {
+      open: stored.open !== false,
+      folders: Array.isArray(stored.folders)
+        ? stored.folders.filter((item): item is string => typeof item === "string")
+        : [],
+    };
+  } catch {
+    return { open: true, folders: [] };
+  }
+}
+
+function writeChangesFold(root: string, zone: ChangeZone, state: ChangesFold): void {
+  try {
+    localStorage.setItem(changesFoldKey(root, zone), JSON.stringify(state));
+  } catch {
+    // A full quota only costs the folded folders; the tree still works.
+  }
+}
 
 function readChangeView(): ChangeView {
   if (typeof window === "undefined") return "tree";
@@ -655,6 +709,25 @@ function toDiagnostic(view: EditorView, item: LintItem): Diagnostic | null {
  * One pane, one folder. A caller that keeps an instance per folder passes both
  * props; on its own the page follows the selected session.
  */
+/** A tablet (or a touch laptop) whose primary pointer is a finger. */
+function useCoarsePointer(): boolean {
+  const [coarse, setCoarse] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(pointer: coarse)");
+    const sync = () => setCoarse(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
+  return coarse;
+}
+
 export function EditorPage({
   root: rootProp,
   sessionId: sessionProp,
@@ -684,6 +757,10 @@ export function EditorPage({
   // the one whose folder holds it, is on screen.
   const revealRequest = useAppStore((s) => s.editorReveal);
   const consumeEditorReveal = useAppStore((s) => s.consumeEditorReveal);
+  const phone = usePhonePanelLayout();
+  const coarsePointer = useCoarsePointer();
+  /** Phone or finger-driven tablet: the code pane gets the full width, tree is a sheet. */
+  const compact = phone || coarsePointer;
 
   const scheme: EditorScheme =
     settings.editorTheme === "auto"
@@ -730,6 +807,16 @@ export function EditorPage({
   useEffect(() => {
     localStorage.setItem(TREE_HIDDEN_KEY, treeHidden ? "1" : "0");
   }, [treeHidden]);
+  /** Phone: the tree shows as an overlay over the full-width code pane. */
+  const [treeSheetOpen, setTreeSheetOpen] = useState(false);
+  const showTree = compact ? treeSheetOpen : !treeHidden;
+  useEffect(() => {
+    if (!compact) setTreeSheetOpen(false);
+  }, [compact]);
+  // An empty compact editor opens the list first: there is nothing else to show.
+  useEffect(() => {
+    if (compact && active && tabs.length === 0) setTreeSheetOpen(true);
+  }, [active, compact, tabs.length]);
   const [treeDragging, setTreeDragging] = useState(false);
   const treeDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
@@ -853,6 +940,7 @@ export function EditorPage({
   const [draftKeys, setDraftKeys] = useState<EditorKeys>(keys);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const tabStripRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const statesRef = useRef(new Map<string, EditorState>());
   const lspRef = useRef<TsLsp | null>(null);
@@ -862,12 +950,16 @@ export function EditorPage({
   const mergeHostRef = useRef<HTMLDivElement | null>(null);
   /** Diff layout: two columns like VS Code's split view, or one unified column. */
   const [diffMode, setDiffMode] = useState<DiffMode>(readDiffMode);
+  /** Split needs two readable columns; a narrow/compact pane shows cut-outs instead. */
+  const shownDiffMode: DiffMode = compact && diffMode === "split" ? "hunks" : diffMode;
   /**
    * Bumped when a diff's base revision lands. The base lives in a ref and a
    * restored diff tab is already active at the same key: without the bump the
    * memo keeps its old empty base and the pane stays blank forever.
    */
   const [diffBaseTick, setDiffBaseTick] = useState(0);
+  /** Where the reader is among the diff's changes; null when it has none. */
+  const [changeNav, setChangeNav] = useState<{ index: number; total: number } | null>(null);
 
   useEffect(() => {
     writeDiffMode(diffMode);
@@ -881,12 +973,45 @@ export function EditorPage({
 
   const activeTab = tabs.find((tab) => tabKey(tab) === activeKey) ?? null;
   const activePath = activeTab?.path ?? null;
+
+  // The strip scrolls; keep the active tab out from under the sticky scroll
+  // arrows — especially a newly opened diff tab that lands at the far end.
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !active) return;
+    const box = strip.getBoundingClientRect();
+    const tab = active.getBoundingClientRect();
+    const rightEdge = box.right - 44;
+    if (tab.left < box.left) strip.scrollLeft -= box.left - tab.left;
+    else if (tab.right > rightEdge) strip.scrollLeft += tab.right - rightEdge;
+  }, [activeKey, tabs]);
   const diffPath = activeTab?.kind === "diff" ? activeTab.path : null;
   const diff = useMemo(
     () => (diffPath ? { path: diffPath, base: diffBaseRef.current.get(diffPath) ?? "" } : null),
     // diffBaseTick: the base arrives after the restored tab is already active.
     [diffPath, diffBaseTick],
   );
+
+  /**
+   * Step through the diff's changes, wrapping at the ends: the next/previous
+   * change buttons in the toolbar. The caret follows, as in a diff editor.
+   */
+  const stepChange = (dir: 1 | -1) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const chunks = getChunks(view.state)?.chunks ?? [];
+    if (chunks.length === 0) return;
+    const current = changeNav && changeNav.index < chunks.length ? changeNav.index : 0;
+    const index = (current + dir + chunks.length) % chunks.length;
+    const at = chunkReveal(view, chunks[index]!);
+    if (!at) return;
+    view.dispatch({
+      selection: { anchor: at.pos },
+      effects: EditorView.scrollIntoView(at.anchor, { y: "start" }),
+    });
+    setChangeNav({ index, total: chunks.length });
+  };
 
   /** Give the document back to the tab view, with whatever the user did in the diff. */
   const closeDiff = useCallback(() => {
@@ -1255,6 +1380,7 @@ export function EditorPage({
           url: `/api/sessions/${encodeURIComponent(sid)}/file?path=${encodeURIComponent(absOf(rootRef.current, path))}&inline=1`,
           size: 0,
         });
+        if (compact) setTreeSheetOpen(false);
         return;
       }
       if (!(await ensureDocument(path))) return;
@@ -1262,8 +1388,9 @@ export function EditorPage({
       const target: EditorTab = tab ?? { path, kind: "file", pinned: false };
       addTab(target);
       activateTab(target, line, col);
+      if (compact) setTreeSheetOpen(false);
     },
-    [activateTab, addTab, ensureDocument, tabs],
+    [activateTab, addTab, compact, ensureDocument, tabs],
   );
 
   /**
@@ -1413,6 +1540,7 @@ export function EditorPage({
       if (!canOpenInEditor(path)) {
         addTab(tab);
         activateTab(tab);
+        if (compact) setTreeSheetOpen(false);
         return;
       }
       try {
@@ -1425,22 +1553,24 @@ export function EditorPage({
         setDiffBaseTick((n) => n + 1);
         addTab(tab);
         activateTab(tab);
+        if (compact) setTreeSheetOpen(false);
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Не удалось прочитать изменения", {
           tone: "danger",
         });
       }
     },
-    [activateTab, addTab, changes, ensureDocument, root, sessionId, tabs],
+    [activateTab, addTab, changes, compact, ensureDocument, root, sessionId, tabs],
   );
 
   /** Bring a path on screen: the file tree, its folders open, the row visible. */
   const revealInTree = useCallback((path: string) => {
     setTreeTab("files");
     setTreeHidden(false);
+    if (compact) setTreeSheetOpen(true);
     revealSeq.current += 1;
     setReveal({ path, seq: revealSeq.current });
-  }, []);
+  }, [compact]);
 
   // A tab restored from the last session has no document yet: open it the way
   // the tree does, or the pane shows an empty file.
@@ -1774,12 +1904,15 @@ export function EditorPage({
     // every later open would show the file as an empty document.
     const state = statesRef.current.get(diff.path);
     if (!state) return;
-    if (diffMode === "inline") {
+    if (shownDiffMode === "inline" || shownDiffMode === "hunks") {
       // One column: deletions sit in place with the insertions right below them.
+      // `hunks` is that page with unchanged stretches folded into gap rows.
+      const folded = shownDiffMode === "hunks";
       const view = new EditorView({
         doc: state.doc.toString(),
         extensions: [
           ...docExtensions(diff.path, rootPath),
+          ...(folded ? [collapseUnchangedGaps(GAP_LABELS)] : []),
           // No per-chunk Accept/Reject buttons: they belong to merging two
           // documents, not to reviewing the working copy against a revision.
           unifiedMergeView({
@@ -1793,6 +1926,9 @@ export function EditorPage({
       });
       viewRef.current = view;
       statesRef.current.set(diff.path, view.state);
+      // The chunks exist only now, when the view is built: the gap rows are
+      // drawn from them, not from the state handed to the constructor.
+      if (folded) seedFoldRows(view);
       // A pane restored from the last session is laid out after the view is
       // built: without a nudge CodeMirror keeps the one-line viewport it
       // measured and the diff looks empty.
@@ -1803,7 +1939,9 @@ export function EditorPage({
       // The layout settles on the next frame; scrolling before it lands on the
       // unmeasured viewport and stays at the top of the file.
       requestAnimationFrame(() => {
-        if (viewRef.current === view) scrollToFirstChange(view);
+        if (viewRef.current !== view) return;
+        scrollToFirstChange(view);
+        setChangeNav(changeNavStart(view));
       });
       return () => {
         observer.disconnect();
@@ -1844,7 +1982,9 @@ export function EditorPage({
     applyEditorConfig(merge.b);
     applyDiagnostics(diff.path);
     requestAnimationFrame(() => {
-      if (viewRef.current === merge.b) scrollToFirstChange(merge.b);
+      if (viewRef.current !== merge.b) return;
+      scrollToFirstChange(merge.b);
+      setChangeNav(changeNavStart(merge.b));
     });
     // shortcut: the right side starts with a fresh undo history, so undo across
     // opening a diff stops at the diff. Upgrade when edits have to be undoable
@@ -1857,7 +1997,7 @@ export function EditorPage({
       mergeRef.current = null;
       viewRef.current = main;
     };
-  }, [applyDiagnostics, applyEditorConfig, diff, diffMode, docExtensions, makeState, scheme]);
+  }, [applyDiagnostics, applyEditorConfig, diff, docExtensions, makeState, scheme, shownDiffMode]);
 
   // Pressing or releasing Ctrl without moving the mouse: the underline follows it.
   useEffect(() => {
@@ -2053,13 +2193,42 @@ export function EditorPage({
     }
     return set;
   }, [changes, root]);
+  // Порядок обхода того же дерева, что видно в «Изменениях»: по нему идут
+  // кнопки «предыдущий/следующий файл» в компактном диффе.
+  const reviewPaths = useMemo(() => {
+    if (!changes?.repo) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const walk = (nodes: ChangeNode[]) => {
+      for (const node of nodes) {
+        if (node.dir) {
+          walk(node.children);
+          continue;
+        }
+        const path = repoToPane(changes.root, root, node.path);
+        if (path && !seen.has(path)) {
+          seen.add(path);
+          out.push(path);
+        }
+      }
+    };
+    walk(changeTreeOf(unstagedChanges));
+    walk(changeTreeOf(stagedChanges));
+    return out;
+  }, [changes, root, stagedChanges, unstagedChanges]);
+  const reviewIndex = diffPath ? reviewPaths.indexOf(diffPath) : -1;
+  const stepFile = (dir: 1 | -1) => {
+    if (reviewPaths.length <= 1 || reviewIndex < 0) return;
+    const next = reviewPaths[(reviewIndex + dir + reviewPaths.length) % reviewPaths.length];
+    if (next) void openDiff(next);
+  };
 
   if (!root)
     return <div className={styles.page}>Нет папки проекта — откройте сессию с рабочей папкой.</div>;
 
   return (
     <div
-      className={styles.page}
+      className={`${styles.page}${compact ? ` ${styles.pageCompact}` : ""}`}
       data-editor-scheme={scheme}
       data-editor-side={settings.editorSplit}
     >
@@ -2206,8 +2375,20 @@ export function EditorPage({
       </div>
 
       <div className={styles.body} data-tree-dragging={treeDragging}>
-        {treeHidden ? null : (
-          <aside className={styles.tree} style={{ width: treeWidth }}>
+        {showTree ? (
+          <>
+            {compact ? (
+              <button
+                type="button"
+                className={styles.treeBackdrop}
+                aria-label="Закрыть список файлов"
+                onClick={() => setTreeSheetOpen(false)}
+              />
+            ) : null}
+            <aside
+              className={`${styles.tree}${compact ? ` ${styles.treeSheet}` : ""}`}
+              style={compact ? undefined : { width: treeWidth }}
+            >
             <div className={styles.treeTabs}>
               <button
                 type="button"
@@ -2289,9 +2470,7 @@ export function EditorPage({
                       paneRoot={root}
                       view={changeView}
                       onOpen={(path) => void openDiff(path)}
-                      onMenu={(event, path, zone) =>
-                        setChangeMenu({ x: event.clientX, y: event.clientY, path, zone })
-                      }
+                      onMenu={(pos, path, zone) => setChangeMenu({ x: pos.x, y: pos.y, path, zone })}
                     />
                     <ChangeGroup
                       title="В stage"
@@ -2301,17 +2480,16 @@ export function EditorPage({
                       paneRoot={root}
                       view={changeView}
                       onOpen={(path) => void openDiff(path)}
-                      onMenu={(event, path, zone) =>
-                        setChangeMenu({ x: event.clientX, y: event.clientY, path, zone })
-                      }
+                      onMenu={(pos, path, zone) => setChangeMenu({ x: pos.x, y: pos.y, path, zone })}
                     />
                   </>
                 ) : null}
               </div>
             )}
-          </aside>
-        )}
-        {treeHidden ? null : (
+            </aside>
+          </>
+        ) : null}
+        {!showTree || compact ? null : (
           <span
             className={styles.treeSplitter}
             role="separator"
@@ -2325,9 +2503,35 @@ export function EditorPage({
         )}
 
         <main className={styles.main}>
-          <div
-            className={styles.tabs}
-            role="tablist"
+          <div className={styles.tabsRow}>
+            {compact ? (
+              <button
+                type="button"
+                className={styles.tabsTree}
+                aria-label="Файлы и изменения"
+                title="Файлы и изменения"
+                aria-expanded={treeSheetOpen}
+                onClick={() => setTreeSheetOpen((prev) => !prev)}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden>
+                  <path
+                    d="M1.8 4.2h4.1l1.4 1.4h6.9v6.6H1.8z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className={styles.tabsTreeLabel}>Файлы</span>
+                {changeCount > 0 ? (
+                  <span className={styles.tabsTreeBadge}>{changeCount}</span>
+                ) : null}
+              </button>
+            ) : null}
+            <div
+              className={styles.tabs}
+              ref={tabStripRef}
+              role="tablist"
             // A wheel over a row that scrolls sideways does nothing by itself:
             // map the vertical detent onto it, as every editor's tab bar does.
             onWheel={(event) => {
@@ -2402,11 +2606,16 @@ export function EditorPage({
             ))}
             {/* VS Code's spot: the end of the tab strip, beside the «…» menu. */}
             {settings.editorNavPlacement === "tabs" ? navArrows : null}
+            </div>
           </div>
           <div className={styles.editor} ref={hostRef} hidden={diff != null || !activePath} />
           {!activePath && !diff ? (
             <div className={styles.noTab}>
-              <span>Файл не открыт — выберите его в дереве слева</span>
+              <span>
+                {compact
+                  ? "Файл не открыт — откройте список файлов и изменений"
+                  : "Файл не открыт — выберите его в дереве слева"}
+              </span>
             </div>
           ) : null}
           {/* MergeView mounts here: revision on the left, editable copy on the right. */}
@@ -2426,11 +2635,102 @@ export function EditorPage({
             ) : null
           ) : null}
           {diff && canOpenInEditor(diff.path) ? (
-            <div className={styles.diffMode} role="group" aria-label="Вид изменений">
+            <div className={styles.diffTools}>
+              <div className={styles.diffNav} role="group" aria-label="Переход по изменениям">
+                <button
+                  type="button"
+                  className={styles.diffModeButton}
+                  disabled={!changeNav || changeNav.total <= 1}
+                  title="Предыдущее изменение"
+                  aria-label="Предыдущее изменение"
+                  onClick={() => stepChange(-1)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden>
+                    <path
+                      d="M4 10l4-4 4 4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+                <span className={styles.diffNavCount}>
+                  {changeNav ? `${changeNav.index + 1} из ${changeNav.total}` : "—"}
+                </span>
+                <button
+                  type="button"
+                  className={styles.diffModeButton}
+                  disabled={!changeNav || changeNav.total <= 1}
+                  title="Следующее изменение"
+                  aria-label="Следующее изменение"
+                  onClick={() => stepChange(1)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden>
+                    <path
+                      d="M4 6l4 4 4-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+              {compact && reviewPaths.length > 1 && reviewIndex >= 0 ? (
+                <div className={styles.diffFileNav} role="group" aria-label="Переход по файлам">
+                  <button
+                    type="button"
+                    className={styles.diffModeButton}
+                    title="Предыдущий файл"
+                    aria-label="Предыдущий файл"
+                    onClick={() => stepFile(-1)}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden>
+                      <path
+                        d="M10 4 6 8l4 4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                  <span
+                    className={styles.diffNavCount}
+                    title={`Файл ${reviewIndex + 1} из ${reviewPaths.length}`}
+                  >
+                    {reviewIndex + 1}/{reviewPaths.length}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.diffModeButton}
+                    title="Следующий файл"
+                    aria-label="Следующий файл"
+                    onClick={() => stepFile(1)}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden>
+                      <path
+                        d="M6 4l4 4-4 4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              ) : null}
+              <div className={styles.diffMode} role="group" aria-label="Вид изменений">
+              {compact ? null : (
               <button
                 type="button"
                 className={styles.diffModeButton}
-                aria-pressed={diffMode === "split"}
+                aria-pressed={shownDiffMode === "split"}
                 title="Две колонки — было и стало"
                 onClick={() => setDiffMode("split")}
               >
@@ -2455,10 +2755,11 @@ export function EditorPage({
                   />
                 </svg>
               </button>
+              )}
               <button
                 type="button"
                 className={styles.diffModeButton}
-                aria-pressed={diffMode === "inline"}
+                aria-pressed={shownDiffMode === "inline"}
                 title="Одна колонка — изменения внутри текста"
                 onClick={() => setDiffMode("inline")}
               >
@@ -2475,6 +2776,25 @@ export function EditorPage({
                   <path d="M4 6.5h8M4 9.5h8" stroke="currentColor" strokeWidth="1.2" />
                 </svg>
               </button>
+              <button
+                type="button"
+                className={styles.diffModeButton}
+                aria-pressed={shownDiffMode === "hunks"}
+                title="Вырезками — только изменения с контекстом"
+                aria-label="Вырезками — только изменения с контекстом"
+                onClick={() => setDiffMode("hunks")}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden>
+                  <path
+                    d="M2.5 4h11M2.5 6.8h6M2.5 10.4h11M2.5 13h5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+              </div>
             </div>
           ) : null}
           {refs.length > 0 ? (
@@ -2537,7 +2857,7 @@ export function EditorPage({
         >
           {problems.length > 0 ? problemCountLabel(problems) : "0"}
         </button>
-        <span className={styles.barText} title={activePath ?? ""}>
+        <span className={`${styles.barText} ${styles.barTitle}`} title={activePath ?? ""}>
           {activePath
             ? `${tabTitle(activeTab ?? { path: activePath, kind: "file", pinned: false })}${activeTab?.kind === "diff" ? " (изменения)" : ""}`
             : "—"}
@@ -2565,7 +2885,7 @@ export function EditorPage({
             Замечания
           </button>
         ) : null}
-        <span className={styles.barText}>
+        <span className={`${styles.barText} ${styles.barCursor}`}>
           Ln {cursorPos.line}, Col {cursorPos.col}
         </span>
         <span className={styles.spacer} />
@@ -2583,10 +2903,28 @@ export function EditorPage({
         <button
           type="button"
           className={`${styles.barChip} ${styles.barAction}`}
-          aria-pressed={treeHidden}
-          title={treeHidden ? "Показать дерево файлов" : "Скрыть дерево файлов"}
-          aria-label={treeHidden ? "Показать дерево" : "Скрыть дерево"}
-          onClick={() => setTreeHidden((prev) => !prev)}
+          aria-pressed={compact ? !treeSheetOpen : treeHidden}
+          title={
+            compact
+              ? treeSheetOpen
+                ? "Скрыть список файлов"
+                : "Показать список файлов"
+              : treeHidden
+                ? "Показать дерево файлов"
+                : "Скрыть дерево файлов"
+          }
+          aria-label={
+            compact
+              ? treeSheetOpen
+                ? "Скрыть список файлов"
+                : "Показать список файлов"
+              : treeHidden
+                ? "Показать дерево"
+                : "Скрыть дерево"
+          }
+          onClick={() =>
+            compact ? setTreeSheetOpen((prev) => !prev) : setTreeHidden((prev) => !prev)
+          }
         >
           <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden>
             <path
@@ -3234,6 +3572,14 @@ function changeTreeOf(files: GitChangedFileDto[]): ChangeNode[] {
  * One git group as a tree, the way the source-control view reads: a heading with
  * its own fold state, folders that fold, files that open their diff.
  */
+/** A phone's row action opens the menu above the bottom edge, inside the viewport. */
+function clampMenuPos(x: number, y: number) {
+  return {
+    x: Math.max(8, Math.min(x, window.innerWidth - 240)),
+    y: Math.max(8, Math.min(y, window.innerHeight - 180)),
+  };
+}
+
 function ChangeGroup({
   title,
   zone,
@@ -3251,10 +3597,21 @@ function ChangeGroup({
   paneRoot: string;
   view: ChangeView;
   onOpen: (path: string) => void;
-  onMenu: (event: ReactMouseEvent, path: string, zone: ChangeZone) => void;
+  onMenu: (pos: { x: number; y: number }, path: string, zone: ChangeZone) => void;
 }) {
-  const [open, setOpen] = useState(true);
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [storedFold] = useState(() => readChangesFold(paneRoot, zone));
+  const [open, setOpen] = useState(storedFold.open);
+  const [folded, setFolded] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(storedFold.folders.map((path) => [path, true])),
+  );
+
+  useEffect(() => {
+    writeChangesFold(paneRoot, zone, {
+      open,
+      folders: Object.keys(folded).filter((path) => folded[path]),
+    });
+  }, [paneRoot, zone, open, folded]);
+
   const rows = useMemo(() => {
     // A flat list is the same files with the whole path as the name: no folders
     // to fold, nothing to hunt for in a deep tree.
@@ -3307,55 +3664,71 @@ function ChangeGroup({
                 : { additions: node.file.unstagedAdditions, deletions: node.file.unstagedDeletions }
               : null;
             return (
-              <button
-                type="button"
-                key={node.path}
-                title={node.dir ? node.path : where ? node.path : `${node.path} — вне корня панели`}
-                className={`${styles.treeRow} ${styles.changeRow}`}
-                onClick={() => {
-                  if (node.dir) {
-                    setFolded((prev) => ({ ...prev, [node.path]: !prev[node.path] }));
-                    return;
-                  }
-                  if (where) onOpen(where);
-                }}
-                onContextMenu={(event) => {
-                  if (node.dir || !where) return;
-                  event.preventDefault();
-                  onMenu(event, where, zone);
-                }}
-              >
-                {Array.from({ length: depth }, (_, level) => (
-                  <span key={level} className={styles.guide} aria-hidden />
-                ))}
-                <span
-                  className={`${styles.chevron} ${node.dir && !folded[node.path] ? styles.chevronOpen : ""}`}
-                  aria-hidden
+              <div key={node.path} className={styles.changeRowWrap}>
+                <button
+                  type="button"
+                  title={node.dir ? node.path : where ? node.path : `${node.path} — вне корня панели`}
+                  className={`${styles.treeRow} ${styles.changeRow}`}
+                  onClick={() => {
+                    if (node.dir) {
+                      setFolded((prev) => ({ ...prev, [node.path]: !prev[node.path] }));
+                      return;
+                    }
+                    if (where) onOpen(where);
+                  }}
+                  onContextMenu={(event) => {
+                    if (node.dir || !where) return;
+                    event.preventDefault();
+                    onMenu(clampMenuPos(event.clientX, event.clientY), where, zone);
+                  }}
                 >
-                  {node.dir ? (
-                    <svg viewBox="0 0 16 16">
-                      <path
-                        d="M6 3.5 10.5 8 6 12.5"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                      />
-                    </svg>
-                  ) : (
-                    <span className={`${styles.changeBadge} ${letterClass(letter)}`}>{letter}</span>
-                  )}
-                </span>
-                {node.dir ? <TreeGlyph name={node.name} dir open={!folded[node.path]} /> : null}
-                <span className={`${styles.label} ${where ? styles.labelChanged : ""}`}>
-                  {node.name}
-                </span>
-                {stats ? (
-                  <span className={styles.changeStat}>
-                    {stats.additions > 0 ? `+${stats.additions}` : ""}
-                    {stats.deletions > 0 ? ` −${stats.deletions}` : ""}
+                  {Array.from({ length: depth }, (_, level) => (
+                    <span key={level} className={styles.guide} aria-hidden />
+                  ))}
+                  <span
+                    className={`${styles.chevron} ${node.dir && !folded[node.path] ? styles.chevronOpen : ""}`}
+                    aria-hidden
+                  >
+                    {node.dir ? (
+                      <svg viewBox="0 0 16 16">
+                        <path
+                          d="M6 3.5 10.5 8 6 12.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                        />
+                      </svg>
+                    ) : (
+                      <span className={`${styles.changeBadge} ${letterClass(letter)}`}>{letter}</span>
+                    )}
                   </span>
+                  {node.dir ? <TreeGlyph name={node.name} dir open={!folded[node.path]} /> : null}
+                  <span className={`${styles.label} ${where ? styles.labelChanged : ""}`}>
+                    {node.name}
+                  </span>
+                  {stats ? (
+                    <span className={styles.changeStat}>
+                      {stats.additions > 0 ? `+${stats.additions}` : ""}
+                      {stats.deletions > 0 ? ` −${stats.deletions}` : ""}
+                    </span>
+                  ) : null}
+                </button>
+                {!node.dir && where ? (
+                  <button
+                    type="button"
+                    className={styles.changeRowMore}
+                    aria-label="Действия с файлом"
+                    title="Действия с файлом"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const box = event.currentTarget.getBoundingClientRect();
+                      onMenu(clampMenuPos(box.right - 230, box.bottom + 2), where, zone);
+                    }}
+                  >
+                    ⋯
+                  </button>
                 ) : null}
-              </button>
+              </div>
             );
           })
         : null}
