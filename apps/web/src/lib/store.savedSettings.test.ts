@@ -51,6 +51,30 @@ describe("a settings reply from the server", () => {
     expect(settings.composerDrafts["chat-1"].text).toBe("прив");
   });
 
+  it("does not let a draft save reopen the editor from another client's reply", async () => {
+    useAppStore.setState({
+      settings: { ...useAppStore.getState().settings, editorSplit: "off" },
+    });
+    apiMock.updateSettings.mockResolvedValue({ ...olderReply(), editorSplit: "left" });
+
+    await useAppStore.getState().saveSettings({
+      composerDrafts: { "chat-1": { text: "прив", files: [] } },
+    });
+
+    expect(useAppStore.getState().settings.editorSplit).toBe("off");
+  });
+
+  it("still applies editorSplit when the save itself toggles it", async () => {
+    useAppStore.setState({
+      settings: { ...useAppStore.getState().settings, editorSplit: "off" },
+    });
+    apiMock.updateSettings.mockResolvedValue({ ...olderReply(), editorSplit: "left" });
+
+    await useAppStore.getState().saveSettings({ editorSplit: "left" });
+
+    expect(useAppStore.getState().settings.editorSplit).toBe("left");
+  });
+
   it("is merged on a theme write too", async () => {
     apiMock.updateSettings.mockResolvedValue(olderReply());
 

@@ -4988,13 +4988,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       typeof nextPatch.chatSplit === "boolean"
         ? { ...settings, chatSplit: nextPatch.chatSplit }
         : settings;
-    // Theme/locale are toggled live from the shell; partial saves must not
-    // clobber them with stale form values or an older server snapshot.
+    // Theme/locale/editorSplit are toggled live from the shell; partial saves
+    // (a draft save on every pause in typing) must not clobber them with stale
+    // form values or another client's snapshot — a reply carrying
+    // editorSplit:"left" opened the editor mid-typing.
     if (nextPatch.theme === undefined) {
       nextSettings = { ...nextSettings, theme: current.theme };
     }
     if (nextPatch.locale === undefined) {
       nextSettings = { ...nextSettings, locale: current.locale };
+    }
+    if (nextPatch.editorSplit === undefined) {
+      nextSettings = { ...nextSettings, editorSplit: current.editorSplit };
     }
     if (nextPatch.theme) get().applyTheme(nextPatch.theme);
     if (nextPatch.locale) get().applyLocale(nextPatch.locale);
