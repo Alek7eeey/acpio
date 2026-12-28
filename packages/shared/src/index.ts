@@ -3802,6 +3802,9 @@ export interface FlowNode {
   instructions: string;
   agent?: string;
   model?: string;
+  /** Position on the flow canvas; absent = the canvas lays the node out by layers. */
+  x?: number;
+  y?: number;
 }
 
 /** A transition between nodes; `human` needs a recorded approval before an
@@ -3810,6 +3813,9 @@ export interface FlowEdge {
   from: string;
   to: string;
   gate: "auto" | "human";
+  /** When to take this edge, in words: a note for the person on the graph and
+   *  for the orchestrator reading `flow.md`. Not an executable rule. */
+  when?: string;
 }
 
 export interface FlowBody {
@@ -3827,8 +3833,24 @@ export interface FlowPatch {
  *  sees before accepting draws the very body an accept would save. */
 export function applyFlowPatch(base: FlowBody, patch: FlowPatch): FlowBody {
   return {
-    nodes: patch.nodes ?? base.nodes,
-    edges: patch.edges ?? base.edges,
+    // An agent's patch names nodes without canvas coordinates: keeping the old
+    // position of a node with the same id stops the graph from jumping.
+    nodes: patch.nodes
+      ? patch.nodes.map((n) => {
+          if (n.x != null && n.y != null) return n;
+          const prev = base.nodes.find((b) => b.id === n.id);
+          return prev && prev.x != null && prev.y != null ? { ...n, x: prev.x, y: prev.y } : n;
+        })
+      : base.nodes,
+    // The same for an edge's condition: a draft that replaces the edges
+    // wholesale keeps the wording the person wrote on a surviving edge.
+    edges: patch.edges
+      ? patch.edges.map((e) => {
+          if (e.when != null) return e;
+          const prev = base.edges.find((b) => b.from === e.from && b.to === e.to);
+          return prev?.when != null ? { ...e, when: prev.when } : e;
+        })
+      : base.edges,
   };
 }
 

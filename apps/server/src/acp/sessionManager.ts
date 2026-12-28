@@ -2538,13 +2538,18 @@ export async function openStageChat(
   const lead = task.leadSessionId ? await getSessionDetail(task.leadSessionId) : null;
   const env = await boardWs.taskEnv(taskId);
   const cwd = env?.path ?? task.cwd;
-  const provider = (lead?.provider ?? settings.defaultProvider) as AgentProvider;
+  // A node may name its own agent and model; an unknown agent id falls back to
+  // the lead's provider so a stale template cannot break the stage.
+  const nodeAgent = node.agent?.trim();
+  const pickedAgent = nodeAgent && adapters.get(nodeAgent) ? nodeAgent : null;
+  const provider = (pickedAgent ?? lead?.provider ?? settings.defaultProvider) as AgentProvider;
+  const model = node.model?.trim() || (!pickedAgent && lead?.model) || "";
   const chat = await createSession({
     title: `${node.title}${task.title ? ` · ${task.title}` : ""}`.slice(0, 80),
     provider,
     cwd,
     mode: "agent",
-    ...(lead?.model ? { model: lead.model } : {}),
+    ...(model ? { model } : {}),
   });
   await boardWs.tagSession(chat.id, { taskId, nodeId: node.id, parentSessionId: null });
   try {
@@ -2557,7 +2562,7 @@ export async function openStageChat(
     provider,
     cwd,
     mode: "agent",
-    ...(lead?.model ? { model: lead.model } : {}),
+    ...(model ? { model } : {}),
     delivery: "queue",
     origin: "orchestrator",
   }).catch((err) => console.warn(`[board] stage chat ${chat.id} failed:`, err));

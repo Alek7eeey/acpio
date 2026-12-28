@@ -4,7 +4,7 @@
 // flow can be saved as a template and loaded in another workspace.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   DEFAULT_SETTINGS,
@@ -57,6 +57,7 @@ const draft: FlowDraftDto = {
 
 const ws: WorkspaceDto = {
   cwd: "/ws",
+  enabled: true,
   flowVersion: 1,
   description: "",
   canCreateTasks: true,
@@ -95,6 +96,7 @@ const apiMock = vi.hoisted(() => ({
   listFlowTemplates: vi.fn(),
   saveFlowTemplate: vi.fn(),
   deleteFlowTemplate: vi.fn(),
+  listModels: vi.fn(async () => ({ ok: true, provider: "omp", models: [] })),
 }));
 vi.mock("../lib/api", () => ({ api: apiMock }));
 
@@ -178,13 +180,15 @@ describe("WorkspaceModal flow tab", () => {
     expect(screen.queryByRole("button", { name: "Принять" })).toBeNull();
   });
 
-  it("loads a template into the editor and saves the flow back as a template", async () => {
+  it("loads a template from the dropdown and deletes an own template from its row", async () => {
     await renderFlowTab();
-    const select = screen.getByLabelText("Шаблон флоу") as HTMLSelectElement;
-    await waitFor(() => expect(select.querySelectorAll("option").length).toBe(3));
-    await userEvent.selectOptions(select, "t1");
+    await userEvent.click(screen.getByRole("button", { name: /Выбрать шаблон/ }));
+    const menu = await screen.findByRole("menu", { name: "Шаблон флоу" });
+    expect(within(menu).getByRole("menuitem", { name: /Разработка/ })).toBeTruthy();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: /Мой флоу/ }));
     expect(screen.getByText(/Шаблон «Мой флоу» загружен/)).toBeTruthy();
     expect(screen.getAllByText("Мой узел").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("menu", { name: "Шаблон флоу" })).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Сохранить как шаблон" }));
     await userEvent.type(screen.getByPlaceholderText("Имя шаблона"), "Новый шаблон");
@@ -194,9 +198,35 @@ describe("WorkspaceModal flow tab", () => {
     );
     expect(screen.getByText(/Шаблон «Новый шаблон» сохранён/)).toBeTruthy();
 
-    // A template of the reader's is deletable from the same row.
-    await userEvent.click(screen.getByRole("button", { name: "Удалить шаблон" }));
+    // An own template is deleted from its row right in the dropdown.
+    await userEvent.click(screen.getByRole("button", { name: /Выбрать шаблон/ }));
+    await screen.findByRole("menu", { name: "Шаблон флоу" });
+    await userEvent.click(screen.getByRole("button", { name: "Удалить шаблон «Мой флоу»" }));
     await waitFor(() => expect(apiMock.deleteFlowTemplate).toHaveBeenCalledWith("t1"));
     expect(screen.getByText("Шаблон удалён")).toBeTruthy();
+  });
+
+  it("undoes and redoes a title edit as one typing step", async () => {
+    await renderFlowTab();
+    const editorNode = () =>
+      screen.getAllByTitle(/Аналитика/).find((el) => el.getAttribute("role") === "button")!;
+    await userEvent.click(editorNode());
+    const input = (await screen.findByDisplayValue("Аналитика")) as HTMLInputElement;
+    // Two keystrokes in one burst land as a single undo step.
+    fireEvent.change(input, { target: { value: "Аналитика 1" } });
+    fireEvent.change(input, { target: { value: "Аналитика 2" } });
+    expect(editorNode().getAttribute("title")).toBe("Аналитика 2");
+
+    await userEvent.click(screen.getByRole("button", { name: /Отменить/ }));
+    expect(editorNode().getAttribute("title")).toBe("Аналитика");
+
+    await userEvent.click(screen.getByRole("button", { name: /Повторить/ }));
+    expect(editorNode().getAttribute("title")).toBe("Аналитика 2");
+
+    // The app hotkeys Ctrl+Z / Ctrl+Y do the same from the keyboard.
+    fireEvent.keyDown(document, { code: "KeyZ", key: "z", ctrlKey: true });
+    expect(editorNode().getAttribute("title")).toBe("Аналитика");
+    fireEvent.keyDown(document, { code: "KeyY", key: "y", ctrlKey: true });
+    expect(editorNode().getAttribute("title")).toBe("Аналитика 2");
   });
 });

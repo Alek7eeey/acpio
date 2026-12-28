@@ -1,51 +1,134 @@
-/* The flow template as a graph: a scrollable canvas with absolutely placed
-   node boxes over one SVG of arrows. Laid out from the edges, no dragging. */
+/* The flow canvas: an unbounded world (pan/zoom) with node cards over one svg
+   of edges. Nodes live at saved positions, so nothing shifts on an edit; the
+   dots follow the pan/zoom through the --g* custom properties. */
 .canvas {
+  position: relative;
   flex: 1;
   min-width: 0;
-  min-height: 240px;
-  overflow: auto;
+  min-height: 0;
+  overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-secondary);
+  border-radius: 12px;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--border) 85%, transparent) 1px, transparent 1.3px);
+  background-size: var(--grid, 20px) var(--grid, 20px);
+  background-position: var(--gx, 0px) var(--gy, 0px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  font-size: 0.86rem;
 }
 
-.inner {
-  position: relative;
+.canvas[data-readonly] {
+  cursor: default;
+}
+
+.canvas:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -2px;
+}
+
+.world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 
 .edges {
   position: absolute;
-  inset: 0;
+  overflow: visible;
   color: var(--text-secondary);
+  pointer-events: none;
 }
 
-.edges path[data-gate="human"] {
-  color: #f5c486;
+.edge {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.edge[data-back] {
+  stroke-dasharray: 5 4;
+}
+
+.edge[data-gate="human"] {
+  color: var(--warning);
+}
+
+.edge[data-selected] {
+  color: var(--accent);
+  stroke-width: 2.2;
+}
+
+/* A wide invisible stroke: the visible edge is too thin to hit. */
+.hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.draftEdge {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
 }
 
 .edgeLabel {
   position: absolute;
   transform: translate(-50%, -50%);
-  /* The canvas colour under the text: the arrow ran straight through `auto`
-     and the two read as one smudge. */
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--bg-secondary);
-  font-size: 0.6rem;
-  line-height: 1.3;
+  max-width: 200px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.68rem;
+  line-height: 1.35;
   color: var(--text-secondary);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 
-.edgeLabel[data-gate="human"] {
-  padding: 1px 5px;
+/* Inline condition edit, pinned where the edge label sits. */
+.edgeInput {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 190px;
+  padding: 3px 9px;
+  border: 1px solid var(--accent);
   border-radius: 999px;
-  background: #241a0e;
-  border: 1px solid #6a4a1d;
-  color: #f5c486;
-  font-size: 0.55rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.74rem;
+  text-align: center;
+  outline: none;
+  box-sizing: border-box;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.edgeLabel[data-gate="human"] {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  color: var(--warning);
+}
+
+.edgeLabel[data-selected] {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .node {
@@ -53,52 +136,307 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 6px 9px;
+  gap: 4px;
+  padding: 7px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--text);
-  font: inherit;
+  box-shadow: var(--shadow-soft);
   text-align: left;
-  cursor: pointer;
-  overflow: hidden;
+  cursor: grab;
+  pointer-events: auto;
+  overflow: visible;
+  transition: border-color var(--motion), box-shadow var(--motion);
+}
+
+.canvas[data-readonly] .node {
+  cursor: default;
+}
+
+/* A decision reads as a different figure: amber outline and sharper corners. */
+.node[data-kind="decision"] {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warning) 5%, var(--surface));
 }
 
 .node:hover {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 
 .node[data-selected] {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent), var(--shadow-soft);
+}
+
+.node[data-target] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.node[data-dragging] {
+  cursor: grabbing;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+  z-index: 2;
 }
 
 .nodeTitle {
-  font-size: 0.76rem;
-  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.25;
 }
 
 .nodeMeta {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.62rem;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.7rem;
+  line-height: 1.4;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .kind {
-  padding: 0 5px;
+  padding: 0 6px;
   border-radius: 999px;
   background: var(--bg-tertiary);
 }
 
+.node[data-kind="decision"] .kind {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning);
+}
+
 .tag {
   padding: 0 5px;
-  border-radius: 999px;
   border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+/* Connection handles: one per side, a bigger hit area than the dot itself. */
+.port {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.port::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--surface);
+  transition: transform var(--motion), background var(--motion);
+}
+
+.port:hover::after {
+  transform: scale(1.25);
+  background: var(--accent);
+}
+
+.port[data-side="top"] {
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -50%);
+}
+
+.port[data-side="right"] {
+  left: 100%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.port[data-side="bottom"] {
+  left: 50%;
+  top: 100%;
+  transform: translate(-50%, -50%);
+}
+
+.port[data-side="left"] {
+  left: 0;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* Floating controls: tools top-left, zoom and fit bottom-right. */
+.tools,
+.zoom {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-soft);
+}
+
+.tools {
+  top: 10px;
+  left: 10px;
+}
+
+.zoom {
+  right: 10px;
+  bottom: 10px;
+}
+
+.tools button,
+.zoom button {
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.zoom button {
+  min-width: 32px;
+  padding: 6px 8px;
+}
+
+.tools button:hover,
+.zoom button:hover {
+  background: var(--bg-tertiary);
+}
+
+.tools button:disabled,
+.zoom button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tools button:disabled:hover,
+.zoom button:disabled:hover {
+  background: none;
+}
+
+.toolSep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+.zoomVal {
+  color: var(--text-secondary) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu {
+  position: absolute;
+  z-index: 5;
+  min-width: 200px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menuItem:hover {
+  background: var(--bg-tertiary);
+}
+
+.menuItem[data-on] {
+  color: var(--accent);
+}
+
+.menuDanger {
+  color: var(--danger, #e41e3f);
+}
+
+.menuSep {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--border-soft);
+}
+
+.menuLabel {
+  padding: 5px 10px 3px;
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--text-secondary);
+}
+
+.menuCheck {
+  flex: none;
+  width: 12px;
+  color: var(--accent);
+}
+
+/* Inline title edit: the box keeps its size, only the text turns into an input. */
+.nodeInput {
+  width: 100%;
+  min-width: 0;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.25;
+  outline: none;
+  box-sizing: border-box;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+@media (max-width: 899px) {
+  .tools {
+    top: 8px;
+    left: 8px;
+  }
+
+  .zoom {
+    right: 8px;
+    bottom: 8px;
+  }
 }

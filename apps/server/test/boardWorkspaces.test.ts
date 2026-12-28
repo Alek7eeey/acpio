@@ -888,3 +888,44 @@ describe("board workspaces", () => {
     expect(await boardWs.chatOwner(stage.id)).toBeNull();
   });
 });
+
+describe("flow node coordinates", () => {
+  it("accepts finite canvas positions and rejects broken ones", () => {
+    const node = { id: "a", title: "A", kind: "chat" as const, instructions: "" };
+    expect(boardWs.validateFlowBody({ nodes: [{ ...node, x: 40, y: 60 }], edges: [] })).toBeNull();
+    expect(boardWs.validateFlowBody({ nodes: [{ ...node, x: Number.NaN, y: 0 }], edges: [] })).toMatch(
+      /координаты/,
+    );
+  });
+
+  it("checks the edge condition is a short string", () => {
+    const nodes = [
+      { id: "a", title: "A", kind: "chat" as const, instructions: "" },
+      { id: "b", title: "B", kind: "chat" as const, instructions: "" },
+    ];
+    expect(
+      boardWs.validateFlowBody({ nodes, edges: [{ from: "a", to: "b", gate: "auto", when: "есть замечания" }] }),
+    ).toBeNull();
+    expect(
+      boardWs.validateFlowBody({ nodes, edges: [{ from: "a", to: "b", gate: "auto", when: "x".repeat(201) }] }),
+    ).toMatch(/условие/);
+  });
+
+  it("names a node's agent and model in flow.md", () => {
+    const flow = {
+      cwd: "/ws",
+      version: 1,
+      body: {
+        nodes: [
+          { id: "a", title: "A", kind: "chat" as const, instructions: "", agent: "omp", model: "gpt" },
+        ],
+        edges: [],
+      },
+      author: "human",
+      reason: "",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    expect(boardWs.renderFlowMd(flow, null)).toContain("агент: omp, модель: gpt");
+  });
+});
+

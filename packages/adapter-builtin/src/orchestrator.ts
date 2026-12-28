@@ -410,7 +410,14 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
           )
           .optional(),
         edges: z
-          .array(z.object({ from: z.string(), to: z.string(), gate: z.enum(["auto", "human"]) }))
+          .array(
+            z.object({
+              from: z.string(),
+              to: z.string(),
+              gate: z.enum(["auto", "human"]),
+              when: z.string().optional(),
+            }),
+          )
           .optional(),
       }),
     }),

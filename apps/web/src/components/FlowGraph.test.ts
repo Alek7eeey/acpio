@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { FlowBody } from "@acpio/shared";
-import { flowProblems, layoutFlow } from "./FlowGraph";
+import { applyFlowPatch, type FlowBody } from "@acpio/shared";
+import {
+  arrangeFlow,
+  flowProblems,
+  layoutFlow,
+  materializeFlow,
+  nextNode,
+  nodeRects,
+  routeEdge,
+} from "./FlowGraph";
 
 const body: FlowBody = {
   nodes: [
@@ -48,8 +56,7 @@ describe("layoutFlow", () => {
   });
 });
 
-describe("flowProblems", () => {
-  it("reports a whole, reachable flow as clean", () => {
+describe("flowProblems", () => {  it("reports a whole, reachable flow as clean", () => {
     const p = flowProblems(body);
     expect(p.start).toBe("ana");
     expect(p.unreachable).toEqual([]);
@@ -71,5 +78,85 @@ describe("flowProblems", () => {
     expect(p.dups).toEqual(["dev→rev"]);
     expect(p.selfLoops).toEqual(["ana"]);
     expect(p.unreachable).toEqual(["orphan"]);
+  });
+});
+
+describe("canvas positions", () => {
+  it("keeps a saved position and puts an auto node beside it, not on top", () => {
+    const b: FlowBody = {
+      nodes: [
+        { ...body.nodes[0], x: 500, y: 40 },
+        body.nodes[1],
+      ],
+      edges: [{ from: "ana", to: "dev", gate: "auto" }],
+    };
+    const rects = nodeRects(b);
+    expect(rects.get("ana")).toMatchObject({ x: 500, y: 40 });
+    const a = rects.get("ana")!;
+    const d = rects.get("dev")!;
+    expect(a.x < d.x + d.w && d.x < a.x + a.w && a.y < d.y + d.h && d.y < a.y + a.h).toBe(false);
+  });
+
+  it("freezes every position so a later edge cannot move a node", () => {
+    const frozen = materializeFlow(body);
+    expect(frozen.nodes.every((n) => typeof n.x === "number" && typeof n.y === "number")).toBe(true);
+    const before = nodeRects(frozen);
+    const withEdge: FlowBody = {
+      ...frozen,
+      edges: [...frozen.edges, { from: "ana", to: "rev", gate: "auto" }],
+    };
+    const after = nodeRects(withEdge);
+    for (const n of frozen.nodes) expect(after.get(n.id)).toEqual(before.get(n.id));
+  });
+
+  it("arrangeFlow writes the column layout back", () => {
+    const arranged = arrangeFlow({
+      nodes: body.nodes.map((n) => ({ ...n, x: 999, y: 999 })),
+      edges: body.edges,
+    });
+    const at = (id: string) => arranged.nodes.find((n) => n.id === id)!;
+    expect(at("ana").x).toBeLessThan(at("dev").x!);
+    expect(at("dev").x).toBeLessThan(at("rev").x!);
+  });
+
+  it("numbers a new node past the taken ids", () => {
+    const b: FlowBody = {
+      nodes: [...body.nodes, { id: "n5", title: "", kind: "chat", instructions: "" }],
+      edges: [],
+    };
+    expect(nextNode(b)).toEqual({ id: "n6", n: 6 });
+  });
+
+  it("anchors an edge to facing sides and keeps the label on the curve", () => {
+    const a = { x: 0, y: 0, w: 100, h: 40 };
+    const b = { x: 300, y: 100, w: 100, h: 40 };
+    const g = routeEdge(a, b);
+    expect(g.d.startsWith("M 100 20")).toBe(true);
+    expect(g.d.endsWith("300 120")).toBe(true);
+    // The midpoint of the cubic is between the boxes, not on a box border.
+    expect(g.labelX).toBeGreaterThan(100);
+    expect(g.labelX).toBeLessThan(300);
+    expect(g.labelY).toBeGreaterThan(20);
+    expect(g.labelY).toBeLessThan(120);
+  });
+
+  it("keeps node positions when a draft patch replaces nodes without coordinates", () => {
+    const base: FlowBody = {
+      nodes: body.nodes.map((n) => ({ ...n, x: 40, y: 60 })),
+      edges: body.edges,
+    };
+    const merged = applyFlowPatch(base, {
+      nodes: [{ id: "ana", title: "Аналитика 2", kind: "chat", instructions: "" }],
+    });
+    expect(merged.nodes[0]).toMatchObject({ x: 40, y: 60, title: "Аналитика 2" });
+  });
+
+  it("keeps an edge condition when a draft patch replaces edges", () => {
+    const base: FlowBody = {
+      nodes: body.nodes,
+      edges: [{ from: "ana", to: "dev", gate: "human", when: "есть замечания" }],
+    };
+    const merged = applyFlowPatch(base, { edges: [{ from: "ana", to: "dev", gate: "auto" }] });
+    expect(merged.edges[0]).toMatchObject({ gate: "auto", when: "есть замечания" });
   });
 });

@@ -851,6 +851,8 @@ export function validateFlowBody(body: FlowBody): string | null {
     if (ids.has(n.id)) return `узел ${n.id} повторяется`;
     ids.add(n.id);
     if (n.kind !== "chat" && n.kind !== "decision") return `у узла ${n.id} неверный kind: ${String(n.kind)}`;
+    if ((n.x !== undefined && !Number.isFinite(n.x)) || (n.y !== undefined && !Number.isFinite(n.y)))
+      return `у узла ${n.id} неверные координаты`;
   }
   const seen = new Set<string>();
   for (const e of body.edges) {
@@ -858,6 +860,8 @@ export function validateFlowBody(body: FlowBody): string | null {
     if (!ids.has(e.from)) return `ребро из неизвестного узла ${e.from}`;
     if (!ids.has(e.to)) return `ребро в неизвестный узел ${e.to}`;
     if (e.gate !== "auto" && e.gate !== "human") return `у ребра ${e.from}→${e.to} неверный gate`;
+    if (e.when !== undefined && (typeof e.when !== "string" || e.when.length > 200))
+      return `у ребра ${e.from}→${e.to} неверное условие`;
     const key = `${e.from}→${e.to}`;
     if (seen.has(key)) return `ребро ${key} повторяется`;
     seen.add(key);
@@ -897,12 +901,15 @@ export function renderFlowMd(flow: FlowVersionDto, stageId: string | null): stri
   lines.push("## Узлы");
   for (const n of flow.body.nodes) {
     const cur = n.id === stageId ? " ← сейчас" : "";
-    lines.push(`- \`${n.id}\` · ${n.title} · ${n.kind}${cur}`);
+    const run = [n.agent ? `агент: ${n.agent}` : "", n.model ? `модель: ${n.model}` : ""]
+      .filter(Boolean)
+      .join(", ");
+    lines.push(`- \`${n.id}\` · ${n.title} · ${n.kind}${run ? ` · ${run}` : ""}${cur}`);
     if (n.instructions) lines.push(`  инструкция: ${n.instructions}`);
   }
   lines.push("", "## Переходы");
   for (const e of flow.body.edges) {
-    lines.push(`- ${e.from} → ${e.to}${e.gate === "human" ? " (нужен апрув человека)" : ""}`);
+    lines.push(`- ${e.from} → ${e.to}${e.gate === "human" ? " (нужен апрув человека)" : ""}${e.when ? ` — ${e.when}` : ""}`);
   }
   lines.push(
     "",
