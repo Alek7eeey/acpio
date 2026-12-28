@@ -1843,6 +1843,45 @@ export async function registerRoutes(app: FastifyInstance) {
     return { ok: true, task: await boardWs.getTask(id) };
   });
 
+  // A fresh chat becomes the task's orchestrator: the reader starts the task
+  // over in a clean context — the task's context folder, its flow and its
+  // workspace stay. The old lead keeps its history and loses stage_move from
+  // now on (the board tools check the lead), so no frozen head is rewritten.
+  app.post("/api/tasks/:id/orchestrator", async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const task = await boardWs.getTask(id);
+    if (!task) return reply.code(404).send({ error: "Not found" });
+    if (task.state === "closed") return reply.code(409).send({ error: "taskClosed" });
+    // Orchestrator tools are handed to a chat that leads a task in a
+    // workspace only (see `isOrchestratorChat`).
+    if (!(await boardWs.workspaceDto(task.cwd))) {
+      return reply.code(400).send({ error: "notWorkspace" });
+    }
+    const prev = task.leadSessionId ? await getSessionDetail(task.leadSessionId) : null;
+    const settings = await getSettings();
+    const provider = (
+      prev && !isShellSession(prev.provider) && adapters.get(prev.provider)
+        ? prev.provider
+        : (settings.connectedProvider ?? settings.defaultProvider)
+    ) as AgentProvider;
+    if (isShellSession(provider) || !adapters.get(provider)) {
+      return reply.code(400).send({ error: "unknownAgent" });
+    }
+    const session = await createSession({
+      title: (task.title || "Оркестратор").slice(0, 80),
+      provider,
+      cwd: task.cwd,
+      mode: "agent",
+      ...(prev?.model ? { model: prev.model } : {}),
+      ...(prev?.modelParams && Object.keys(prev.modelParams).length
+        ? { modelParams: prev.modelParams }
+        : {}),
+    });
+    await boardWs.tagSession(session.id, { taskId: id });
+    await boardWs.setTaskLead(id, session.id, "human");
+    return { session, task: await boardWs.getTask(id) };
+  });
+
   app.delete("/api/tasks/:id", async (req) => {
     const id = (req.params as { id: string }).id;
     // A deleted task takes its chats' turns with it: an archived chat left
@@ -1970,9 +2009,20 @@ export async function registerRoutes(app: FastifyInstance) {
     const { doneAt, provider, attachments: _files, ...rest } = body;
     // Done on the board finishes the task (closes it and returns its env);
     // Reopen or a prompt brings it back open.
+    let keptDone = false;
     if (doneAt !== undefined) {
       if (doneAt === null) {
-        await boardWs.reopenTask(id, "human");
+        // Reopen wakes the lead and the chats working for the task. A chat a
+        // handover finished stays done, and this row-level null must not
+        // revive it — the card row doubles as the first orchestrator's chat.
+        if (await boardWs.reopenTask(id, "human")) {
+          const row = await db
+            .select({ doneAt: sessions.doneAt })
+            .from(sessions)
+            .where(eq(sessions.id, id))
+            .limit(1);
+          keptDone = row[0]?.doneAt != null;
+        }
       } else if (await boardWs.closeTask(id, "human", "")) {
         await stopTaskChats(id);
       }
@@ -1988,7 +2038,9 @@ export async function registerRoutes(app: FastifyInstance) {
       {
         ...rest,
         ...(provider ? { provider } : {}),
-        ...(doneAt !== undefined ? { doneAt: doneAt === null ? null : new Date(doneAt) } : {}),
+        ...(doneAt !== undefined && !keptDone
+          ? { doneAt: doneAt === null ? null : new Date(doneAt) }
+          : {}),
       },
       onlyBoardMarks ? { touch: false } : undefined,
     );

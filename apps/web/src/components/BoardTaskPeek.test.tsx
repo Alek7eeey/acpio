@@ -18,13 +18,16 @@ let journal: FeedbackJournalDto = {
   threads: [],
 };
 
-const { getTask, getTaskFeedback, taskFeedback, prompt } = vi.hoisted(() => ({
+const { getTask, getTaskFeedback, taskFeedback, prompt, newTaskOrchestrator } = vi.hoisted(() => ({
   getTask: vi.fn(),
   getTaskFeedback: vi.fn(),
   taskFeedback: vi.fn(),
   prompt: vi.fn(async () => ({ ok: true })),
+  newTaskOrchestrator: vi.fn(),
 }));
-vi.mock("../lib/api", () => ({ api: { getTask, getTaskFeedback, taskFeedback, prompt } }));
+vi.mock("../lib/api", () => ({
+  api: { getTask, getTaskFeedback, taskFeedback, prompt, newTaskOrchestrator },
+}));
 
 function emptyJournal(): FeedbackJournalDto {
   return {
@@ -186,6 +189,7 @@ afterEach(() => {
   getTask.mockReset();
   getTaskFeedback.mockReset();
   taskFeedback.mockReset();
+  newTaskOrchestrator.mockReset();
   prompt.mockClear();
 });
 
@@ -323,5 +327,56 @@ describe("the card pane", () => {
     expect(select).not.toHaveBeenCalled();
     fireEvent.click(second);
     expect(select).toHaveBeenCalledWith("t2");
+  });
+
+  it("gives the task a fresh orchestrator chat and opens it", async () => {
+    journal = emptyJournal();
+    getTask.mockResolvedValue(detail);
+    getTaskFeedback.mockImplementation(async () => journal);
+    newTaskOrchestrator.mockResolvedValue({
+      session: { id: "c9", title: "Задача", provider: "builtin", cwd: "/w", mode: "agent", status: "idle" },
+      task: detail.task,
+    });
+    const select = vi.fn(async () => {});
+    const refresh = vi.fn(async () => {});
+    const { selectSession, refreshSessions } = useAppStore.getState();
+    useAppStore.setState({ selectSession: select, refreshSessions: refresh });
+    const onClose = vi.fn();
+    const onChanged = vi.fn();
+    try {
+      render(
+        <MemoryRouter>
+          <I18nProvider>
+            <BoardTaskPeek taskId="t1" onOpen={() => {}} onClose={onClose} onTaskChanged={onChanged} />
+          </I18nProvider>
+        </MemoryRouter>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Replace orchestrator" }));
+      await waitFor(() => expect(select).toHaveBeenCalledWith("c9"));
+      expect(newTaskOrchestrator).toHaveBeenCalledWith("t1");
+      expect(refresh).toHaveBeenCalled();
+      expect(onChanged).toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalled();
+    } finally {
+      useAppStore.setState({ selectSession, refreshSessions });
+    }
+  });
+
+  it("shows a chat finished by a handover as done", async () => {
+    journal = emptyJournal();
+    getTask.mockResolvedValue({
+      ...detail,
+      task: { ...detail.task, leadSessionId: "c2" },
+      chats: [
+        { ...detail.chats[0], doneAt: "2026-10-12T11:00:00.000Z" },
+        { ...detail.chats[0], id: "c2", title: "Новый оркестратор" },
+      ],
+    });
+    getTaskFeedback.mockImplementation(async () => journal);
+    render(view());
+    // The retired chat sits off the flow and reads done, the new lead idle.
+    expect(await screen.findByText("done")).toBeTruthy();
+    expect(screen.getByText("Оркестратор")).toBeTruthy();
+    expect(screen.getByText("idle")).toBeTruthy();
   });
 });

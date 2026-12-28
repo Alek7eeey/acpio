@@ -12,7 +12,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type {
   AcpUsage,
   BoardTaskDto,
@@ -377,8 +377,9 @@ export async function isOrchestratorChat(sessionId: string): Promise<boolean> {
 /**
  * The orchestrator a child chat reports to once its turn ends: the chat that
  * spawned it, or the lead of the task whose stage chat it is. Null for an
- * orchestrator itself (its taskId is its own id), for a plain chat, and for a
- * task that is gone or closed — nobody to wake there.
+ * orchestrator itself (the card's own chat, or a fresh lead chat tagged with
+ * the task it leads), for a plain chat, and for a task that is gone or closed
+ * — nobody to wake there.
  */
 export async function chatOwner(sessionId: string): Promise<string | null> {
   const rows = await db
@@ -394,7 +395,8 @@ export async function chatOwner(sessionId: string): Promise<string | null> {
   if (!row || !row.taskId || row.taskId === row.id) return null;
   const task = await getTask(row.taskId);
   if (!task || task.state !== "open") return null;
-  return row.parentSessionId ?? task.leadSessionId ?? null;
+  const owner = row.parentSessionId ?? task.leadSessionId ?? null;
+  return owner === sessionId ? null : owner;
 }
 
 export async function createTask(input: {
@@ -488,9 +490,51 @@ export async function reopenTask(id: string, by = "human"): Promise<boolean> {
   if (!task) return false;
   if (task.state === "open") return true;
   await updateTask(id, { state: "open" });
-  await db.update(sessions).set({ doneAt: null }).where(eq(sessions.taskId, id));
+  // Reopen wakes the lead and the chats that work for it (stage chats, spawned
+  // children); an orchestrator chat retired by a handover stays done — the
+  // replacement finished it, not the close.
+  await db
+    .update(sessions)
+    .set({ doneAt: null })
+    .where(
+      and(
+        eq(sessions.taskId, id),
+        or(
+          eq(sessions.id, task.leadSessionId ?? ""),
+          isNotNull(sessions.nodeId),
+          isNotNull(sessions.parentSessionId),
+        ),
+      ),
+    );
   await appendEvent({ taskId: id, kind: "reopened", by });
   await linkLeadTaskLink(task.leadSessionId, id);
+  return true;
+}
+
+/** Make another chat the task's lead — the one chat that moves its stages.
+ *  The old lead loses the task's `.acpio/tasks/<id>` link and is done; the new
+ *  one gets the link; the journal records the handover. */
+export async function setTaskLead(taskId: string, leadSessionId: string, by = "human"): Promise<boolean> {
+  const task = await taskRow(taskId);
+  if (!task) return false;
+  if (task.leadSessionId === leadSessionId) return true;
+  const prev = task.leadSessionId;
+  await updateTask(taskId, { leadSessionId });
+  await unlinkLeadTaskLink(prev, taskId);
+  await linkLeadTaskLink(leadSessionId, taskId);
+  // The chat that lost the task is finished — unless another open task still
+  // stands behind it: one chat can lead several and lives on for them.
+  if (prev) {
+    const rest = await db
+      .select({ id: boardTasks.id })
+      .from(boardTasks)
+      .where(
+        and(eq(boardTasks.leadSessionId, prev), eq(boardTasks.state, "open"), ne(boardTasks.id, taskId)),
+      )
+      .limit(1);
+    if (!rest.length) await db.update(sessions).set({ doneAt: new Date() }).where(eq(sessions.id, prev));
+  }
+  await appendEvent({ taskId, kind: "orch", by });
   return true;
 }
 

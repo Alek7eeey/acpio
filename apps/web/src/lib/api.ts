@@ -507,6 +507,11 @@ export const api = {
   deleteFlowTemplate: (id: string) =>
     request<{ ok: boolean }>(`/api/flows/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getTask: (id: string) => request<TaskDetailDto>(`/api/tasks/${id}`),
+  /** A fresh chat becomes the task's orchestrator; the old lead keeps its history. */
+  newTaskOrchestrator: (id: string) =>
+    request<{ session: SessionDto; task: BoardTaskDto }>(`/api/tasks/${id}/orchestrator`, {
+      method: "POST",
+    }),
   moveTaskStage: (id: string, to: string, note?: string) =>
     request<{ ok: boolean; task: BoardTaskDto; chatId?: string; node: FlowNode; gate: string | null }>(
       `/api/tasks/${id}/stage`,

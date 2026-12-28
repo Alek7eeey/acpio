@@ -279,6 +279,20 @@
   cursor: default;
 }
 
+/* The orchestrator section's own action: an icon right of its heading (the
+   heading is upper-cased). */
+.replaceOrch {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 3px 5px;
+  color: var(--text-secondary);
+}
+
+.replaceOrch:hover {
+  color: var(--text);
+}
+
 .dot {
   flex-shrink: 0;
   width: 7px;
@@ -295,6 +309,11 @@
 
 .dot[data-status="waiting"] {
   background: #d9a441;
+  opacity: 1;
+}
+
+.dot[data-status="done"] {
+  background: var(--success);
   opacity: 1;
 }
 

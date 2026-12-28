@@ -10,10 +10,11 @@ import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { FlowBody, FlowTemplateDto, SessionDto, TaskDetailDto, WorkspaceDto, WsServerEvent } from "@acpio/shared";
+import { canonicalCwd } from "@acpio/shared";
 import { buildApp, useResetDb } from "./test-utils.js";
 import { db } from "../src/db/client.js";
 import { sessions as sessionsTable } from "../src/db/schema.js";
-import { disposeRuntime } from "../src/acp/sessionManager.js";
+import { disposeRuntime, runBoardOp } from "../src/acp/sessionManager.js";
 import * as boardWs from "../src/services/boardWorkspaces.js";
 import { enrichBoardCards } from "../src/services/boardCards.js";
 import {
@@ -785,6 +786,84 @@ describe("board workspaces", () => {
       payload: { provider: "builtin", cwd, title: "Обычный чат" },
     });
     expect(await boardWs.isOrchestratorChat((other.json() as SessionDto).id)).toBe(false);
+  });
+
+  it("a fresh chat becomes the task's orchestrator; the old lead loses stage_move", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+
+    const res = await app.inject({ method: "POST", url: `/api/tasks/${card.id}/orchestrator` });
+    expect(res.statusCode).toBe(200);
+    const { session } = res.json() as { session: SessionDto };
+    expect(session.id).not.toBe(card.id);
+    expect(session.cwd).toBe(canonicalCwd(cwd));
+
+    // The task is the same task: one context folder, one flow, one journal line.
+    const task = (await boardWs.getTask(card.id))!;
+    expect(task.leadSessionId).toBe(session.id);
+    expect(task.nodeId).toBeNull();
+    expect(await boardWs.isOrchestratorChat(session.id)).toBe(true);
+    expect(await boardWs.isOrchestratorChat(card.id)).toBe(false);
+    expect((await boardWs.listEvents(card.id)).some((e) => e.kind === "orch")).toBe(true);
+    expect(fs.existsSync(path.join(cwd, ".acpio", "tasks", card.id))).toBe(true);
+
+    // The replaced chat is done at once; the card stays on the board — the
+    // mark belongs to the chat, the task is still open.
+    const doneAtOf = async (id: string) =>
+      ((await app.inject({ method: "GET", url: `/api/sessions/${id}` })).json() as SessionDto).doneAt;
+    expect(await doneAtOf(card.id)).toBeTruthy();
+    expect(await doneAtOf(session.id)).toBeNull();
+    const boardCards = await enrichBoardCards(await listBoardSessions(boardId));
+    expect(boardCards.find((c) => c.id === card.id)?.doneAt).toBeNull();
+
+    // The lead check decides, not a frozen tool list: the old chat's board
+    // tools refuse, the new chat leads the task.
+    await expect(
+      runBoardOp({ sessionId: card.id }, { op: "stage_move", taskId: card.id, to: "analytics" }),
+    ).rejects.toThrow(/ведёт не этот чат/);
+    const listed = await runBoardOp({ sessionId: session.id }, { op: "task_list" });
+    expect(String(listed.text)).toContain(card.id);
+
+    // The `.acpio/tasks/<id>` link follows the lead to its own folder.
+    const other = path.join(tmp, "other");
+    fs.mkdirSync(other, { recursive: true });
+    const otherChat = await createSession({ provider: "builtin", cwd: other, mode: "agent", title: "Другой чат" });
+    await boardWs.setTaskLead(card.id, otherChat.id, "human");
+    await boardWs.tagSession(otherChat.id, { taskId: card.id });
+    expect(fs.existsSync(path.join(cwd, ".acpio", "tasks", card.id))).toBe(false);
+    expect(fs.existsSync(path.join(other, ".acpio", "tasks", card.id))).toBe(true);
+    expect(await doneAtOf(session.id)).toBeTruthy();
+
+    // A closed task has nothing to hand over.
+    await app.inject({ method: "POST", url: `/api/tasks/${card.id}/close`, payload: {} });
+    const refused = await app.inject({ method: "POST", url: `/api/tasks/${card.id}/orchestrator` });
+    expect(refused.statusCode).toBe(409);
+
+    // Reopen wakes the lead; the chats a handover finished stay done — also
+    // through the board's own Reopen (PATCH doneAt:null on the card row).
+    expect(await doneAtOf(otherChat.id)).toBeTruthy();
+    const reopened = await app.inject({
+      method: "PATCH",
+      url: `/api/sessions/${card.id}`,
+      payload: { doneAt: null },
+    });
+    expect(reopened.statusCode).toBe(200);
+    expect(await doneAtOf(otherChat.id)).toBeNull();
+    expect(await doneAtOf(card.id)).toBeTruthy();
+    expect(await doneAtOf(session.id)).toBeTruthy();
+  });
+
+  it("a new orchestrator is refused for a task outside a workspace", async () => {
+    const cwd = path.join(tmp, "plain");
+    fs.mkdirSync(cwd, { recursive: true });
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Без воркспейса");
+    const res = await app.inject({ method: "POST", url: `/api/tasks/${card.id}/orchestrator` });
+    expect(res.statusCode).toBe(400);
+    expect((await boardWs.getTask(card.id))?.leadSessionId).toBe(card.id);
   });
 
   it("a task chat says whether its task lives in a workspace", async () => {

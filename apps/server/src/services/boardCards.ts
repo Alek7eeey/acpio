@@ -71,6 +71,7 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
           taskId: sessions.taskId,
           status: sessions.status,
           startedAt: sessions.startedAt,
+          doneAt: sessions.doneAt,
         })
         .from(sessions)
         .where(inArray(sessions.taskId, taskIds))
@@ -96,7 +97,7 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
     }
     const led = ledBy.get(card.id) ?? [];
     const chats = taskIdsOf(card).flatMap((id) => chatsByTask.get(id) ?? []);
-    const others = chats.filter((c) => c.id !== card.id);
+    const others = chats.filter((c) => c.id !== card.id && !c.doneAt);
     let status = card.status;
     if (status === "idle") {
       if (others.some((c) => c.status === "running")) status = "running";
@@ -113,6 +114,10 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
       ...card,
       status,
       startedAt: started,
+      // The card row doubles as the first orchestrator's chat: a handover
+      // marks that chat done, and the mark is the chat's, not the card's. A
+      // card led by another chat is done only when the task itself closes.
+      doneAt: task.leadSessionId === card.id || task.state === "closed" ? card.doneAt : null,
       leadSessionId: task.leadSessionId ?? null,
       // A chat leads its own card task and any task it created afterwards: one
       // of them open in a workspace makes it an orchestrator. A card that

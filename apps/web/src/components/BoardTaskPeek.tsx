@@ -55,6 +55,32 @@ function statusText(t: TranslateFn, status: SessionDto["status"]): string {
   }
 }
 
+/** A chat's status in the pane: a chat finished by a handover or a closed task
+ *  reads `done`, whatever its live status says. */
+function chatStatusText(t: TranslateFn, c: SessionDto): string {
+  return c.doneAt ? t("boardWs.statusDone") : statusText(t, c.status);
+}
+
+/** Swap arrows: hand the task over to a fresh orchestrator chat. */
+function SwapGlyph() {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M4 8h15l-4-4" />
+      <path d="M20 16H5l4 4" />
+    </svg>
+  );
+}
+
 /**
  * The task card pane: a right-hand drawer (410px) over the dimmed board, laid
  * out like mock 7.2 — the orchestrator's task list when it leads several
@@ -88,6 +114,7 @@ export function BoardTaskPeek({
   const t = useT();
   const navigate = useNavigate();
   const selectSession = useAppStore((s) => s.selectSession);
+  const refreshSessions = useAppStore((s) => s.refreshSessions);
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -268,6 +295,24 @@ export function BoardTaskPeek({
     onTaskChanged?.();
   };
 
+  // A clean orchestrator chat for this task: the context folder, the flow and
+  // the workspace stay; the new chat leads the task from here, the old one
+  // keeps its history and its stage moves are refused from now on.
+  const newOrchestrator = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { session } = await api.newTaskOrchestrator(taskId);
+      onTaskChanged?.();
+      await refreshSessions();
+      openChat(session.id);
+    } catch (err) {
+      setError(String((err as { message?: string })?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const move = async (to: string) => {
     setBusy(true);
     setError(null);
@@ -411,7 +456,7 @@ export function BoardTaskPeek({
   const currentTaskId = detail?.task.id ?? null;
 
   // A chat's meta tag: the environment it runs in, else its status.
-  const chatMeta = (c: SessionDto) => (c.nodeId && envName ? envName : statusText(t, c.status));
+  const chatMeta = (c: SessionDto) => (c.nodeId && envName ? envName : chatStatusText(t, c));
 
   const byLabel = (by: string): string => {
     if (by === "human") return t("boardWs.evHuman");
@@ -438,6 +483,8 @@ export function BoardTaskPeek({
         });
       case "move":
         return `${nodeTitle(ev.fromNode)} → ${nodeTitle(ev.toNode)}`;
+      case "orch":
+        return t("boardWs.evOrch");
       default:
         return ev.kind;
     }
@@ -573,6 +620,16 @@ export function BoardTaskPeek({
               <h4>
                 {t("boardWs.paneOrchestrators")}
                 {lead ? null : <span>{t("boardWs.paneNoOrch")}</span>}
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.replaceOrch}`}
+                  disabled={busy || detail.task.state === "closed"}
+                  title={t("boardWs.paneReplaceOrchHint")}
+                  aria-label={t("boardWs.paneReplaceOrch")}
+                  onClick={() => void newOrchestrator()}
+                >
+                  <SwapGlyph />
+                </button>
               </h4>
               {lead ? (
                 <div className={styles.orow}>
@@ -580,8 +637,8 @@ export function BoardTaskPeek({
                     ◆ {lead.title} <span className={styles.stt}>· {t("boardWs.paneLeads")}</span>
                   </span>
                   <span className={styles.stt}>
-                    <span className={styles.dot} data-status={lead.status} />
-                    {statusText(t, lead.status)}
+                    <span className={styles.dot} data-status={lead.doneAt ? "done" : lead.status} />
+                    {chatStatusText(t, lead)}
                   </span>
                   <button
                     type="button"
@@ -697,7 +754,7 @@ export function BoardTaskPeek({
                     </div>
                     {g.chats.map((c) => (
                       <div key={c.id} className={styles.orow}>
-                        <span className={styles.dot} data-status={c.status} />
+                        <span className={styles.dot} data-status={c.doneAt ? "done" : c.status} />
                         <span className={styles.nm} title={c.title}>
                           {c.title}
                         </span>
