@@ -3414,6 +3414,26 @@ export function SettingsPage() {
                 })),
               },
               {
+                id: "flow",
+                title: t("settings.hotkeysFlow"),
+                hint: t("settings.hotkeysFlowHint"),
+                rows: ([
+                  ["undo", t("settings.hotkeysFlowUndo"), t("settings.hotkeysFlowUndoHint")],
+                  ["redo", t("settings.hotkeysFlowRedo"), t("settings.hotkeysFlowRedoHint")],
+                ] as const).map(([action, label, hint]) => ({
+                  id: action,
+                  label,
+                  hint,
+                  control: (
+                    <HotkeyInput
+                      value={bindings[action]}
+                      defaultValue={DEFAULT_HOTKEYS[action]}
+                      onCommit={(binding) => commitHotkey(action, binding)}
+                    />
+                  ),
+                })),
+              },
+              {
                 id: "messages",
                 title: t("settings.hotkeysMessages"),
                 hint: t("settings.hotkeysMessagesHint"),

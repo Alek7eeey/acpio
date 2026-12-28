@@ -20,6 +20,8 @@ export const HOTKEY_ACTIONS = [
   "share",
   "regenerate",
   "readAloud",
+  "undo",
+  "redo",
 ] as const;
 export type HotkeyAction = (typeof HOTKEY_ACTIONS)[number];
 
@@ -33,6 +35,8 @@ export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   dislike: "KeyD",
   share: "KeyS",
   regenerate: "KeyR",
+  undo: "Mod+KeyZ",
+  redo: "Mod+KeyY",
   readAloud: "KeyA",
 };
 
