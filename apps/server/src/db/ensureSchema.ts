@@ -133,6 +133,16 @@ export async function ensureSchema() {
   db.run(sql`CREATE INDEX IF NOT EXISTS message_parts_message_idx
     ON message_parts(message_id, "order", created_at)`);
 
+  // The boot sweep hunts tool calls still in flight by their payload status
+  // (reconcileStaleSessions). Unindexed that is a full scan of message_parts —
+  // 420k rows, ~1.3 GB of payload: 1.5 s warm, and 105 s of a blocked event
+  // loop on a cold file cache after a restart — the port was open and answered
+  // nothing until the scan ended. The expression index turns the sweep into a
+  // three-key lookup; the WHERE keeps it to the tool_call parts alone.
+  db.run(sql`CREATE INDEX IF NOT EXISTS message_parts_tool_status_idx
+    ON message_parts(json_extract(payload, '$.status'))
+    WHERE type = 'tool_call'`);
+
   db.run(sql`
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
