@@ -10,6 +10,7 @@ import {
 } from "@acpio/shared";
 import type { TranslateFn } from "@acpio/i18n";
 import { api } from "../lib/api";
+import { openWorkspaceInEditor } from "../lib/fileOpen";
 import { useT } from "../lib/i18n";
 import { useAppStore } from "../lib/store";
 import styles from "./BoardTaskPeek.module.css";
@@ -809,6 +810,19 @@ export function BoardTaskPeek({
         )}
 
         <div className={styles.foot}>
+          <button
+            type="button"
+            className={styles.open}
+            disabled={!(env?.path ?? cwd)}
+            title={env?.path ?? cwd}
+            onClick={() => {
+              const target = env?.path ?? cwd;
+              if (!target || !openWorkspaceInEditor(target)) return;
+              navigate("/chat");
+            }}
+          >
+            {t("common.editor")}
+          </button>
           <button
             type="button"
             className={styles.open}

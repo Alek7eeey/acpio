@@ -12,7 +12,7 @@ import {
   type MessageDto,
   type SessionDto,
 } from "@acpio/shared";
-import { cachedModelsFor, useAppStore } from "../lib/store";
+import { cachedModelsFor, editorRootChoiceFor, useAppStore } from "../lib/store";
 import { useT } from "../lib/i18n";
 import { api } from "../lib/api";
 import { mcpTypeMessageKey } from "../lib/mcpUi";
@@ -128,6 +128,8 @@ function EditorSlot({
   onToggleChat?: () => void;
 }) {
   const activeSession = useAppStore((s) => s.activeSession);
+  const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const editorRootChoice = useAppStore((s) => s.editorRootChoice);
   const sessions = useAppStore((s) => s.sessions);
   const chatPaneIds = useAppStore((s) => s.chatPaneIds);
   const focusedPaneIndex = useAppStore((s) => s.focusedPaneIndex ?? 0);
@@ -136,8 +138,18 @@ function EditorSlot({
   const focused = multiPane
     ? (sessions.find((s) => s.id === chatPaneIds?.[focusedPaneIndex]) ?? null)
     : null;
-  const root = focused?.cwd ?? activeSession?.cwd ?? knownFolders[0] ?? "";
-  const sessionId = focused?.id ?? activeSession?.id ?? null;
+  const chatId = focused?.id ?? activeSession?.id ?? activeSessionId ?? null;
+  const sessionRoot = focused?.cwd ?? activeSession?.cwd ?? knownFolders[0] ?? "";
+  const root = editorRootChoiceFor(editorRootChoice, chatId) ?? sessionRoot;
+  const rootKey = canonicalCwd(root);
+  const currentChatCwd = focused?.cwd ?? activeSession?.cwd ?? "";
+  // A pane's git calls go through a chat's cwd: the env folder is its own git
+  // root, so use a chat that already works there (or no chat until one exists).
+  const sessionId = !root
+    ? null
+    : canonicalCwd(currentChatCwd) === rootKey
+      ? (focused?.id ?? activeSession?.id ?? null)
+      : (sessions.find((s) => canonicalCwd(s.cwd) === rootKey)?.id ?? null);
   // The open panes live in the store: the tasks page lists them and frees them.
   const openEditors = useAppStore((s) => s.openEditors);
   const openEditor = useAppStore((s) => s.openEditor);

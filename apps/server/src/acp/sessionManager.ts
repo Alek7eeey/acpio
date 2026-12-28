@@ -2816,6 +2816,19 @@ export async function runBoardOp(rt: Pick<SessionRuntime, "sessionId">, params: 
       const env = await boardWs.registerEnv(t.id, envPath);
       return { envId: env.id, text: `Окружение ${env.path} привязано к задаче ${t.id} (envId ${env.id}).` };
     }
+    case "offer_workspace": {
+      const t = await pickTask(params.taskId);
+      const env = await boardWs.taskEnv(t.id);
+      if (!env) throw new Error("у задачи нет окружения — сначала lease_env");
+      // The path is resolved here, never taken from the model: the button
+      // opens the task's own env folder, and the client reads it off this line.
+      return {
+        taskId: t.id,
+        envId: env.id,
+        path: env.path,
+        text: `Кнопка «Открыть воркспейс» показана в чате.\nОкружение: ${env.path}`,
+      };
+    }
     case "stage_offer": {
       const t = await pickTask(params.taskId);
       const to = boardStr(params.to, "to");

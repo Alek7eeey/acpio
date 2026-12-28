@@ -11,7 +11,7 @@
  */
 import { canonicalCwd } from "@acpio/shared";
 import { isImageFile } from "./pathSegments";
-import { selectLiveSessionDetail, useAppStore } from "./store";
+import { editorRootChoiceFor, selectLiveSessionDetail, useAppStore } from "./store";
 
 /**
  * Archive containers: their bytes are a package, not text. One list for the
@@ -171,12 +171,28 @@ export function openFileInEditor(input: {
   const sessionCwd = input.sessionId
     ? selectLiveSessionDetail(state, input.sessionId)?.cwd
     : null;
-  const root = editorRootFor(abs, {
-    sessionCwd,
-    activeCwd: state.activeSession?.cwd ?? null,
-    panes: state.openEditors.map((pane) => pane.root),
-    folders: state.knownFolders ?? [],
-  });
+  const focusedId =
+    state.chatPaneIds.length > 1
+      ? (state.chatPaneIds[state.focusedPaneIndex] ?? null)
+      : null;
+  const chatId = focusedId ?? state.activeSession?.id ?? state.activeSessionId ?? null;
+  const preferred = editorRootChoiceFor(state.editorRootChoice, chatId);
+  // An env folder lives under the workspace root, so the usual "chat folder"
+  // choice would pick the wrong root for a file in the env the reader opened.
+  let root = preferred && editorRelPath(preferred, abs) !== null ? canonicalCwd(preferred) : null;
+  if (!root) {
+    root = editorRootFor(abs, {
+      sessionCwd,
+      activeCwd: state.activeSession?.cwd ?? null,
+      panes: state.openEditors.map((pane) => pane.root),
+      folders: state.knownFolders ?? [],
+    });
+    if (preferred && root && canonicalCwd(root) !== canonicalCwd(preferred)) {
+      // The clicked file belongs to the workspace root while the env stays in a
+      // nested pane: show the folder that actually holds the file instead.
+      state.openWorkspaceEditor(root, { chatId, sessionId: input.sessionId ?? null });
+    }
+  }
   if (!root) return false;
   const rel = editorRelPath(root, abs);
   if (!rel) return false;
@@ -185,5 +201,22 @@ export function openFileInEditor(input: {
   // The pane is the point of the setting: a file opened into a hidden pane is a
   // click that did nothing. The fab beside the chat turns it off again.
   if (state.settings.editorSplit === "off") void state.saveSettings({ editorSplit: "left" });
+  return true;
+}
+
+/**
+ * Open a folder itself (a task's `workspaces/<ws>@<code>` env or a workspace
+ * root) in the code pane, regardless of the active chat's folder. Answers
+ * whether a root was given; the caller decides whether to navigate to chat.
+ */
+export function openWorkspaceInEditor(
+  root: string,
+  opts?: { sessionId?: string | null },
+): boolean {
+  const trimmed = root.trim();
+  if (!trimmed || !isAbsolutePath(trimmed)) return false;
+  const canonical = canonicalCwd(trimmed);
+  if (!canonical) return false;
+  useAppStore.getState().openWorkspaceEditor(canonical, opts);
   return true;
 }

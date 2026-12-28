@@ -238,6 +238,7 @@
     "attachSwapHint": "Right-click: {{other}}",
     "editPathHint": "Click to copy or paste a path",
     "searchMessages": "Search messages",
+    "openWorkspace": "Open workspace",
     "searchMessagesPlaceholder": "Search in messages…",
     "searchMessagesShort": "Type at least 2 characters",
     "searchMessagesEmpty": "No matches found",

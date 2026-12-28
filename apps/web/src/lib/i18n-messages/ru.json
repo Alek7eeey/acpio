@@ -256,6 +256,7 @@
     "attachSwapHint": "ПКМ: {{other}}",
     "editPathHint": "Нажмите, чтобы скопировать или вставить путь",
     "searchMessages": "Поиск по сообщениям",
+    "openWorkspace": "Открыть воркспейс",
     "searchMessagesPlaceholder": "Найти в сообщениях…",
     "searchMessagesShort": "Введите минимум 2 символа",
     "searchMessagesEmpty": "Ничего не найдено",

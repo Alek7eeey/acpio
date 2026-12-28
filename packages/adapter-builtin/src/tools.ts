@@ -142,6 +142,9 @@ export interface BuiltinToolOptions {
   /** `ask_human` accepts `review` (the file the answer is about) only for heads
    *  frozen after it existed — same reason as `stageOffer`. */
   askReview?: boolean;
+  /** `offer_workspace` opens the task env in the code editor — frozen with the
+   *  head for the same reason as `stageOffer`. */
+  offerWorkspace?: boolean;
 }
 
 /**
@@ -647,6 +650,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): ToolSet {
         readOnly,
         stageOffer: opts.stageOffer === true,
         askReview: opts.askReview === true,
+        offerWorkspace: opts.offerWorkspace === true,
       })
     : {};
 

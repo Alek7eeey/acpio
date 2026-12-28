@@ -4,7 +4,9 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { DEFAULT_SETTINGS } from "@acpio/shared";
+import { useAppStore } from "../lib/store";
 import type { FeedbackActionDto, FeedbackJournalDto, TaskDetailDto } from "@acpio/shared";
 import { I18nProvider } from "../lib/i18n";
 import { BoardTaskPeek } from "./BoardTaskPeek";
@@ -180,6 +182,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.unstubAllGlobals();
+  useAppStore.setState({ editorRootChoice: null, openEditors: [] });
   getTask.mockReset();
   getTaskFeedback.mockReset();
   taskFeedback.mockReset();
@@ -229,6 +232,55 @@ describe("the card pane", () => {
     await waitFor(() =>
       expect((screen.getByLabelText("Remark on the report") as HTMLTextAreaElement).value).toBe(""),
     );
+  });
+
+  it("opens the task's env folder in the editor from the card", async () => {
+    journal = emptyJournal();
+    getTask.mockResolvedValue({
+      ...detail,
+      env: {
+        id: "abc123",
+        cwd: "/w",
+        path: "/w/workspaces/proj@abc123",
+        state: "used",
+        taskId: "t1",
+      },
+    } as unknown as TaskDetailDto);
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, editorSplit: "left" },
+      editorRootChoice: null,
+      openEditors: [],
+      activeSessionId: null,
+      activeSession: null,
+      sessions: [],
+      chatPaneIds: [null],
+      focusedPaneIndex: 0,
+    });
+    render(
+      <MemoryRouter initialEntries={["/board/b1"]}>
+        <I18nProvider>
+          <Routes>
+            <Route
+              path="/board/:id"
+              element={<BoardTaskPeek taskId="t1" onOpen={() => {}} onClose={() => {}} />}
+            />
+            <Route path="/chat" element={<div>chat page</div>} />
+          </Routes>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /^(Editor|Редактор)$/ }));
+    await waitFor(() =>
+      expect(useAppStore.getState().editorRootChoice).toEqual({
+        root: "/w/workspaces/proj@abc123",
+        chatId: null,
+      }),
+    );
+    expect(useAppStore.getState().openEditors.some((pane) => pane.root === "/w/workspaces/proj@abc123")).toBe(
+      true,
+    );
+    expect(await screen.findByText("chat page")).toBeTruthy();
   });
 
   it("lists the orchestrator's tasks and switches the card to another one", async () => {

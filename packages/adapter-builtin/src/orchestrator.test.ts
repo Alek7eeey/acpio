@@ -29,6 +29,39 @@ describe("orchestrator tools", () => {
     const offered = createBuiltinTools({ host, ask, sessionId: "S1", orchestrator: true, stageOffer: true });
     expect(Object.keys(offered)).toContain("stage_offer");
     expect(Object.keys(offered)).toHaveLength(7 + 17);
+
+    // The workspace button is frozen the same way: old heads keep 23 tools.
+    const withWorkspace = createBuiltinTools({
+      host,
+      ask,
+      sessionId: "S1",
+      orchestrator: true,
+      offerWorkspace: true,
+    });
+    expect(Object.keys(withWorkspace)).toContain("offer_workspace");
+    expect(Object.keys(withWorkspace)).toHaveLength(7 + 17);
+  });
+
+  it("offer_workspace shows a button for the task's env folder", async () => {
+    const host = {
+      request: vi.fn(async () => ({
+        text: "Кнопка «Открыть воркспейс» показана в чате.\nОкружение: E:/ws/workspaces/ws@abc123",
+      })),
+    };
+    const orch = createBuiltinTools({
+      host,
+      ask,
+      sessionId: "S1",
+      orchestrator: true,
+      offerWorkspace: true,
+    });
+    const out = await toolOf(orch, "offer_workspace").execute({ label: "Код задачи" }, CTX);
+    expect(host.request).toHaveBeenCalledWith("builtin/board", {
+      sessionId: "S1",
+      op: "offer_workspace",
+      label: "Код задачи",
+    });
+    expect(String(out)).toContain("E:/ws/workspaces/ws@abc123");
   });
 
   it("speaks to the server over builtin/board and returns its text", async () => {

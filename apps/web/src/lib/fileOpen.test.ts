@@ -16,6 +16,7 @@ import {
   editorRootFor,
   isAbsolutePath,
   openFileInEditor,
+  openWorkspaceInEditor,
 } from "./fileOpen";
 
 beforeEach(() => {
@@ -26,6 +27,7 @@ beforeEach(() => {
     activeSession: null,
     sessionDetails: {},
     editorReveal: null,
+    editorRootChoice: null,
   });
 });
 
@@ -99,6 +101,32 @@ describe("openFileInEditor", () => {
       rel: "apps/web/src/App.tsx",
       line: 12,
     });
+  });
+
+  it("prefers an explicitly opened env folder nested under the chat's workspace", () => {
+    useAppStore.setState({
+      knownFolders: ["E:/share/ws"],
+      editorRootChoice: { root: "E:/share/ws/workspaces/ws@abc123", chatId: null },
+    });
+    expect(
+      openFileInEditor({ path: "E:/share/ws/workspaces/ws@abc123/src/a.ts", line: 3 }),
+    ).toBe(true);
+    expect(useAppStore.getState().editorReveal).toMatchObject({
+      root: "E:/share/ws/workspaces/ws@abc123",
+      rel: "src/a.ts",
+      line: 3,
+    });
+  });
+
+  it("opens a folder itself as the active editor root", () => {
+    expect(openWorkspaceInEditor("E:/share/ws/workspaces/ws@abc123")).toBe(true);
+    expect(useAppStore.getState().editorRootChoice).toEqual({
+      root: "E:/share/ws/workspaces/ws@abc123",
+      chatId: null,
+    });
+    expect(useAppStore.getState().openEditors).toEqual([
+      { root: "E:/share/ws/workspaces/ws@abc123", sessionId: null, tabs: 0 },
+    ]);
   });
 
   it("leaves the click to the file itself when the setting says so", () => {

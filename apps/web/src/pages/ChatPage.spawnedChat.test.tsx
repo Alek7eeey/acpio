@@ -262,6 +262,30 @@ describe("a chat opened from the orchestrator's transcript", () => {
     expect(await screen.findByText(/Аналитика · README/)).toBeTruthy();
   }, 20_000);
 
+  it("offer_workspace shows a button that opens the env folder in the editor", async () => {
+    mount([
+      toolCall(
+        "c7",
+        "offer_workspace",
+        "Кнопка «Открыть воркспейс» показана в чате.\nОкружение: C:/proj/workspaces/acpio@abc",
+      ),
+    ]);
+    useAppStore.setState({
+      settings: { ...useAppStore.getState().settings, editorSplit: "left" },
+      editorRootChoice: null,
+      openEditors: [],
+    });
+    renderChat();
+
+    const chip = await screen.findByRole("button", { name: /Открыть воркспейс/ });
+    expect(chip.textContent).toContain("acpio@abc");
+    await userEvent.click(chip);
+    expect(useAppStore.getState().editorRootChoice?.root).toBe("C:/proj/workspaces/acpio@abc");
+    expect(useAppStore.getState().openEditors.some((pane) => pane.root === "C:/proj/workspaces/acpio@abc")).toBe(
+      true,
+    );
+  }, 20_000);
+
   it("a refused spawn shows no chip", async () => {
     mount([toolCall("c3", "spawn_chat", "лимит дочерних чатов оркестратора: 2")]);
     const { container } = renderChat();

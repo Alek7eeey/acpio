@@ -134,6 +134,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  useAppStore.setState({ editorRootChoice: null, openEditors: [] });
 });
 
 function renderShell(path: string) {
@@ -237,6 +238,28 @@ describe("the brand chip's way home", () => {
     const shown = slots().filter((slot) => !slot.hidden);
     expect(shown).toHaveLength(1);
     expect(shown[0].querySelector<HTMLElement>("[data-testid=editor-page]")?.dataset.root).toBe("E:/other");
+  });
+
+  it("shows an explicitly opened env folder instead of the chat's workspace root", async () => {
+    const envRoot = "E:/proj/workspaces/proj@abc123";
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, locale: "ru" as const, editorSplit: "right" as const },
+      editorRootChoice: { root: envRoot, chatId: chat.id },
+      openEditors: [],
+    });
+    window.history.replaceState(null, "", "/chat");
+    const { container } = render(
+      <BrowserRouter>
+        <I18nProvider>
+          <AppShell />
+        </I18nProvider>
+      </BrowserRouter>,
+    );
+    await waitFor(() => {
+      expect(
+        container.querySelector<HTMLElement>("[data-testid=editor-page]")?.dataset.root,
+      ).toBe(envRoot);
+    });
   });
 
   // No board is lit: the chip is still the way to the chat.

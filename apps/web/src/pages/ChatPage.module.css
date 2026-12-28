@@ -2532,6 +2532,59 @@ button.userSlashCmd:focus-visible {
   min-width: 0;
 }
 
+.workspaceChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspaceChip:hover {
+  background: var(--bg-tertiary);
+}
+
+.workspaceChipIcon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.workspaceChipLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.workspaceChipPath {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+
+@media (max-width: 899px) {
+  .workspaceChip {
+    min-height: 44px;
+  }
+}
+
 .preview {
   color: var(--text-secondary);
   font-size: 0.9rem;

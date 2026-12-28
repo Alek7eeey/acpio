@@ -161,6 +161,9 @@ export interface BuiltinStoredSession {
     /** The orchestrator's `ask_human` accepts `review` (the file the answer is
      *  about) — frozen with the head for the same reason. */
     askReview?: boolean;
+    /** The orchestrator's `offer_workspace` tool — frozen with the head so an
+     *  older chat keeps its declarations byte for byte. */
+    offerWorkspace?: boolean;
   };
   /**
    * The MCP tool declarations this chat's first turn sent — the half of the head
@@ -333,6 +336,7 @@ export function loadBuiltinSession(stateDir: string, sessionId: string): Builtin
               : {}),
             ...(headRaw.stageOffer === true ? { stageOffer: true } : {}),
             ...(headRaw.askReview === true ? { askReview: true } : {}),
+            ...(headRaw.offerWorkspace === true ? { offerWorkspace: true } : {}),
           }
         : undefined;
     const count = (value: unknown) =>

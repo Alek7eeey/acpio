@@ -230,6 +230,49 @@ export type PendingAttachment = {
 /** An open code pane: its folder, the chat it belongs to and its tab count. */
 export type OpenEditor = { root: string; sessionId: string | null; tabs: number };
 
+/**
+ * A folder the reader opened in the code pane explicitly (a task's env or a
+ * button in chat) instead of letting the active chat choose the pane. Tied to
+ * the chat it was opened from: switching to another chat returns to that chat's
+ * folder, while a reload keeps the chosen workspace in front.
+ */
+export type EditorRootChoice = { root: string; chatId: string | null };
+const EDITOR_ROOT_CHOICE_KEY = "acpio.editor.activeRoot.v1";
+
+function readEditorRootChoice(): EditorRootChoice | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(EDITOR_ROOT_CHOICE_KEY) ?? "null") as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const row = parsed as { root?: unknown; chatId?: unknown };
+    const root = typeof row.root === "string" ? canonicalCwd(row.root) : "";
+    if (!root) return null;
+    const chatId = typeof row.chatId === "string" && row.chatId ? row.chatId : null;
+    return { root, chatId };
+  } catch {
+    return null;
+  }
+}
+
+function writeEditorRootChoice(choice: EditorRootChoice | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (choice) localStorage.setItem(EDITOR_ROOT_CHOICE_KEY, JSON.stringify(choice));
+    else localStorage.removeItem(EDITOR_ROOT_CHOICE_KEY);
+  } catch {
+    /* storage unavailable — the choice still lives in memory */
+  }
+}
+
+/** The explicit root in force for `chatId`, or null when the chat's own folder wins. */
+export function editorRootChoiceFor(
+  choice: EditorRootChoice | null,
+  chatId: string | null,
+): string | null {
+  if (!choice || choice.chatId !== chatId) return null;
+  return choice.root;
+}
+
 /** A file waiting to be shown in the code pane: its folder and its path inside it. */
 /**
  * The pending question a report was opened from. The viewer's own buttons
@@ -675,6 +718,13 @@ type AppState = {
    * server, so the tasks page can show them and free them on demand.
    */
   openEditors: OpenEditor[];
+  /** Explicitly chosen code pane folder; null = follow the active chat. */
+  editorRootChoice: EditorRootChoice | null;
+  /** Open a folder itself in the code pane (task env, chat button), independent of the chat's cwd. */
+  openWorkspaceEditor: (
+    root: string,
+    opts?: { chatId?: string | null; sessionId?: string | null },
+  ) => void;
   openEditor: (root: string, sessionId: string | null) => void;
   closeEditor: (root: string) => void;
   closeAllEditors: () => void;
@@ -2199,11 +2249,42 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   bgJobs: [],
   openEditors: [],
+  editorRootChoice: readEditorRootChoice(),
   editorReveal: null,
   revealInEditor: (request) =>
     set((s) => ({ editorReveal: { ...request, seq: (s.editorReveal?.seq ?? 0) + 1 } })),
   consumeEditorReveal: (seq) =>
     set((s) => (s.editorReveal?.seq === seq ? { editorReveal: null } : {})),
+  openWorkspaceEditor: (root, opts) => {
+    const canonical = canonicalCwd(root);
+    if (!canonical) return;
+    const state = get();
+    const focusedId =
+      state.chatPaneIds.length > 1
+        ? (state.chatPaneIds[state.focusedPaneIndex] ?? null)
+        : null;
+    const chatId =
+      opts?.chatId !== undefined
+        ? opts.chatId
+        : (focusedId ?? state.activeSession?.id ?? state.activeSessionId ?? null);
+    const chatCwd =
+      state.activeSession?.cwd ??
+      state.sessions.find((session) => session.id === chatId)?.cwd ??
+      "";
+    const paneSessionId =
+      opts?.sessionId !== undefined
+        ? opts.sessionId
+        : chatId && canonicalCwd(chatCwd) === canonical
+          ? chatId
+          : (state.sessions.find((session) => canonicalCwd(session.cwd) === canonical)?.id ?? null);
+    const choice = { root: canonical, chatId };
+    set({ editorRootChoice: choice });
+    writeEditorRootChoice(choice);
+    get().openEditor(canonical, paneSessionId);
+    // The pane is the point of the action: a folder opened into a hidden pane
+    // would be a click that did nothing.
+    if (state.settings.editorSplit === "off") void get().saveSettings({ editorSplit: "left" });
+  },
   openEditor: (root, sessionId) => {
     if (!root) return;
     set((s) => {

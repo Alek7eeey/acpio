@@ -147,7 +147,7 @@ import { notifyTurnComplete } from "../lib/notify";
 import { useFillPanelWhenChatTight } from "../lib/panelLayout";
 import { canonicalCwd } from "@acpio/shared";
 import { isImageFile } from "../lib/pathSegments";
-import { openFileInEditor } from "../lib/fileOpen";
+import { openFileInEditor, openWorkspaceInEditor } from "../lib/fileOpen";
 import { sessionTreeDisplayTitle } from "../lib/sessionTitle";
 import {
   armMessageHotkey,
@@ -2575,6 +2575,16 @@ function formatCompact(n: number): string {
   return `${v.toFixed(1).replace(/\.0$/, "")}M`;
 }
 
+/** Path of an env folder an orchestrator offered to open: `offer_workspace`
+ *  answers with the server-resolved folder on a fixed line. */
+function offeredWorkspacePath(part: MessagePartDto): string {
+  const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
+  if (String(raw.toolName ?? "") !== "offer_workspace") return "";
+  const text = toolOutputText(part);
+  const match = text.match(/^Окружение:\s*(.+\S)\s*$/m);
+  return match?.[1]?.trim() ?? "";
+}
+
 /** Full text output of a tool call (string or array of content blocks). */
 function toolOutputText(part: MessagePartDto): string {
   const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
@@ -2625,11 +2635,12 @@ function SpawnedChatChip({ part }: { part: MessagePartDto }) {
   return <ChatCard id={chatId} title={title} status={status} />;
 }
 
-/** Chips for the chats a turn opened — under a collapsed header, so the
- *  orchestrator's history shows what it spawned without unfolding the turn. */
+/** Buttons an orchestrator turn left under collapsed work: opened chats and
+ *  offered environments, so neither hides inside an unfolded turn. */
 function SpawnedChatPeek({ parts }: { parts: MessagePartDto[] }) {
   const spawned = parts.filter((p) => spawnedChatId(p));
-  if (!spawned.length) return null;
+  const offered = parts.filter((p) => offeredWorkspacePath(p));
+  if (!spawned.length && !offered.length) return null;
   return (
     <div className={styles.spawnPeek}>
       {spawned
@@ -2638,7 +2649,48 @@ function SpawnedChatPeek({ parts }: { parts: MessagePartDto[] }) {
         .map((part) => (
           <SpawnedChatChip key={part.id} part={part} />
         ))}
+      {offered
+        .slice()
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        .map((part) => (
+          <OfferedWorkspaceChip key={part.id} part={part} />
+        ))}
     </div>
+  );
+}
+
+/** The button an orchestrator's `offer_workspace` call draws: opens the task's
+ *  env folder in the code pane, keeping the chat alongside. */
+function OfferedWorkspaceChip({ part }: { part: MessagePartDto }) {
+  const t = useT();
+  const path = offeredWorkspacePath(part);
+  if (!path) return null;
+  const raw = (part.payload.raw ?? {}) as Record<string, unknown>;
+  const input = raw.rawInput ?? raw.input ?? raw.arguments;
+  const rawLabel =
+    input && typeof input === "object" && !Array.isArray(input)
+      ? (input as { label?: unknown }).label
+      : undefined;
+  const label = typeof rawLabel === "string" && rawLabel.trim() ? rawLabel.trim() : t("chat.openWorkspace");
+  const folder = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  return (
+    <button
+      type="button"
+      className={styles.workspaceChip}
+      title={path}
+      onClick={() => openWorkspaceInEditor(path)}
+    >
+      <svg className={styles.workspaceChipIcon} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <path
+          d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-9Z"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className={styles.workspaceChipLabel}>{label}</span>
+      <span className={styles.workspaceChipPath}>{folder}</span>
+    </button>
   );
 }
 
@@ -3064,6 +3116,11 @@ function ToolCallRow({ part, streaming, durationMs, ttftMs }: { part: MessagePar
       {spawnedId ? (
         <div className={styles.chatCardRow}>
           <SpawnedChatChip part={part} />
+        </div>
+      ) : null}
+      {!busy && offeredWorkspacePath(part) ? (
+        <div className={styles.chatCardRow}>
+          <OfferedWorkspaceChip part={part} />
         </div>
       ) : null}
       {open ? (

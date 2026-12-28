@@ -750,7 +750,10 @@ export function EditorPage({
   const storeRoot = useAppStore((s) => s.activeSession?.cwd ?? s.knownFolders[0] ?? "");
   const storeSession = useAppStore((s) => s.activeSessionId);
   const root = rootProp ?? storeRoot;
-  const sessionId = sessionProp ?? storeSession;
+  // An explicit null from the shell means this folder has no chat of its own —
+  // the active chat belongs to another workspace, so its git/window data must
+  // not leak into the pane.
+  const sessionId = sessionProp === undefined ? storeSession : sessionProp;
   const settings = useAppStore((s) => s.settings);
   const saveSettings = useAppStore((s) => s.saveSettings);
   // A file clicked in the chat (see lib/fileOpen.ts) waits here until this pane,

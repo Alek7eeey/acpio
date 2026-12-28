@@ -23,6 +23,9 @@ export interface OrchestratorToolOptions {
   /** `ask_human` may name the file to review; frozen with the head so an older
    *  chat keeps the declaration bytes it already sent. */
   askReview?: boolean;
+  /** `offer_workspace` shows a button opening the task's env folder in the code
+   *  editor; frozen with the head so an older chat keeps its tool list. */
+  offerWorkspace?: boolean;
 }
 
 const READ_ONLY_REFUSAL =
@@ -368,6 +371,25 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     execute: async (input) => call({ op: "stage_move", ...input }),
   });
 
+  const offerWorkspace = tool({
+    description:
+      "Show the person a button in the chat that opens the task's environment folder " +
+      "(`workspaces/<ws>@<code>`, the repository checkout) in the code editor. Call it when the person " +
+      "should look at the code/workspace or asks for a button to open it; it only shows the button — " +
+      "the person decides whether to click. Needs the task's environment (`lease_env` first when there is none).",
+    inputSchema: z.object({
+      taskId: z
+        .string()
+        .optional()
+        .describe("The task whose environment is offered — needed only when this chat leads more than one task."),
+      label: z
+        .string()
+        .optional()
+        .describe("Short button label, e.g. the env folder name; omitted uses the default one."),
+    }),
+    execute: async (input) => call({ op: "offer_workspace", ...input }),
+  });
+
   const flowEdit = tool({
     description:
       "Propose a change to the workspace flow as a draft: `patch` carries `nodes` and/or `edges` (arrays replace " +
@@ -411,6 +433,7 @@ export function makeOrchestratorTools(opts: OrchestratorToolOptions): ToolSet {
     lease_resource: leaseResource,
     register_env: registerEnv,
     ...(opts.stageOffer === true ? { stage_offer: stageOffer } : {}),
+    ...(opts.offerWorkspace === true ? { offer_workspace: offerWorkspace } : {}),
     stage_move: stageMove,
     flow_edit: flowEdit,
   } as ToolSet;
