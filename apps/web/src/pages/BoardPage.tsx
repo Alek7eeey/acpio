@@ -1887,6 +1887,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     ({ cwd: string; where: FolderSpot } & { x: number; y: number }) | null
   >(null);
   const [folderMenuPos, setFolderMenuPos] = useState<{ x: number; y: number } | null>(null);
+  /** The folder menu's queue flyout — opened on hover (or a tap) of its parent row. */
+  const [queueSubmenu, setQueueSubmenu] = useState<{ x: number; y: number } | null>(null);
+  const queueSubmenuRef = useRef<HTMLDivElement>(null);
+  const queueCloseTimer = useRef<number | null>(null);
   /** The folder whose tag is being edited inline, and where it is edited. */
   const [tagEdit, setTagEdit] = useState<FolderTagEdit | null>(null);
   /** The tag as typed — committed on Enter or on blur, dropped on Escape. */
@@ -2390,6 +2394,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     if (!folderMenu) return;
     const onDown = (e: MouseEvent) => {
       if (folderMenuRef.current?.contains(e.target as Node)) return;
+      if (queueSubmenuRef.current?.contains(e.target as Node)) return;
       setFolderMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -3606,6 +3611,35 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
       showToast(String((err as { message?: string })?.message ?? err), { tone: "danger" });
     }
   };
+
+  const clearQueueTimer = () => {
+    if (queueCloseTimer.current != null) {
+      window.clearTimeout(queueCloseTimer.current);
+      queueCloseTimer.current = null;
+    }
+  };
+  const closeQueueSubmenuSoon = () => {
+    clearQueueTimer();
+    queueCloseTimer.current = window.setTimeout(() => setQueueSubmenu(null), 160);
+  };
+  const openQueueSubmenu = (el: HTMLElement) => {
+    clearQueueTimer();
+    const r = el.getBoundingClientRect();
+    const width = 250;
+    const flip = r.right + width + 8 > window.innerWidth;
+    setQueueSubmenu({
+      x: flip ? Math.max(8, r.left - width - 4) : r.right + 4,
+      y: Math.max(8, Math.min(r.top - 5, window.innerHeight - 130)),
+    });
+  };
+
+  useEffect(() => {
+    if (!folderMenu) {
+      clearQueueTimer();
+      setQueueSubmenu(null);
+    }
+  }, [folderMenu]);
+  useEffect(() => () => clearQueueTimer(), []);
 
   /** Measure → clamp into the viewport, before paint (no wrong-spot flash). */
   useLayoutEffect(() => {
@@ -5540,50 +5574,91 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               </svg>
               {t("chat.folderTagMenu")}
             </button>
-            {/* The folder's own setting: its tasks run one after another. */}
+            {/* Both queue settings live in a flyout: the folder row opens it on
+                hover (a tap opens it too), and the two switches are its items. */}
+            <div
+              className={styles.submenuHost}
+              onMouseEnter={(e) => openQueueSubmenu(e.currentTarget)}
+              onMouseLeave={closeQueueSubmenuSoon}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={queueSubmenu != null}
+                className={`${styles.menuItem} ${
+                  folderAutoRun?.[folderMenu.cwd] || folderWaitQueue?.[folderMenu.cwd]
+                    ? styles.menuToggleOn
+                    : ""
+                }`}
+                onClick={(e) => openQueueSubmenu(e.currentTarget)}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="M4 6h16M4 12h16M4 18h10"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                {t("chat.boardFolderQueueMenu")}
+                <span className={styles.submenuArrow} aria-hidden>
+                  ›
+                </span>
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {folderMenu &&
+        queueSubmenu &&
+        createPortal(
+          <div
+            ref={queueSubmenuRef}
+            className={`${styles.menu} ${styles.submenuMenu}`}
+            style={{ left: queueSubmenu.x, top: queueSubmenu.y }}
+            role="menu"
+            aria-label={t("chat.boardFolderQueueMenu")}
+            onMouseEnter={clearQueueTimer}
+            onMouseLeave={closeQueueSubmenuSoon}
+          >
             <button
               type="button"
               role="menuitemcheckbox"
               aria-checked={folderAutoRun?.[folderMenu.cwd] === true}
               className={`${styles.menuItem} ${
-                folderAutoRun?.[folderMenu.cwd] ? `${styles.menuToggleOn} ${styles.switchOn}` : ""
+                folderAutoRun?.[folderMenu.cwd] ? styles.menuToggleOn : ""
               }`}
               onClick={() => {
+                // The menu stays open: both switches are often flipped in one go.
                 const cwd = folderMenu.cwd;
-                const next = !folderAutoRun?.[cwd];
-                setFolderMenu(null);
-                void setBoardFolderAutoRun(boardId, cwd, next);
+                void setBoardFolderAutoRun(boardId, cwd, !folderAutoRun?.[cwd]);
               }}
             >
-              {t("chat.boardFolderQueue")}
-              <span className={`${styles.switchTrack} ${styles.switchTrackEnd}`} aria-hidden>
-                <span className={styles.switchKnob} />
+              <span className={styles.submenuCheck} aria-hidden>
+                {folderAutoRun?.[folderMenu.cwd] ? "✓" : ""}
               </span>
+              {t("chat.boardFolderQueue")}
             </button>
-            {/* The queue's second switch: a prompt typed in a Wait card waits
-                for the folder's running task instead of starting beside it. */}
             <button
               type="button"
               role="menuitemcheckbox"
               aria-checked={folderWaitQueue?.[folderMenu.cwd] === true}
               className={`${styles.menuItem} ${
-                folderWaitQueue?.[folderMenu.cwd]
-                  ? `${styles.menuToggleOn} ${styles.switchOn}`
-                  : ""
+                folderWaitQueue?.[folderMenu.cwd] ? styles.menuToggleOn : ""
               }`}
               title={t("chat.boardFolderWaitQueueHint")}
               data-folder-wait-queue=""
               onClick={() => {
                 const cwd = folderMenu.cwd;
-                const next = !folderWaitQueue?.[cwd];
-                setFolderMenu(null);
-                void setBoardFolderWaitQueue(boardId, cwd, next);
+                void setBoardFolderWaitQueue(boardId, cwd, !folderWaitQueue?.[cwd]);
               }}
             >
-              {t("chat.boardFolderWaitQueue")}
-              <span className={`${styles.switchTrack} ${styles.switchTrackEnd}`} aria-hidden>
-                <span className={styles.switchKnob} />
+              <span className={styles.submenuCheck} aria-hidden>
+                {folderWaitQueue?.[folderMenu.cwd] ? "✓" : ""}
               </span>
+              {t("chat.boardFolderWaitQueue")}
             </button>
           </div>,
           document.body,

@@ -1731,6 +1731,34 @@
   background: var(--bg-tertiary);
 }
 
+/* The folder menu's queue flyout: the menu itself clips its overflow, so the
+   flyout portals to the body and stands beside the parent row. */
+.submenuHost {
+  position: relative;
+}
+
+.submenuArrow {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.submenuMenu {
+  z-index: 81;
+  min-width: 250px;
+  max-height: none;
+  overflow: visible;
+}
+
+.submenuCheck {
+  flex: none;
+  width: 14px;
+  color: var(--accent);
+  font-weight: 700;
+  text-align: center;
+}
+
 /* The icon slot of a menu row: the heart that stars a card keeps the alert
    colour while the card is already starred. */
 .menuIcon {

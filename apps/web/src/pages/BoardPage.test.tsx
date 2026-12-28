@@ -3400,8 +3400,12 @@ describe("Board folder queue for Wait prompts", () => {
     const row = container.querySelector('[data-rail-cwd="/projects/app"] button') as HTMLElement;
     fireEvent.contextMenu(row);
 
-    const item = await screen.findByRole("menuitemcheckbox", {
-      name: "Wait prompt joins the queue",
+    // Both queue switches sit in the flyout the parent row opens.
+    const parent = await screen.findByRole("menuitem", { name: "Task queue" });
+    await userEvent.click(parent);
+    const submenu = await screen.findByRole("menu", { name: "Task queue" });
+    const item = within(submenu).getByRole("menuitemcheckbox", {
+      name: "Queue replies from Wait",
     });
     expect(item.getAttribute("aria-checked")).toBe("false");
     await userEvent.click(item);
