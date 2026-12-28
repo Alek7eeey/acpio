@@ -419,6 +419,8 @@
     "moveFolderDown": "Move down",
     "reorderFolder": "Drag to reorder",
     "folderTagMenu": "Folder tag…",
+    "folderWorkspace": "Workspace",
+    "folderWorkspaceSettings": "Workspace settings",
     "folderTagPlaceholder": "Folder note",
     "folderTagTitle": "Folder tag",
     "pickExistingSessions": "Choose from existing sessions",
@@ -1837,6 +1839,7 @@
     "originOrch": "Sent by the orchestrator chat",
     "leadsTasks": "leads {{count}} tasks",
     "workspace": "Workspace",
+    "workspaceOff": "Workspace is off",
     "workspaceFor": "Workspace “{{name}}”",
     "tabs": {
       "general": "Description",

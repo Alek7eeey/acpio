@@ -188,6 +188,8 @@ export const userActivity = sqliteTable("user_activity", {
  *  `.acpio/workspace.md`, not a row). */
 export const workspaces = sqliteTable("workspaces", {
   cwd: text("cwd").primaryKey(),
+  /** Off pauses the workspace without deleting its flow or settings. */
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
   canCreateTasks: integer("can_create_tasks", { mode: "boolean" }).notNull().default(true),
   maxActiveTasks: integer("max_active_tasks"),
   maxChildChats: integer("max_child_chats"),

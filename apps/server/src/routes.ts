@@ -1608,6 +1608,7 @@ export async function registerRoutes(app: FastifyInstance) {
         cwd: z.string().min(1).max(4096),
         // Free-form workspace text: `.acpio/workspace.md`.
         description: z.string().max(20000).optional(),
+        enabled: z.boolean().optional(),
         canCreateTasks: z.boolean().optional(),
         maxActiveTasks: z.number().int().positive().nullable().optional(),
         maxChildChats: z.number().int().positive().nullable().optional(),

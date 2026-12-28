@@ -6,7 +6,7 @@
  * progress reads as running while its chats work and waiting when one asks a
  * person. The badge and the lead come from the same row.
  */
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { FlowVersionDto, SessionDto } from "@acpio/shared";
 import { db } from "../db/client.js";
 import { boardTasks, sessions, workspaces } from "../db/schema.js";
@@ -34,7 +34,7 @@ async function workspaceCwds(cwds: string[]): Promise<Set<string>> {
   const rows = await db
     .select({ cwd: workspaces.cwd })
     .from(workspaces)
-    .where(inArray(workspaces.cwd, unique));
+    .where(and(inArray(workspaces.cwd, unique), eq(workspaces.enabled, true)));
   return new Set(rows.map((r) => r.cwd));
 }
 

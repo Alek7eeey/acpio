@@ -19,6 +19,7 @@ import type {
   SlashCommandDto,
   TaskAttachmentDto,
   Theme,
+  WorkspaceDto,
   WsServerEvent,
 } from "@acpio/shared";
 import {
@@ -328,6 +329,12 @@ type AppState = {
   /** Kanban boards — sidebar entries and board pages (isolated workspaces). */
   boards: BoardDto[];
   refreshBoards: () => Promise<void>;
+  /** Folders made workspaces, active and paused alike — the tree and the board
+   *  rail read the icon and the folder menu checkbox from here. */
+  workspaces: WorkspaceDto[];
+  refreshWorkspaces: () => Promise<void>;
+  /** Turn a workspace off (it keeps its flow and settings) or back on. */
+  setWorkspaceEnabled: (cwd: string, enabled: boolean) => Promise<void>;
   createBoard: (name: string) => Promise<BoardDto | null>;
   renameBoard: (id: string, name: string) => Promise<void>;
   deleteBoard: (id: string) => Promise<void>;
@@ -2347,6 +2354,28 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch {
       // server offline — keep the current list
     }
+  },
+  workspaces: [],
+  refreshWorkspaces: async () => {
+    try {
+      const list = await api.listWorkspaces();
+      set({ workspaces: Array.isArray(list) ? list : [] });
+    } catch {
+      // server offline — no workspace marks in the tree
+    }
+  },
+  setWorkspaceEnabled: async (cwd, enabled) => {
+    const key = canonicalCwd(cwd);
+    const existing = get().workspaces.find((w) => canonicalCwd(w.cwd) === key);
+    if (enabled) {
+      // A folder that was never a workspace is made one; a paused one resumes
+      // with its flow and settings intact.
+      if (existing) await api.updateWorkspace(cwd, { enabled: true });
+      else await api.createWorkspace(cwd);
+    } else {
+      await api.updateWorkspace(cwd, { enabled: false });
+    }
+    await get().refreshWorkspaces();
   },
   createBoard: async (name) => {
     try {

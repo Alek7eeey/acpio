@@ -437,6 +437,8 @@
     "moveFolderDown": "Переместить ниже",
     "reorderFolder": "Перетащите, чтобы изменить порядок",
     "folderTagMenu": "Тег папки…",
+    "folderWorkspace": "Воркспейс",
+    "folderWorkspaceSettings": "Настройки воркспейса",
     "folderTagPlaceholder": "Пояснение к папке",
     "folderTagTitle": "Тег папки",
     "pickExistingSessions": "Выбрать из существующих сессий",
@@ -1870,6 +1872,7 @@
     "leadsTasks_few": "ведёт {{count}} задачи",
     "leadsTasks_many": "ведёт {{count}} задач",
     "workspace": "Воркспейс",
+    "workspaceOff": "Воркспейс выключен",
     "workspaceFor": "Воркспейс «{{name}}»",
     "tabs": {
       "general": "Описание",

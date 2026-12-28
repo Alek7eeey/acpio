@@ -262,6 +262,21 @@
   white-space: nowrap;
 }
 
+/* The ◈ mark of a workspace folder in the rail and the board folders dialog. */
+.railWorkspace,
+.folderWorkspace {
+  flex: none;
+  font-size: 0.78rem;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.railWorkspace[data-off],
+.folderWorkspace[data-off] {
+  color: var(--text-secondary);
+  opacity: 0.55;
+}
+
 .railCount {
   flex: 0 0 auto;
   font-size: 0.74rem;

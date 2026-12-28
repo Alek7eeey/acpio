@@ -1454,6 +1454,21 @@
   color: var(--text);
 }
 
+/* The ◈ of a workspace folder in the tree; a paused workspace keeps the mark
+   dimmed so the folder still reads as a workspace. */
+.folderWorkspace {
+  flex: none;
+  margin-left: 5px;
+  font-size: 0.74rem;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.folderWorkspace[data-off] {
+  color: var(--text-secondary);
+  opacity: 0.55;
+}
+
 /* One-line folder note in the tree: a quiet chip right of the folder name. */
 .folderTag {
   flex: 0 1 auto;

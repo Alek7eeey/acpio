@@ -17,6 +17,7 @@ import {
   boardColumnHome,
   boardColumnOf,
   boardColumnsInOrder,
+  canonicalCwd,
   compareBoardTasks,
   defaultBoardColumns,
   titleFromTaskDescription,
@@ -33,7 +34,6 @@ import {
   type SessionDto,
   type SlashCommandDto,
   type TaskAttachmentDto,
-  type WorkspaceDto,
 } from "@acpio/shared";
 import { AttachDialog } from "../components/AttachDialog";
 import { WorkspaceModal } from "../components/WorkspaceModal";
@@ -1801,14 +1801,13 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   );
 
   /** Folders made workspaces (stage badges, the folder menu). */
-  const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [workspaceCwd, setWorkspaceCwd] = useState<string | null>(null);
-  const loadWorkspaces = useCallback(() => {
-    void api.listWorkspaces().then(setWorkspaces, () => undefined);
-  }, []);
+  const workspaces = useAppStore((s) => s.workspaces);
+  const refreshWorkspaces = useAppStore((s) => s.refreshWorkspaces);
+  const setWorkspaceEnabled = useAppStore((s) => s.setWorkspaceEnabled);
   useEffect(() => {
-    loadWorkspaces();
-  }, [loadWorkspaces, boardId, board?.folders.length]);
+    void refreshWorkspaces();
+  }, [refreshWorkspaces, boardId, board?.folders.length]);
 
   /**
    * The rail's narrowing belongs to its board: the store keeps the last pick
@@ -3595,6 +3594,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     setFolderMenu({ cwd, where, x: e.clientX, y: e.clientY });
   };
 
+  const workspaceOf = (cwd: string) => {
+    const key = canonicalCwd(cwd);
+    return workspaces.find((w) => canonicalCwd(w.cwd) === key);
+  };
+
+  const toggleWorkspace = async (cwd: string) => {
+    try {
+      await setWorkspaceEnabled(cwd, workspaceOf(cwd)?.enabled !== true);
+    } catch (err) {
+      showToast(String((err as { message?: string })?.message ?? err), { tone: "danger" });
+    }
+  };
+
   /** Measure → clamp into the viewport, before paint (no wrong-spot flash). */
   useLayoutEffect(() => {
     const el = folderMenuRef.current;
@@ -4330,9 +4342,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             {groups.map((group) => {
               /** This row took the tag editor over, and it opens right here. */
               const editingTag = tagEdit?.cwd === group.cwd && tagEdit.where === "rail";
+              const ws = workspaceOf(group.cwd);
               const row = (
                 <>
                   <span className={styles.railLabel}>{group.label}</span>
+                  {ws ? (
+                    <span
+                      className={styles.railWorkspace}
+                      data-off={!ws.enabled || undefined}
+                      title={ws.enabled ? t("boardWs.workspace") : t("boardWs.workspaceOff")}
+                    >
+                      ◈
+                    </span>
+                  ) : null}
                   {renderFolderTag(group.cwd, editingTag ? "rail" : undefined)}
                   {renderQueueBadge(group.cwd)}
                   <span className={styles.railCount}>
@@ -5413,7 +5435,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           cwd={workspaceCwd}
           onClose={() => setWorkspaceCwd(null)}
           onChanged={() => {
-            loadWorkspaces();
+            void refreshWorkspaces();
             if (boardId) void refreshBoardSessions(boardId);
           }}
         />
@@ -5446,6 +5468,34 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               </svg>
               {t("chat.boardAddTask")}
             </button>
+            {(() => {
+              const ws = workspaceOf(folderMenu.cwd);
+              const on = ws?.enabled === true;
+              return (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={on}
+                  className={styles.menuItem}
+                  onClick={() => {
+                    const cwd = folderMenu.cwd;
+                    setFolderMenu(null);
+                    void toggleWorkspace(cwd);
+                  }}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <path
+                      d="M12 3.5 20.5 12 12 20.5 3.5 12 12 3.5Z"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                      fill={on ? "currentColor" : "none"}
+                    />
+                  </svg>
+                  {t("chat.folderWorkspace")}
+                </button>
+              );
+            })()}
             {/* A folder made a workspace: its orchestrator switches, env pool
                 and flow live in one dialog (the wizard creates it). */}
             <button
@@ -5466,7 +5516,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                   strokeLinejoin="round"
                 />
               </svg>
-              {t("boardWs.workspace")}
+              {t("chat.folderWorkspaceSettings")}
             </button>
             <button
               type="button"
@@ -5653,6 +5703,18 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                       className={styles.folderRow}
                       onContextMenu={(e) => openFolderMenu(e, cwd, "dialog")}
                     >
+                      {(() => {
+                        const ws = workspaceOf(cwd);
+                        return ws ? (
+                          <span
+                            className={styles.folderWorkspace}
+                            data-off={!ws.enabled || undefined}
+                            title={ws.enabled ? t("boardWs.workspace") : t("boardWs.workspaceOff")}
+                          >
+                            ◈
+                          </span>
+                        ) : null;
+                      })()}
                       <span className={styles.folderPath} title={cwd}>
                         {cwd}
                       </span>

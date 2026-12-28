@@ -929,3 +929,50 @@ describe("flow node coordinates", () => {
   });
 });
 
+describe("pausing a workspace", () => {
+  beforeEach(async () => {
+    app = await buildApp();
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "acpio-bw-"));
+  });
+  useResetDb();
+  afterEach(async () => {
+    await app.close();
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      /* junctions on Windows may hold the dir for a moment */
+    }
+  });
+
+  it("turns off without deleting the flow and turns back on", async () => {
+    const cwd = path.join(tmp, "ws-pause");
+    fs.mkdirSync(cwd, { recursive: true });
+    const created = await createWorkspace(cwd);
+    expect(created.enabled).toBe(true);
+    expect(created.flowVersion).toBe(1);
+
+    const off = await app.inject({
+      method: "PATCH",
+      url: "/api/workspaces",
+      payload: { cwd, enabled: false },
+    });
+    expect(off.statusCode).toBe(200);
+    expect((off.json() as WorkspaceDto).enabled).toBe(false);
+
+    const listed = (await app.inject({ method: "GET", url: "/api/workspaces" })).json() as {
+      workspaces: WorkspaceDto[];
+    };
+    const paused = listed.workspaces.find((w) => w.cwd.endsWith("ws-pause"))!;
+    expect(paused.enabled).toBe(false);
+    expect(paused.flowVersion).toBe(1);
+    expect(await boardWs.isWorkspace(cwd)).toBe(true);
+    expect(await boardWs.orchestratorLimits(cwd, "anyone")).toMatchObject({ ok: false });
+
+    const on = await app.inject({
+      method: "PATCH",
+      url: "/api/workspaces",
+      payload: { cwd, enabled: true },
+    });
+    expect((on.json() as WorkspaceDto).enabled).toBe(true);
+  });
+});

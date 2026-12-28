@@ -3913,6 +3913,9 @@ export interface WorkspaceEnvItemDto extends WorkspaceEnvDto {
 
 export interface WorkspaceDto {
   cwd: string;
+  /** Off pauses the workspace: it stays a workspace with its flow and settings,
+   *  but the board treats its folders as plain ones until it is turned on again. */
+  enabled: boolean;
   /** Latest flow version of the workspace (0 = no flow saved yet). */
   flowVersion: number;
   /** Free-form description — the text of `.acpio/workspace.md` (repo links,

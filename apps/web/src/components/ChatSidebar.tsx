@@ -410,6 +410,19 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const tagEditRef = useRef<HTMLInputElement>(null);
   const folderTags = useAppStore((s) => s.folderTags);
   const setFolderTag = useAppStore((s) => s.setFolderTag);
+  const workspaces = useAppStore((s) => s.workspaces);
+  const refreshWorkspaces = useAppStore((s) => s.refreshWorkspaces);
+  const setWorkspaceEnabled = useAppStore((s) => s.setWorkspaceEnabled);
+
+  useEffect(() => {
+    void refreshWorkspaces();
+  }, [refreshWorkspaces]);
+
+  const workspaceOf = (cwd: string | null | undefined) => {
+    if (!cwd) return undefined;
+    const key = canonicalCwd(cwd);
+    return workspaces.find((w) => canonicalCwd(w.cwd) === key);
+  };
 
   // Touch devices hide the inline pin/archive actions (no hover to reveal
   // them), so the ⋮ menu carries those items there. On desktop the hover
@@ -1689,6 +1702,7 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
 
   const renderFolderHead = (folder: (typeof folders)[number]) => {
     const fkey = folder.cwd || NO_FOLDER_KEY;
+    const ws = workspaceOf(folder.cwd);
     const isActiveFolder = activeFolderKey === fkey;
     const isDragging = draggingRowKey === fkey;
     const isDragOver = dragOverKey === fkey;
@@ -1754,6 +1768,15 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
         <span className={styles.folderLabel}>
           {folderLabel(folder.cwd, t("common.noFolder"))}
         </span>
+        {ws ? (
+          <span
+            className={styles.folderWorkspace}
+            data-off={!ws.enabled || undefined}
+            title={ws.enabled ? t("boardWs.workspace") : t("boardWs.workspaceOff")}
+          >
+            ◈
+          </span>
+        ) : null}
         {folder.cwd ? (
           tagEditCwd === folder.cwd ? (
             <input
@@ -2652,6 +2675,32 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
                 />
               </MenuIcon>
               {t("chat.newInFolder")}
+            </button>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={workspaceOf(folderMenu.cwd)?.enabled === true}
+              onClick={() => {
+                const cwd = folderMenu.cwd;
+                const on = workspaceOf(cwd)?.enabled === true;
+                setFolderMenu(null);
+                void setWorkspaceEnabled(cwd, !on).catch((err) =>
+                  showToast(String((err as { message?: string })?.message ?? err), {
+                    tone: "danger",
+                  }),
+                );
+              }}
+            >
+              <MenuIcon>
+                <path
+                  d="M12 3.5 20.5 12 12 20.5 3.5 12 12 3.5Z"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                  fill={workspaceOf(folderMenu.cwd)?.enabled ? "currentColor" : "none"}
+                />
+              </MenuIcon>
+              {t("chat.folderWorkspace")}
             </button>
             <button
               type="button"

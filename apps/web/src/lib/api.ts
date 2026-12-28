@@ -461,6 +461,7 @@ export const api = {
     cwd: string,
     patch: {
       description?: string;
+      enabled?: boolean;
       canCreateTasks?: boolean;
       maxActiveTasks?: number | null;
       maxChildChats?: number | null;

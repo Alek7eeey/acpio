@@ -370,7 +370,8 @@ export async function isOrchestratorChat(sessionId: string): Promise<boolean> {
     .where(and(eq(boardTasks.leadSessionId, sessionId), eq(boardTasks.state, "open")))
     .limit(1);
   if (!rows[0]) return false;
-  return Boolean(await workspaceRow(rows[0].cwd));
+  const ws = await workspaceRow(rows[0].cwd);
+  return Boolean(ws?.enabled);
 }
 
 /**
@@ -686,6 +687,7 @@ export async function workspaceDto(cwd: string): Promise<WorkspaceDto | null> {
   const [drafts, flow] = await Promise.all([listDrafts(key), latestFlow(key)]);
   return {
     cwd: ws.cwd,
+    enabled: ws.enabled,
     flowVersion: flow?.version ?? 0,
     description: readWorkspaceDescription(key),
     canCreateTasks: ws.canCreateTasks,
@@ -758,6 +760,7 @@ export async function updateWorkspace(
   cwd: string,
   patch: Partial<{
     description: string;
+    enabled: boolean;
     canCreateTasks: boolean;
     maxActiveTasks: number | null;
     maxChildChats: number | null;
@@ -1582,6 +1585,7 @@ export async function orchestratorLimits(cwd: string, sessionId: string): Promis
 > {
   const ws = await workspaceDto(cwd);
   if (!ws) return { ok: false, error: "папка не воркспейс" };
+  if (!ws.enabled) return { ok: false, error: "воркспейс выключен" };
   if (!ws.canCreateTasks) return { ok: false, error: "в воркспейсе выключено «оркестратор может заводить задачи»" };
   if (ws.maxActiveTasks != null) {
     const active = await db

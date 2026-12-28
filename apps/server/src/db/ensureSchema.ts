@@ -366,6 +366,7 @@ export async function ensureSchema() {
   db.run(sql`
     CREATE TABLE IF NOT EXISTS workspaces (
       cwd TEXT PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 1,
       can_create_tasks INTEGER NOT NULL DEFAULT 1,
       max_active_tasks INTEGER,
       max_child_chats INTEGER,
@@ -388,6 +389,11 @@ export async function ensureSchema() {
       updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     )
   `);
+  try {
+    db.run(sql`ALTER TABLE workspaces ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1`);
+  } catch (err) {
+    if (!isDuplicateColumn(err)) throw err;
+  }
   db.run(sql`CREATE INDEX IF NOT EXISTS workspace_envs_cwd ON workspace_envs(cwd)`);
 
   db.run(sql`
