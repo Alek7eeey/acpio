@@ -100,8 +100,10 @@ export async function enrichBoardCards(cards: SessionDto[]): Promise<SessionDto[
     const others = chats.filter((c) => c.id !== card.id && !c.doneAt);
     let status = card.status;
     if (status === "idle") {
-      if (others.some((c) => c.status === "running")) status = "running";
-      else if (others.some((c) => c.status === "waiting")) status = "waiting";
+      // A question open in any of the card's chats outranks work in the others:
+      // the card waits on the person, whatever else runs.
+      if (others.some((c) => c.status === "waiting")) status = "waiting";
+      else if (others.some((c) => c.status === "running")) status = "running";
     }
     const started =
       card.startedAt ??

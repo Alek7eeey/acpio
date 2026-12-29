@@ -10,11 +10,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
+import { boardColumn } from "@acpio/shared";
 import type { BoardTaskDto, SessionDetailDto, SessionDto, WorkspaceDto } from "@acpio/shared";
 import { buildApp, useResetDb } from "./test-utils.js";
 import { db } from "../src/db/client.js";
 import { sessions as sessionsTable } from "../src/db/schema.js";
-import { disposeRuntime, runBoardOp, setAgentAvailable } from "../src/acp/sessionManager.js";
+import { disposeRuntime, runBoardOp, runPrompt, setAgentAvailable } from "../src/acp/sessionManager.js";
 import * as boardWs from "../src/services/boardWorkspaces.js";
 import { createSession, getSessionDetail, updateSession } from "../src/services/sessions.js";
 
@@ -336,5 +337,36 @@ describe("board orchestrator: stage chats and several tasks", () => {
       (d) => d.status === "idle" && allTexts(d).some((t) => t.includes('"answer":"green"')),
     );
     expect(openQuestion(done)).toBeNull();
+  });
+
+  it("a note landing in a chat parked on a question keeps its row waiting and the card in wait", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    await connectAgent();
+    const boardId = await newBoard(cwd);
+    const lead = await newCard(boardId, cwd, "Оркестратор");
+
+    await app.inject({
+      method: "POST",
+      url: `/api/sessions/${lead.id}/prompt`,
+      payload: { text: "ELICIT-ASK:Approve?|yes;no" },
+    });
+    await waitForDetail(lead.id, (d) => d.status === "waiting" && Boolean(openQuestion(d)));
+
+    // A child's turn-done note: it only queues behind the open question.
+    await runPrompt(lead.id, "[Чат] «Дочерний» закончил ход (status idle).", {
+      provider: "omp",
+      cwd,
+      mode: "agent",
+      delivery: "afterStep",
+      backgroundJobNote: true,
+    });
+
+    const detail = (await app.inject({ method: "GET", url: `/api/sessions/${lead.id}` })).json() as SessionDetailDto;
+    expect(detail.status).toBe("waiting");
+    expect(openQuestion(detail)?.payload.pending).toBe(true);
+    const cards = (await app.inject({ method: "GET", url: `/api/sessions?boardId=${boardId}` })).json() as SessionDto[];
+    expect(boardColumn(cards.find((c) => c.id === lead.id)!)).toBe("wait");
   });
 });

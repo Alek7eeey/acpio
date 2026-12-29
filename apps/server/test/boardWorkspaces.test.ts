@@ -827,6 +827,15 @@ describe("board workspaces", () => {
     const listed = await runBoardOp({ sessionId: session.id }, { op: "task_list" });
     expect(String(listed.text)).toContain(card.id);
 
+    // A question in the new orchestrator holds the card in wait, even while a
+    // stage chat works.
+    const stage = await createSession({ title: "Аналитика", provider: "builtin", cwd, mode: "agent" });
+    await boardWs.tagSession(stage.id, { taskId: card.id, nodeId: "analytics", parentSessionId: null });
+    await updateSession(stage.id, { status: "running" });
+    await updateSession(session.id, { status: "waiting" });
+    const parked = await enrichBoardCards(await listBoardSessions(boardId));
+    expect(parked.find((c) => c.id === card.id)?.status).toBe("waiting");
+
     // The `.acpio/tasks/<id>` link follows the lead to its own folder.
     const other = path.join(tmp, "other");
     fs.mkdirSync(other, { recursive: true });

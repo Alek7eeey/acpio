@@ -3471,8 +3471,12 @@ export async function runPrompt(
   // becomes a way to name it, not the only door to getting it.
   await boardWs.claimTaskEnv(sessionId).catch(() => {});
   // Persist the busy state too (not just in memory): a reload reads the list and
-  // the detail row, and both must already say "running".
-  await updateSession(sessionId, { status: "running" }).catch(() => {});
+  // the detail row, and both must already say "running". A chat parked on a
+  // question stays "waiting": this prompt only queues behind the open question,
+  // and the row is what the board card's column is read from.
+  if (rt.pending.size === 0) {
+    await updateSession(sessionId, { status: "running" }).catch(() => {});
+  }
   // What the previous answer's pictures did to the reader is known only after
   // that answer was finished, so it arrives here, in the tail of this turn,
   // claimed by reading it — never in the head, which is the bytes the provider
@@ -3762,9 +3766,9 @@ export async function runPrompt(
     // A turn is already running (multitask burst): the user message above is
     // persisted immediately; the agent turn itself runs FIFO once the current
     // turn finishes, so streams never interleave. The active turn owns the
-    // busy flag now — ours arrives later via dequeueTurn. If the chat was
-    // parked on a question, restore that status: our early write said
-    // "running", but the visible state is still "waiting".
+    // busy flag now — ours arrives later via dequeueTurn. A chat parked on a
+    // question keeps its "waiting" row, whether the live turn is still in
+    // flight (it is, while the question is open) or already ended.
     // A note that nothing could take is a prompt after all — and has to be in
     // the transcript, since that is where the reader finds the result.
     if (!userMessageId && !opts.internal) await writeUserMessage();
@@ -3773,7 +3777,7 @@ export async function runPrompt(
     // The reader sees the line in the composer's queue, not as a transcript row
     // that would strip the running turn of its live mark (chat dcb9db8d).
     broadcastQueue(rt);
-    if (!rt.running && rt.pending.size > 0) {
+    if (rt.pending.size > 0) {
       await updateSession(sessionId, { status: "waiting" }).catch(() => {});
     }
     // The turn that owned the runtime can finish while this message is still
