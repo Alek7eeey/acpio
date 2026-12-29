@@ -297,7 +297,8 @@
 }
 
 .enableCard[data-on] .enableKnob {
-  left: 16px;
+  /* 32px минус 12px кнопки минус зазор 2px: рамка 1px в padding-box уже не входит. */
+  left: 18px;
   background: #fff;
 }
 
