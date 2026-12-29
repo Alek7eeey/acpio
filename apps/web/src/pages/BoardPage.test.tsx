@@ -3439,3 +3439,176 @@ describe("BoardPage task card pane", () => {
     expect(dialog.getAttribute("data-task-id")).toBe("t1");
   });
 });
+
+describe("BoardPage group selection", () => {
+  /** A lane of the reader's own, to move a selection into. */
+  const review: BoardColumnDto = {
+    id: "col-review",
+    title: "Review",
+    color: "",
+    kind: "manual",
+    anchor: null,
+    home: false,
+    sortOrder: 4,
+    sortMode: "manual",
+    acceptsPrompt: true,
+    instructions: "",
+    keepOnRun: false,
+    acceptsNewTasks: false,
+  };
+  const second: SessionDto = {
+    ...task,
+    id: "t2",
+    title: "Second task",
+    taskDescription: "Second task",
+    sortOrder: 1,
+    createdAt: "2026-09-20T10:06:00.000Z",
+    updatedAt: "2026-09-20T10:06:00.000Z",
+    lastMessageAt: "2026-09-20T10:06:00.000Z",
+  };
+
+  const selectBoth = async () => {
+    const boxes = await screen.findAllByRole("checkbox", { name: "Select card" });
+    expect(boxes).toHaveLength(2);
+    await userEvent.click(boxes[0]!);
+    await userEvent.click(boxes[1]!);
+  };
+
+  it("stars every selected card at once from the selection's menu, and Escape drops the selection", async () => {
+    useAppStore.setState({ boardSessions: [task, second] });
+    renderBoard();
+    await selectBoth();
+
+    // A click on a card of the selection toggles it instead of opening the chat.
+    await userEvent.click(screen.getByText("Second task"));
+    await userEvent.click(screen.getByText("Second task"));
+
+    fireEvent.contextMenu(screen.getByText("Fix the login bug"));
+    const menu = await screen.findByRole("menu", { name: "Selected: 2" });
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Add to favorites" }));
+    await waitFor(() => {
+      expect(apiMock.updateSession).toHaveBeenCalledWith("t1", { favorite: true });
+      expect(apiMock.updateSession).toHaveBeenCalledWith("t2", { favorite: true });
+    });
+
+    // Escape clears the selection: the next right-click is a card's own menu.
+    await userEvent.keyboard("{Escape}");
+    fireEvent.contextMenu(screen.getByText("Fix the login bug"));
+    const single = await screen.findByRole("menu");
+    expect(screen.queryByRole("menu", { name: /^Selected: / })).toBeNull();
+    expect(within(single).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
+  });
+
+  it("deletes the selected cards after the confirmation", async () => {
+    useAppStore.setState({ boardSessions: [task, second] });
+    renderBoard();
+    await selectBoth();
+
+    fireEvent.contextMenu(screen.getByText("Fix the login bug"));
+    const menu = await screen.findByRole("menu", { name: "Selected: 2" });
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Delete selected tasks?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => {
+      expect(apiMock.deleteSession).toHaveBeenCalledWith("t1");
+      expect(apiMock.deleteSession).toHaveBeenCalledWith("t2");
+    });
+    await waitFor(() => expect(screen.queryByText("Second task")).toBeNull());
+  });
+
+  it("hides the card checkboxes when the setting is off, and Ctrl-click still selects", async () => {
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, boardCardCheckboxes: false },
+      boardSessions: [task, second],
+    });
+    renderBoard();
+    const card = await screen.findByText("Fix the login bug");
+    expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
+
+    fireEvent.click(card, { ctrlKey: true });
+    fireEvent.contextMenu(card);
+    expect(await screen.findByRole("menu", { name: "Selected: 1" })).toBeTruthy();
+  });
+
+  it("turns the checkbox mode on from the board, even when the setting hides the boxes", async () => {
+    useAppStore.setState({
+      settings: { ...DEFAULT_SETTINGS, boardCardCheckboxes: false },
+      boardSessions: [task, second],
+    });
+    const { container } = renderBoard();
+    const card = await screen.findByText("Fix the login bug");
+    expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
+
+    const toggle = container.querySelector("[data-select-mode]") as HTMLElement;
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByRole("checkbox", { name: "Select card" })).toHaveLength(2);
+
+    // In the mode a plain click on a card picks it — the chat stays shut.
+    await userEvent.click(card);
+    fireEvent.contextMenu(card);
+    expect(await screen.findByRole("menu", { name: "Selected: 1" })).toBeTruthy();
+    // Escape folds the menu first; the selection stays.
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Leaving the mode drops the selection and hides the boxes again.
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
+    // The card is a chat again, not a pick: its own menu opens.
+    fireEvent.contextMenu(card);
+    const single = await screen.findByRole("menu");
+    expect(within(single).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
+  });
+
+  it("right-click on a selected card offers only the selection's commands", async () => {
+    useAppStore.setState({
+      boards: [{ ...board, columns: [...defaultBoardColumns(), review] }],
+      boardSessions: [task, second],
+    });
+    renderBoard();
+    await selectBoth();
+
+    fireEvent.contextMenu(screen.getByText("Fix the login bug"));
+    const menu = await screen.findByRole("menu", { name: "Selected: 2" });
+    // Only what several cards take at once — no single-card rows.
+    expect(within(menu).queryByRole("menuitem", { name: "Export chat" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Share" })).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: "Add to favorites" })).toBeTruthy();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Todo" }).hasAttribute("disabled"),
+    ).toBe(true);
+
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Review" }));
+    await waitFor(() => {
+      expect(apiMock.updateSession).toHaveBeenCalledWith("t1", { boardColumnId: "col-review" });
+      expect(apiMock.updateSession).toHaveBeenCalledWith("t2", { boardColumnId: "col-review" });
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[data-column="col-review"] [data-task-id]'),
+      ).toHaveLength(2),
+    );
+    // The selection is spent on the move: a right-click is a card's own again.
+    fireEvent.contextMenu(screen.getByText("Fix the login bug"));
+    const single = await screen.findByRole("menu");
+    expect(within(single).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
+  });
+
+  it("right-click on a card outside the selection keeps the card's own menu", async () => {
+    useAppStore.setState({ boardSessions: [task, second] });
+    renderBoard();
+    const boxes = await screen.findAllByRole("checkbox", { name: "Select card" });
+    await userEvent.click(boxes[0]!);
+
+    fireEvent.contextMenu(screen.getByText("Second task"));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: "Todo" })).toBeNull();
+    expect(screen.queryByRole("menu", { name: "Selected: 1" })).toBeNull();
+  });
+});

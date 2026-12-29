@@ -323,6 +323,20 @@
   background: var(--bg-secondary);
 }
 
+/* The checkbox-mode toggle beside "all projects": the same small square a
+   project row carries its "+" in, lit while the mode is on. */
+.railSelect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.railSelectOn,
+.railSelectOn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .columns {
   flex: 1;
   min-width: 0;
@@ -1260,6 +1274,29 @@
     0 0 0 1px color-mix(in srgb, var(--mode-tint, var(--accent)) 28%, transparent);
 }
 
+/* A card in a group selection wears the accent its bulk bar commands it with. */
+.card.cardSelected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+
+/* The card's own selection box: quiet until the card is under the pointer or
+   already part of a selection. */
+.cardCheck {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  opacity: 0.4;
+  cursor: pointer;
+}
+
+.card:hover .cardCheck,
+.card:focus-within .cardCheck,
+.card[data-select-mode] .cardCheck,
+.cardSelected .cardCheck {
+  opacity: 1;
+}
+
 /* The card being dragged dims where it lies: the card itself rides under the
    pointer (the preview), so this is the hole it left. */
 .cardDragging {
@@ -1727,8 +1764,14 @@
 
 /* --bg-secondary equals --surface in the dark theme, so a hover painted with
    it is invisible against the menu; --bg-tertiary differs in both themes. */
-.menuItem:hover {
+.menuItem:hover:not(:disabled) {
   background: var(--bg-tertiary);
+}
+
+/* A move the selection cannot take (a stage home that refuses the cards). */
+.menuItem:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* The folder menu's queue flyout: the menu itself clips its overflow, so the
@@ -2051,6 +2094,10 @@
      actions must be tappable as they are. */
   .groupActions,
   .cardActions {
+    opacity: 1;
+  }
+
+  .cardCheck {
     opacity: 1;
   }
 }

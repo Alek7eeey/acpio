@@ -566,6 +566,7 @@ describe("DEFAULT_SETTINGS", () => {
     boardTaskModelPicker: true,
     boardTaskEffortPicker: true,
     boardShowFirstMessage: true,
+    boardCardCheckboxes: true,
     chatGitBranchPosition: "below",
     chatChipOptions: {
       folder: { compress: true, truncate: "middle" },

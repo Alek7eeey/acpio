@@ -42,6 +42,23 @@ describe("settings file: the context drift warning", () => {
   });
 });
 
+describe("settings file: the board's card checkboxes", () => {
+  it("travels with the file the way any other switch does", async () => {
+    expect((await put({ boardCardCheckboxes: false })).statusCode).toBe(200);
+    const exported = await app.inject({ method: "GET", url: "/api/settings/export" });
+    expect(exported.json().settings.boardCardCheckboxes).toBe(false);
+
+    const imported = await app.inject({
+      method: "POST",
+      url: "/api/settings/import",
+      payload: { settings: { boardCardCheckboxes: true } },
+    });
+    expect(imported.statusCode).toBe(200);
+    expect(imported.json().applied).toContain("boardCardCheckboxes");
+    expect(imported.json().settings.boardCardCheckboxes).toBe(true);
+  });
+});
+
 describe("settings file: the attachments folder", () => {
   it("travels with the file and leaves the project folder as the default", async () => {
     const fresh = await app.inject({ method: "GET", url: "/api/settings" });

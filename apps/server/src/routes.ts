@@ -410,6 +410,7 @@ const settingsSchema = z.object({
   boardTaskModelPicker: z.boolean().optional(),
   boardTaskEffortPicker: z.boolean().optional(),
   boardShowFirstMessage: z.boolean().optional(),
+  boardCardCheckboxes: z.boolean().optional(),
   showBootSplash: z.boolean().optional(),
   fontFamily: z.string().optional(),
   fontSize: z.string().optional(),

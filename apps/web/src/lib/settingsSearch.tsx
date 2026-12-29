@@ -394,6 +394,8 @@ export function settingsSearchIndex(
       t("settings.boardTaskEffortPickerHint"),
       t("settings.boardShowFirstMessage"),
       t("settings.boardShowFirstMessageHint"),
+      t("settings.boardCardCheckboxes"),
+      t("settings.boardCardCheckboxesHint"),
     ],
     colors: [
       t("settings.colors"),
@@ -598,6 +600,7 @@ function settingsRowHints(t: TranslateFn): Record<SettingsLeaf, string[]> {
       t("settings.boardTaskModelPickerHint"),
       t("settings.boardTaskEffortPickerHint"),
       t("settings.boardShowFirstMessageHint"),
+      t("settings.boardCardCheckboxesHint"),
     ],
     colors: [t("settings.lightSchemeHint"), t("settings.darkSchemeHint")],
     voice: [t("settings.ttsVoiceGenderHint"), t("settings.ttsNaturalHint"), t("settings.ttsOpenWindowsSpeech")],

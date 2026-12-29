@@ -376,6 +376,9 @@ function mergeSettings(raw: unknown): AppSettings {
   if (typeof merged.boardShowFirstMessage !== "boolean") {
     merged.boardShowFirstMessage = DEFAULT_SETTINGS.boardShowFirstMessage;
   }
+  if (typeof merged.boardCardCheckboxes !== "boolean") {
+    merged.boardCardCheckboxes = DEFAULT_SETTINGS.boardCardCheckboxes;
+  }
   if (typeof merged.chatTitleModel !== "string") {
     merged.chatTitleModel = DEFAULT_SETTINGS.chatTitleModel;
   }

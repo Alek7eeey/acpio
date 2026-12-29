@@ -189,6 +189,10 @@ export function normalizeBoardTaskEffortPicker(value: unknown): boolean {
   return typeof value === "boolean" ? value : DEFAULT_SETTINGS.boardTaskEffortPicker;
 }
 
+export function normalizeBoardCardCheckboxes(value: unknown): boolean {
+  return typeof value === "boolean" ? value : DEFAULT_SETTINGS.boardCardCheckboxes;
+}
+
 export function normalizeChatGitBranchPosition(value: unknown): "below" | "above" {
   return value === "above" ? "above" : "below";
 }
@@ -569,6 +573,7 @@ export function mergeClientAppSettings(raw: unknown): AppSettings {
   merged.boardTaskAgentPicker = normalizeBoardTaskAgentPicker(partial.boardTaskAgentPicker);
   merged.boardTaskModelPicker = normalizeBoardTaskModelPicker(partial.boardTaskModelPicker);
   merged.boardTaskEffortPicker = normalizeBoardTaskEffortPicker(partial.boardTaskEffortPicker);
+  merged.boardCardCheckboxes = normalizeBoardCardCheckboxes(partial.boardCardCheckboxes);
   if (typeof partial.boardShowFirstMessage !== "boolean") {
     merged.boardShowFirstMessage = DEFAULT_SETTINGS.boardShowFirstMessage;
   }

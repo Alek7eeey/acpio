@@ -3596,6 +3596,17 @@ export function SettingsPage() {
                 label={t("settings.boardShowFirstMessage")}
               />
             </SettingRow>
+
+            <SettingRow
+              label={t("settings.boardCardCheckboxes")}
+              hint={t("settings.boardCardCheckboxesHint")}
+            >
+              <Toggle
+                checked={form.boardCardCheckboxes ?? true}
+                onChange={(v) => patch("boardCardCheckboxes", v)}
+                label={t("settings.boardCardCheckboxes")}
+              />
+            </SettingRow>
           </SettingTable>
         )}
 

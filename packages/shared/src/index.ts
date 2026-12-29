@@ -2622,6 +2622,11 @@ export interface AppSettings {
    * title. Untitled cards (the title *is* the first message) always show it.
    */
   boardShowFirstMessage: boolean;
+  /**
+   * Selection checkboxes on board cards — the group pick they open. Off hides
+   * the boxes; Ctrl/Cmd-click on a card still starts a selection.
+   */
+  boardCardCheckboxes: boolean;
   /** Position of the Git branch bar: "below" the input or "above" as a chip. */
   chatGitBranchPosition?: "below" | "above";
   /** Per-chip composer options: shrink behaviour and what each chip shows. */
@@ -2905,6 +2910,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   boardTaskModelPicker: true,
   boardTaskEffortPicker: true,
   boardShowFirstMessage: true,
+  boardCardCheckboxes: true,
   chatGitBranchPosition: "below",
   chatChipOptions: DEFAULT_CHAT_CHIP_OPTIONS,
   remoteAccessKey: "",

@@ -1734,6 +1734,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const taskEffortPicker = useAppStore((s) => s.settings.boardTaskEffortPicker !== false);
   /** First-message preview under a model-written card title (settings). */
   const boardShowFirstMessage = useAppStore((s) => s.settings.boardShowFirstMessage ?? true);
+  /** Selection checkboxes on the cards; off hides them, Ctrl/Cmd-click selects. */
+  const boardCardCheckboxes = useAppStore((s) => s.settings.boardCardCheckboxes ?? true);
   /** Which source the new-task form's paperclip opens on a plain click. */
   const attachDefaultSource: AttachSource =
     useAppStore((s) => s.settings.attachDefaultSource) === "server" ? "server" : "device";
@@ -1962,7 +1964,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   // minutes later as if the button were dead.
   const [browseOpen, setBrowseOpen] = useState(false);
   const [mcpCwd, setMcpCwd] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<SessionDto | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<SessionDto[] | null>(null);
   /** The Todo card being rewritten: its edit form is the new-task form. */
   const [editTaskId, setEditTaskId] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -2494,6 +2496,139 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   }, [board, todoTasks]);
 
   const visibleGroups = filterCwd ? groups.filter((group) => group.cwd === filterCwd) : groups;
+
+  /**
+   * Group selection of the board's cards: the checkbox on a card, a Ctrl/Cmd
+   * click or a plain click once something is selected toggles it, and the bar
+   * the selection opens commands every selected card at once.
+   */
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectMode, setSelectMode] = useState(false);
+  const [bulkMenu, setBulkMenu] = useState<{ x: number; y: number } | null>(null);
+  const [bulkMenuPos, setBulkMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const bulkMenuRef = useRef<HTMLDivElement | null>(null);
+  const selectedTasks = useMemo(
+    () => (selectedIds.size ? tasks.filter((task) => selectedIds.has(task.id)) : EMPTY_TASKS),
+    [tasks, selectedIds],
+  );
+  const selectionActive = selectedTasks.length > 0;
+  const allSelectedFavorite = selectionActive && selectedTasks.every((task) => task.favorite);
+  const toggleSelected = (id: string) =>
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const clearSelection = () => {
+    setSelectedIds((current) => (current.size ? new Set<string>() : current));
+  };
+  /** Checkbox mode: the boxes stand on every card and a click toggles one. */
+  const toggleSelectMode = () => {
+    if (selectMode) clearSelection();
+    setSelectMode((on) => !on);
+  };
+
+  // A card gone from the board (deleted here or elsewhere) leaves the
+  // selection with it, and another board starts clean.
+  useEffect(() => {
+    setSelectedIds((current) => {
+      if (!current.size) return current;
+      const live = new Set(tasks.map((task) => task.id));
+      const next = new Set([...current].filter((id) => live.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [tasks]);
+
+  useEffect(() => {
+    clearSelection();
+    setSelectMode(false);
+  }, [boardId]);
+
+  // Escape leaves the selection (or the checkbox mode when nothing is picked);
+  // an open menu claims the press first.
+  useEffect(() => {
+    if (!selectionActive && !selectMode) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (document.querySelector('[role="menu"]')) return;
+      if (selectionActive) clearSelection();
+      else setSelectMode(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selectionActive, selectMode]);
+
+  // The selection's own right-click menu folds like the card's: a press outside
+  // it or Escape closes it, and the selection stays.
+  useEffect(() => {
+    if (!bulkMenu) return;
+    const onDown = (event: MouseEvent) => {
+      if (bulkMenuRef.current?.contains(event.target as Node)) return;
+      setBulkMenu(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" || isTypingKey(event)) setBulkMenu(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [bulkMenu]);
+
+  /**
+   * What a lane does with a card: the same answer a drag's drop gets, so the
+   * bulk move offers exactly the moves the lanes accept.
+   */
+  const laneAction = (
+    task: SessionDto,
+    column: BoardColumnDto,
+  ): "placement" | "done" | "reopen" | "blocked" => {
+    if (column.kind !== "stage") return "placement";
+    if (column.anchor === "done") {
+      return task.doneAt ? (task.boardColumnId ? "done" : "blocked") : "done";
+    }
+    if (column.anchor === "wait") {
+      return task.doneAt || task.boardColumnId ? "reopen" : "blocked";
+    }
+    if (task.boardColumnId && boardColumn(task) === column.anchor) return "reopen";
+    return "blocked";
+  };
+
+  /** Whether putting the card in the lane changes anything. */
+  const laneActionMoves = (task: SessionDto, column: BoardColumnDto) => {
+    const action = laneAction(task, column);
+    if (action === "blocked") return false;
+    if (action === "placement") return (task.boardColumnId ?? null) !== column.id;
+    if (action === "done") return task.doneAt ? Boolean(task.boardColumnId) : true;
+    return Boolean(task.doneAt || task.boardColumnId);
+  };
+
+  const moveSelectedTo = (column: BoardColumnDto) => {
+    const writes: Promise<void>[] = [];
+    for (const task of selectedTasks) {
+      if (!laneActionMoves(task, column)) continue;
+      const action = laneAction(task, column);
+      if (action === "placement") writes.push(setTaskColumn(task.id, column.id));
+      else if (action === "done") {
+        writes.push(task.doneAt ? setTaskColumn(task.id, null) : setTaskDone(task.id, true));
+      } else if (action === "reopen") {
+        if (task.doneAt) writes.push(setTaskDone(task.id, false));
+        if (task.boardColumnId) writes.push(setTaskColumn(task.id, null));
+      }
+    }
+    setBulkMenu(null);
+    clearSelection();
+    void Promise.all(writes);
+  };
+
+  const favoriteSelected = () => {
+    // Every card is starred already: the press takes the stars off instead.
+    const favorite = !allSelectedFavorite;
+    void Promise.all(selectedTasks.map((task) => setTaskFavorite(task.id, favorite)));
+  };
 
   /** Every lane's card count, for a lane that mounts a page at a time. */
   const laneTotals = useMemo(() => {
@@ -3481,6 +3616,14 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     // A long press that has already become a drag must not open the menu under
     // the card the finger is carrying.
     if (dragActiveRef.current) return;
+    // A card of the running selection answers with the selection's own menu:
+    // only what several cards can be told at once.
+    if (selectionActive && selectedIds.has(task.id)) {
+      setTaskMenu(null);
+      setBulkMenu({ x: e.clientX, y: e.clientY });
+      return;
+    }
+    setBulkMenu(null);
     setTaskMenu({ task, x: e.clientX, y: e.clientY });
   };
 
@@ -3590,6 +3733,20 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
       Math.max(12, window.innerHeight - height - 12),
     );
     setTaskMenuPos((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y }));
+  });
+
+  /** The selection's right-click menu is placed after measuring, like a card's. */
+  useLayoutEffect(() => {
+    const el = bulkMenuRef.current;
+    if (!bulkMenu || !el) {
+      setBulkMenuPos(null);
+      return;
+    }
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const x = Math.min(Math.max(12, bulkMenu.x), Math.max(12, window.innerWidth - width - 12));
+    const y = Math.min(Math.max(12, bulkMenu.y), Math.max(12, window.innerHeight - height - 12));
+    setBulkMenuPos((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y }));
   });
 
   /** Open a folder's context menu where the press landed; placed after measuring. */
@@ -3785,6 +3942,25 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const columnTitle = (column: BoardColumnDto) =>
     column.title || (column.anchor ? t(STAGE_TITLE[column.anchor]) : "");
 
+  /** The lane rows the selection can move to — shared by the bar and the menu. */
+  const renderBulkColumns = () =>
+    boardColumns.map((column) => {
+      const canMove = selectedTasks.some((task) => laneActionMoves(task, column));
+      return (
+        <button
+          key={column.id}
+          type="button"
+          role="menuitem"
+          className={styles.menuItem}
+          disabled={!canMove}
+          title={canMove ? undefined : t("chat.boardMoveUnavailable")}
+          onClick={() => moveSelectedTo(column)}
+        >
+          {columnTitle(column)}
+        </button>
+      );
+    });
+
   /**
    * A lane's own menu: a right-click on the free space of a column names that
    * column, so the editor opens on it instead of on whatever was arranged last.
@@ -3847,6 +4023,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const renderCard = (task: SessionDto, group: TodoGroup | null) => {
     const column = columnOf(task);
     const mode = taskMode(task);
+    const selected = selectedIds.has(task.id);
     const modelLabel = taskModelLabel(task);
     const inTodo = column.id === todoColumnId;
     const index = group ? group.tasks.findIndex((item) => item.id === task.id) : -1;
@@ -3881,18 +4058,25 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         // The mode a card sends in, worn as a coloured border: it says the
         // state without ever taking a row of the card's width.
         data-composer-mode={mode === "agent" ? undefined : mode}
+        data-select-mode={selectMode || undefined}
         className={`${styles.card} ${task.status === "running" ? styles.cardLive : ""}${
-          draggingTaskId === task.id ? ` ${styles.cardDragging}` : ""
-        }${
+          selected ? ` ${styles.cardSelected}` : ""
+        }${draggingTaskId === task.id ? ` ${styles.cardDragging}` : ""}${
           dropHint === "above"
             ? ` ${styles.cardDropAbove}`
             : dropHint === "below"
               ? ` ${styles.cardDropBelow}`
               : ""
         }`}
-        onClick={() => {
+        onClick={(e) => {
           // The pointerup that ended a drag still arrives as a click.
           if (suppressCardClickRef.current) return;
+          // A card in a selection toggles it; Ctrl/Cmd-click starts one
+          // without leaving the board.
+          if (selectMode || selectionActive || e.ctrlKey || e.metaKey) {
+            toggleSelected(task.id);
+            return;
+          }
           void openTask(task);
         }}
         onContextMenu={(e) => {
@@ -3910,6 +4094,21 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         }}
       >
         <div className={styles.cardTop}>
+          {/* One card of a group selection: the box toggles it and never opens
+              the chat. The setting and the checkbox mode both bring the boxes
+              out: the mode keeps them up even when the setting hides them. */}
+          {boardCardCheckboxes || selectMode ? (
+            <input
+              type="checkbox"
+              className={styles.cardCheck}
+              data-card-select=""
+              checked={selected}
+              aria-label={t("chat.boardSelectCard")}
+              title={t("chat.boardSelectCard")}
+              onClick={(e) => e.stopPropagation()}
+              onChange={() => toggleSelected(task.id)}
+            />
+          ) : null}
           {/* Chips wrap onto a second line: a stage and a lead beside a long
               folder name would otherwise squeeze one to a letter and cut the
               other off at the card's edge. */}
@@ -4078,7 +4277,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               aria-label={t("common.delete")}
               onClick={(e) => {
                 e.stopPropagation();
-                setConfirmDelete(task);
+                setConfirmDelete([task]);
               }}
             >
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -4361,18 +4560,52 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             onPointerCancel={onRailGrabberUp}
           />
           <div ref={railListRef} className={styles.railList} onScroll={saveScroll}>
-            <button
-              type="button"
-              data-rail-all=""
-              className={`${styles.railItem} ${filterCwd === null ? styles.railItemOn : ""}`}
-              onClick={() => {
-                setFilterCwd(null);
-                setRailOpen(false);
-              }}
-            >
-              <span className={styles.railLabel}>{t("chat.boardAllProjects")}</span>
-              <span className={styles.railCount}>{visibleTasks.length}</span>
-            </button>
+            <div className={styles.railRow}>
+              <button
+                type="button"
+                data-rail-all=""
+                className={`${styles.railItem} ${filterCwd === null ? styles.railItemOn : ""}`}
+                onClick={() => {
+                  setFilterCwd(null);
+                  setRailOpen(false);
+                }}
+              >
+                <span className={styles.railLabel}>{t("chat.boardAllProjects")}</span>
+                <span className={styles.railCount}>{visibleTasks.length}</span>
+              </button>
+              {/* Checkbox mode: the boxes stand on every card and a click picks
+                  one instead of opening the chat. */}
+              <button
+                type="button"
+                className={`${styles.railAdd} ${styles.railSelect}${
+                  selectMode ? ` ${styles.railSelectOn}` : ""
+                }`}
+                data-select-mode=""
+                title={t("chat.boardSelectMode")}
+                aria-label={t("chat.boardSelectMode")}
+                aria-pressed={selectMode}
+                onClick={toggleSelectMode}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <rect
+                    x="4"
+                    y="4"
+                    width="16"
+                    height="16"
+                    rx="3"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  />
+                  <path
+                    d="m8 12.2 2.8 2.8L16 9.4"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
             {groups.map((group) => {
               /** This row took the tag editor over, and it opens right here. */
               const editingTag = tagEdit?.cwd === group.cwd && tagEdit.where === "rail";
@@ -4559,6 +4792,34 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                   d="M4 5.5h6l1.6 2H20v11H4z"
                   stroke="currentColor"
                   strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={`${styles.railMiniBtn}${selectMode ? ` ${styles.railMiniBtnOn}` : ""}`}
+              data-select-mode-mini=""
+              title={t("chat.boardSelectMode")}
+              aria-label={t("chat.boardSelectMode")}
+              aria-pressed={selectMode}
+              onClick={toggleSelectMode}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <rect
+                  x="4"
+                  y="4"
+                  width="16"
+                  height="16"
+                  rx="3"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+                <path
+                  d="m8 12.2 2.8 2.8L16 9.4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
                   strokeLinejoin="round"
                 />
               </svg>
@@ -5018,6 +5279,25 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           </svg>
           <span className={styles.actionLabel}>{t("chat.boardColumns")}</span>
         </button>
+        <button
+          type="button"
+          className={`${styles.actionBtn}${selectMode ? ` ${styles.actionBtnOn}` : ""}`}
+          data-select-mode-action=""
+          aria-pressed={selectMode}
+          onClick={toggleSelectMode}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.7" />
+            <path
+              d="m8 12.2 2.8 2.8L16 9.4"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className={styles.actionLabel}>{t("chat.boardSelectModeShort")}</span>
+        </button>
       </div>
 
       {/* The folded rail's projects icon hands the list out here: same rows as
@@ -5407,7 +5687,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               onClick={() => {
                 const task = taskMenu.task;
                 setTaskMenu(null);
-                setConfirmDelete(task);
+                setConfirmDelete([task]);
               }}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -5419,6 +5699,62 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                   strokeLinejoin="round"
                 />
               </svg>
+              {t("common.delete")}
+            </button>
+          </div>,
+          document.body,
+        )}
+
+      {/* A right-click on a card of the selection: only what several cards can
+          be told at once — favourite, move to a lane, delete. */}
+      {bulkMenu &&
+        createPortal(
+          <div
+            ref={bulkMenuRef}
+            className={styles.menu}
+            style={{
+              left: bulkMenuPos?.x ?? bulkMenu.x,
+              top: bulkMenuPos?.y ?? bulkMenu.y,
+              visibility: bulkMenuPos ? "visible" : "hidden",
+            }}
+            role="menu"
+            aria-label={t("chat.boardSelectedCount", { count: selectedTasks.length })}
+            data-bulk-menu=""
+          >
+            <div className={styles.menuHead}>
+              {t("chat.boardSelectedCount", { count: selectedTasks.length })}
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuItem}
+              onClick={() => {
+                setBulkMenu(null);
+                favoriteSelected();
+              }}
+            >
+              <span
+                className={`${styles.menuIcon}${
+                  allSelectedFavorite ? ` ${styles.menuIconHeart}` : ""
+                }`}
+              >
+                <HeartIcon size={13} filled={allSelectedFavorite} />
+              </span>
+              {allSelectedFavorite ? t("chat.boardRemoveFavorite") : t("chat.boardAddFavorite")}
+            </button>
+            <div className={styles.menuDivider} aria-hidden />
+            <div className={styles.menuHead}>{t("chat.boardMoveToColumn")}</div>
+            {renderBulkColumns()}
+            <div className={styles.menuDivider} aria-hidden />
+            <button
+              type="button"
+              role="menuitem"
+              className={`${styles.menuItem} ${styles.menuItemDanger}`}
+              onClick={() => {
+                setBulkMenu(null);
+                setConfirmDelete(selectedTasks);
+              }}
+            >
               {t("common.delete")}
             </button>
           </div>,
@@ -5879,11 +6215,23 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               className={styles.modal}
               role="dialog"
               aria-modal="true"
-              aria-label={t("chat.deleteSessionTitle")}
+              aria-label={
+                confirmDelete.length > 1
+                  ? t("chat.boardDeleteSelectedTitle")
+                  : t("chat.deleteSessionTitle")
+              }
               onClick={(e) => e.stopPropagation()}
             >
-              <div className={styles.modalTitle}>{t("chat.deleteSessionTitle")}</div>
-              <p className={styles.modalText}>{t("chat.deleteSessionBody")}</p>
+              <div className={styles.modalTitle}>
+                {confirmDelete.length > 1
+                  ? t("chat.boardDeleteSelectedTitle")
+                  : t("chat.deleteSessionTitle")}
+              </div>
+              <p className={styles.modalText}>
+                {confirmDelete.length > 1
+                  ? t("chat.boardDeleteSelectedBody", { count: confirmDelete.length })
+                  : t("chat.deleteSessionBody")}
+              </p>
               <div className={styles.modalActions}>
                 <button
                   type="button"
@@ -5896,9 +6244,14 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                   type="button"
                   className={styles.dangerBtn}
                   onClick={() => {
-                    const id = confirmDelete.id;
+                    const ids = confirmDelete.map((task) => task.id);
                     setConfirmDelete(null);
-                    void deleteBoardTask(id);
+                    setSelectedIds((current) =>
+                      current.size
+                        ? new Set([...current].filter((id) => !ids.includes(id)))
+                        : current,
+                    );
+                    void Promise.all(ids.map((id) => deleteBoardTask(id)));
                   }}
                 >
                   {t("common.delete")}
