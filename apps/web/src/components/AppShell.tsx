@@ -2170,7 +2170,10 @@ export function AppShell() {
                 ) : null}
               </button>
             </div>
-          ) : !isSettings && headerSession ? (
+          ) : !isSettings && !isBoard && headerSession ? (
+            // A board page never borrows the chat's context: while the board's
+            // own row is still on the wire the slot stays empty, instead of
+            // naming a chat the reader is not looking at.
             <>
               <HoverTip
                 as="div"

@@ -1697,6 +1697,59 @@ const NewTaskComposer = memo(function NewTaskComposer({
   );
 });
 
+/**
+ * The board's own shape while its data is on the way: the project rail and the
+ * lanes it will hold, drawn as shimmer bars. Without it the wait reads as an
+ * empty board and the cards then pop in out of nowhere.
+ */
+function BoardSkeleton({ lanes, railFolded }: { lanes: number; railFolded: boolean }) {
+  const t = useT();
+  return (
+    <div className={styles.page} role="status" aria-label={t("common.loading")}>
+      <div className={styles.body}>
+        <aside className={`${styles.rail}${railFolded ? ` ${styles.railHidden}` : ""}`}>
+          <div className={styles.railList}>
+            {[62, 44, 70, 52, 38].map((width, row) => (
+              <div key={row} className={styles.railRow}>
+                <span className={`${styles.railItem} ${styles.skeletonRailRow}`}>
+                  <span
+                    className={styles.skeletonBar}
+                    style={{ "--w": `${width}%` } as CSSProperties}
+                  />
+                </span>
+              </div>
+            ))}
+          </div>
+        </aside>
+        <div className={styles.columns}>
+          {Array.from({ length: lanes }, (_, lane) => (
+            <section key={lane} className={styles.column}>
+              <div className={styles.columnHead}>
+                <span className={`${styles.skeletonBar} ${styles.skeletonLaneTitle}`} />
+              </div>
+              <div className={styles.columnBody}>
+                {[0, 1, 2].map((card) => (
+                  <div key={card} className={styles.skeletonCard}>
+                    <span className={`${styles.skeletonBar} ${styles.skeletonChip}`} />
+                    <span
+                      className={styles.skeletonBar}
+                      style={{ "--w": card === 1 ? "72%" : "90%" } as CSSProperties}
+                    />
+                    <span
+                      className={styles.skeletonBar}
+                      style={{ "--w": card === 1 ? "54%" : "66%" } as CSSProperties}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   // The shell hands the id over as a prop; the route element inside <Routes>
   // reaches it through params. Both exist because AppShell switches pages by
@@ -4521,6 +4574,14 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
       </article>
     );
   };
+
+  // The board's own row and its task list are still on the wire: an empty board
+  // is the answer, not the wait for one. A list the store already holds (a
+  // return from a task's chat) stands for itself — only a page with nothing to
+  // draw waits, and it waits on the skeleton.
+  if (!board || (!tasksReady && tasks.length === 0)) {
+    return <BoardSkeleton lanes={boardColumns.length} railFolded={!boardRailOpen} />;
+  }
 
   return (
     <div

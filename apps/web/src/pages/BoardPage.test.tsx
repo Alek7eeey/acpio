@@ -28,8 +28,10 @@ const apiMock = vi.hoisted(() => {
     // pending forever, so any handler that awaits it before navigating never
     // reaches the chat route and the assertion below fails.
     getSession: vi.fn(() => pending<unknown>()),
-    // The board's task refresh must not replace the seeded card mid-test.
-    listBoardSessions: vi.fn(() => pending<unknown>()),
+    // The board's list answers with what the store already holds: the seeded
+    // cards stay as they are, and the page still sees the list arrive (it
+    // waits on the skeleton until it does).
+    listBoardSessions: vi.fn(async () => useAppStore.getState().boardSessions),
     // A drop inside a Todo group writes the group's order through this call.
     reorderSessions: vi.fn(async (items: Array<{ id: string; sortOrder: number }>) => items),
     // A drop onto another lane writes the card's placement through this one.
@@ -242,6 +244,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
   // jsdom ships no scrollIntoView; the reading-position test installs a spy.
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+});
+
+describe("Board loading skeleton", () => {
+  // A board the store has not been handed yet: the wait has to read as a
+  // skeleton, not as an empty board whose cards then pop in out of nowhere.
+  it("draws the skeleton until the board's own list is in the store", async () => {
+    useAppStore.setState({ boards: [], boardSessions: [] });
+    const { container } = renderBoard();
+
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(container.querySelector("[data-column]")).toBeNull();
+
+    act(() => {
+      useAppStore.setState({ boards: [board], boardSessions: [task] });
+    });
+
+    expect(await screen.findByText("Fix the login bug")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });
 
 describe("BoardPage card headline", () => {
@@ -1583,7 +1604,9 @@ describe("Board reading position", () => {
   // in the store already, so a slow board GET must not hold the scroll hostage.
   it("restores the position without waiting for the task list", async () => {
     // The first visit reads the list; the second one's GET never settles.
-    apiMock.listBoardSessions.mockResolvedValueOnce([task]);
+    apiMock.listBoardSessions
+      .mockResolvedValueOnce([task])
+      .mockImplementationOnce(() => new Promise<SessionDto[]>(() => {}));
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
 
