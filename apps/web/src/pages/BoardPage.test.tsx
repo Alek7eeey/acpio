@@ -3456,6 +3456,8 @@ describe("BoardPage group selection", () => {
     keepOnRun: false,
     acceptsNewTasks: false,
   };
+  /** A second lane of the reader's, to move a selection into. */
+  const later: BoardColumnDto = { ...review, id: "col-later", title: "Later", sortOrder: 5 };
   const second: SessionDto = {
     ...task,
     id: "t2",
@@ -3466,6 +3468,27 @@ describe("BoardPage group selection", () => {
     updatedAt: "2026-09-20T10:06:00.000Z",
     lastMessageAt: "2026-09-20T10:06:00.000Z",
   };
+  const third: SessionDto = {
+    ...task,
+    id: "t3",
+    title: "Third task",
+    taskDescription: "Third task",
+    sortOrder: 2,
+    createdAt: "2026-09-20T10:07:00.000Z",
+    updatedAt: "2026-09-20T10:07:00.000Z",
+    lastMessageAt: "2026-09-20T10:07:00.000Z",
+  };
+  /** Todo carries no selection box: a pickable card stands in a lane. */
+  const inLane = (item: SessionDto, lane = "col-review"): SessionDto => ({
+    ...item,
+    boardColumnId: lane,
+  });
+  const boardWithLanes = (sessions: SessionDto[]) => {
+    useAppStore.setState({
+      boards: [{ ...board, columns: [...defaultBoardColumns(), review, later] }],
+      boardSessions: sessions,
+    });
+  };
 
   const selectBoth = async () => {
     const boxes = await screen.findAllByRole("checkbox", { name: "Select card" });
@@ -3474,8 +3497,19 @@ describe("BoardPage group selection", () => {
     await userEvent.click(boxes[1]!);
   };
 
-  it("stars every selected card at once from the selection's menu, and Escape drops the selection", async () => {
+  it("leaves the Todo lane without checkboxes or selection", async () => {
     useAppStore.setState({ boardSessions: [task, second] });
+    renderBoard();
+    const card = await screen.findByText("Fix the login bug");
+    expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
+
+    // A Ctrl-click is the card's usual click here: it opens the chat.
+    fireEvent.click(card, { ctrlKey: true });
+    expect(await screen.findByText("chat opened")).toBeTruthy();
+  });
+
+  it("stars every selected card at once from the selection's menu, and Escape drops the selection", async () => {
+    boardWithLanes([inLane(task), inLane(second)]);
     renderBoard();
     await selectBoth();
 
@@ -3500,7 +3534,7 @@ describe("BoardPage group selection", () => {
   });
 
   it("deletes the selected cards after the confirmation", async () => {
-    useAppStore.setState({ boardSessions: [task, second] });
+    boardWithLanes([inLane(task), inLane(second)]);
     renderBoard();
     await selectBoth();
 
@@ -3521,8 +3555,8 @@ describe("BoardPage group selection", () => {
   it("hides the card checkboxes when the setting is off, and Ctrl-click still selects", async () => {
     useAppStore.setState({
       settings: { ...DEFAULT_SETTINGS, boardCardCheckboxes: false },
-      boardSessions: [task, second],
     });
+    boardWithLanes([inLane(task), inLane(second)]);
     renderBoard();
     const card = await screen.findByText("Fix the login bug");
     expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
@@ -3535,8 +3569,8 @@ describe("BoardPage group selection", () => {
   it("switches the card checkboxes from the board, and off hides every one of them", async () => {
     useAppStore.setState({
       settings: { ...DEFAULT_SETTINGS, boardCardCheckboxes: false },
-      boardSessions: [task, second],
     });
+    boardWithLanes([inLane(task), inLane(second)]);
     const { container } = renderBoard();
     const card = await screen.findByText("Fix the login bug");
     expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
@@ -3570,40 +3604,36 @@ describe("BoardPage group selection", () => {
     expect(within(single).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
   });
 
-  it("selects every visible card from the selection's menu", async () => {
-    const third: SessionDto = {
-      ...task,
-      id: "t3",
-      title: "Third task",
-      taskDescription: "Third task",
-      sortOrder: 2,
-      createdAt: "2026-09-20T10:07:00.000Z",
-      updatedAt: "2026-09-20T10:07:00.000Z",
-      lastMessageAt: "2026-09-20T10:07:00.000Z",
-    };
-    useAppStore.setState({ boardSessions: [task, second, third] });
+  it("selects every card outside Todo from the selection's menu", async () => {
+    boardWithLanes([inLane(task), inLane(second), third]);
     renderBoard();
+    // The Todo card (third) carries no box: only the two lane cards do.
     const boxes = await screen.findAllByRole("checkbox", { name: "Select card" });
+    expect(boxes).toHaveLength(2);
     await userEvent.click(boxes[0]!);
 
     fireEvent.contextMenu(screen.getByText("Fix the login bug"));
     const menu = await screen.findByRole("menu", { name: "Selected: 1" });
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Select all (3)" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Select all (2)" }));
     expect(screen.queryByRole("menu")).toBeNull();
 
-    // All three are picked now, and the command has nothing left to add.
-    fireEvent.contextMenu(screen.getByText("Third task"));
-    const all = await screen.findByRole("menu", { name: "Selected: 3" });
+    // Both lane cards are picked now, and the command has nothing left to add.
+    fireEvent.contextMenu(screen.getByText("Second task"));
+    const all = await screen.findByRole("menu", { name: "Selected: 2" });
     expect(
-      within(all).getByRole("menuitem", { name: "Select all (3)" }).hasAttribute("disabled"),
+      within(all).getByRole("menuitem", { name: "Select all (2)" }).hasAttribute("disabled"),
     ).toBe(true);
+
+    // A Todo card stays a plain card: its right-click is its own menu.
+    await userEvent.keyboard("{Escape}");
+    fireEvent.contextMenu(screen.getByText("Third task"));
+    const single = await screen.findByRole("menu");
+    expect(within(single).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
+    expect(screen.queryByRole("menu", { name: /^Selected: / })).toBeNull();
   });
 
   it("right-click on a selected card offers only the selection's commands", async () => {
-    useAppStore.setState({
-      boards: [{ ...board, columns: [...defaultBoardColumns(), review] }],
-      boardSessions: [task, second],
-    });
+    boardWithLanes([inLane(task), inLane(second)]);
     renderBoard();
     await selectBoth();
 
@@ -3613,19 +3643,20 @@ describe("BoardPage group selection", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Export chat" })).toBeNull();
     expect(within(menu).queryByRole("menuitem", { name: "Share" })).toBeNull();
     expect(within(menu).getByRole("menuitem", { name: "Add to favorites" })).toBeTruthy();
+    // A stage home that would not take these cards stays shut.
     expect(
-      within(menu).getByRole("menuitem", { name: "Todo" }).hasAttribute("disabled"),
+      within(menu).getByRole("menuitem", { name: "In Progress" }).hasAttribute("disabled"),
     ).toBe(true);
 
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Review" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Later" }));
     await waitFor(() => {
-      expect(apiMock.updateSession).toHaveBeenCalledWith("t1", { boardColumnId: "col-review" });
-      expect(apiMock.updateSession).toHaveBeenCalledWith("t2", { boardColumnId: "col-review" });
+      expect(apiMock.updateSession).toHaveBeenCalledWith("t1", { boardColumnId: "col-later" });
+      expect(apiMock.updateSession).toHaveBeenCalledWith("t2", { boardColumnId: "col-later" });
     });
     expect(screen.queryByRole("menu")).toBeNull();
     await waitFor(() =>
       expect(
-        document.querySelectorAll('[data-column="col-review"] [data-task-id]'),
+        document.querySelectorAll('[data-column="col-later"] [data-task-id]'),
       ).toHaveLength(2),
     );
     // The selection is spent on the move: a right-click is a card's own again.
@@ -3635,7 +3666,7 @@ describe("BoardPage group selection", () => {
   });
 
   it("right-click on a card outside the selection keeps the card's own menu", async () => {
-    useAppStore.setState({ boardSessions: [task, second] });
+    boardWithLanes([inLane(task), inLane(second)]);
     renderBoard();
     const boxes = await screen.findAllByRole("checkbox", { name: "Select card" });
     await userEvent.click(boxes[0]!);
@@ -3643,7 +3674,7 @@ describe("BoardPage group selection", () => {
     fireEvent.contextMenu(screen.getByText("Second task"));
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
-    expect(within(menu).queryByRole("menuitem", { name: "Todo" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Review" })).toBeNull();
     expect(within(menu).queryByRole("menuitem", { name: /Select all/ })).toBeNull();
     expect(screen.queryByRole("menu", { name: "Selected: 1" })).toBeNull();
   });

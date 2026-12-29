@@ -2505,6 +2505,9 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
    */
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkMenu, setBulkMenu] = useState<{ x: number; y: number } | null>(null);
+  /** A card is selectable outside the Todo lane: Todo carries no boxes at all. */
+  const isSelectable = (task: SessionDto) =>
+    boardColumnOf(task, boardColumns) !== todoColumnId;
   const [bulkMenuPos, setBulkMenuPos] = useState<{ x: number; y: number } | null>(null);
   const bulkMenuRef = useRef<HTMLDivElement | null>(null);
   const selectedTasks = useMemo(
@@ -2528,22 +2531,25 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     if (boardCardCheckboxes) clearSelection();
     void saveSettings({ boardCardCheckboxes: !boardCardCheckboxes });
   };
-  /** The cards the board shows now — what "select all" takes. */
+  /** The cards the board shows now, outside Todo — what "select all" takes. */
   const selectableTasks = useMemo(
-    () => (filterCwd ? visibleTasks.filter((task) => task.cwd === filterCwd) : visibleTasks),
-    [filterCwd, visibleTasks],
+    () =>
+      (filterCwd ? visibleTasks.filter((task) => task.cwd === filterCwd) : visibleTasks).filter(
+        (task) => boardColumnOf(task, boardColumns) !== todoColumnId,
+      ),
+    [boardColumns, filterCwd, todoColumnId, visibleTasks],
   );
 
-  // A card gone from the board (deleted here or elsewhere) leaves the
-  // selection with it, and another board starts clean.
+  // A card gone from the board (deleted here or elsewhere) — or one that came
+  // to stand in Todo, where nothing is selectable — leaves the selection.
   useEffect(() => {
     setSelectedIds((current) => {
       if (!current.size) return current;
-      const live = new Set(tasks.map((task) => task.id));
+      const live = new Set(tasks.filter(isSelectable).map((task) => task.id));
       const next = new Set([...current].filter((id) => live.has(id)));
       return next.size === current.size ? current : next;
     });
-  }, [tasks]);
+  }, [boardColumns, tasks, todoColumnId]);
 
   useEffect(() => clearSelection(), [boardId]);
 
@@ -4024,6 +4030,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     const column = columnOf(task);
     const mode = taskMode(task);
     const selected = selectedIds.has(task.id);
+    // Todo cards carry no selection box and take no part in a selection.
+    const selectable = column.id !== todoColumnId;
     const modelLabel = taskModelLabel(task);
     const inTodo = column.id === todoColumnId;
     const index = group ? group.tasks.findIndex((item) => item.id === task.id) : -1;
@@ -4059,7 +4067,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         // state without ever taking a row of the card's width.
         data-composer-mode={mode === "agent" ? undefined : mode}
         className={`${styles.card} ${task.status === "running" ? styles.cardLive : ""}${
-          boardCardCheckboxes ? ` ${styles.cardWithCheck}` : ""
+          boardCardCheckboxes && selectable ? ` ${styles.cardWithCheck}` : ""
         }${selected ? ` ${styles.cardSelected}` : ""}${
           draggingTaskId === task.id ? ` ${styles.cardDragging}` : ""
         }${
@@ -4073,8 +4081,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           // The pointerup that ended a drag still arrives as a click.
           if (suppressCardClickRef.current) return;
           // A card in a selection toggles it; Ctrl/Cmd-click starts one
-          // without leaving the board.
-          if (selectionActive || e.ctrlKey || e.metaKey) {
+          // without leaving the board. A Todo card is never a pick.
+          if (selectable && (selectionActive || e.ctrlKey || e.metaKey)) {
             toggleSelected(task.id);
             return;
           }
@@ -4097,7 +4105,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         {/* One card of a group selection: the box sits in the card's own left
             gutter and never opens the chat; the board's switch hides every
             box. */}
-        {boardCardCheckboxes ? (
+        {boardCardCheckboxes && selectable ? (
           <input
             type="checkbox"
             className={styles.cardCheck}
