@@ -1736,6 +1736,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const boardShowFirstMessage = useAppStore((s) => s.settings.boardShowFirstMessage ?? true);
   /** Selection checkboxes on the cards; off hides them, Ctrl/Cmd-click selects. */
   const boardCardCheckboxes = useAppStore((s) => s.settings.boardCardCheckboxes ?? true);
+  const saveSettings = useAppStore((s) => s.saveSettings);
   /** Which source the new-task form's paperclip opens on a plain click. */
   const attachDefaultSource: AttachSource =
     useAppStore((s) => s.settings.attachDefaultSource) === "server" ? "server" : "device";
@@ -2503,7 +2504,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
    * the selection opens commands every selected card at once.
    */
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [selectMode, setSelectMode] = useState(false);
   const [bulkMenu, setBulkMenu] = useState<{ x: number; y: number } | null>(null);
   const [bulkMenuPos, setBulkMenuPos] = useState<{ x: number; y: number } | null>(null);
   const bulkMenuRef = useRef<HTMLDivElement | null>(null);
@@ -2523,11 +2523,16 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const clearSelection = () => {
     setSelectedIds((current) => (current.size ? new Set<string>() : current));
   };
-  /** Checkbox mode: the boxes stand on every card and a click toggles one. */
-  const toggleSelectMode = () => {
-    if (selectMode) clearSelection();
-    setSelectMode((on) => !on);
+  /** The board's switch is the setting itself: off hides every box at once. */
+  const toggleCheckboxes = () => {
+    if (boardCardCheckboxes) clearSelection();
+    void saveSettings({ boardCardCheckboxes: !boardCardCheckboxes });
   };
+  /** The cards the board shows now — what "select all" takes. */
+  const selectableTasks = useMemo(
+    () => (filterCwd ? visibleTasks.filter((task) => task.cwd === filterCwd) : visibleTasks),
+    [filterCwd, visibleTasks],
+  );
 
   // A card gone from the board (deleted here or elsewhere) leaves the
   // selection with it, and another board starts clean.
@@ -2540,24 +2545,19 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     });
   }, [tasks]);
 
-  useEffect(() => {
-    clearSelection();
-    setSelectMode(false);
-  }, [boardId]);
+  useEffect(() => clearSelection(), [boardId]);
 
-  // Escape leaves the selection (or the checkbox mode when nothing is picked);
-  // an open menu claims the press first.
+  // Escape leaves the selection; an open menu claims the press first.
   useEffect(() => {
-    if (!selectionActive && !selectMode) return;
+    if (!selectionActive) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (document.querySelector('[role="menu"]')) return;
-      if (selectionActive) clearSelection();
-      else setSelectMode(false);
+      clearSelection();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [selectionActive, selectMode]);
+  }, [selectionActive]);
 
   // The selection's own right-click menu folds like the card's: a press outside
   // it or Escape closes it, and the selection stays.
@@ -4058,10 +4058,11 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         // The mode a card sends in, worn as a coloured border: it says the
         // state without ever taking a row of the card's width.
         data-composer-mode={mode === "agent" ? undefined : mode}
-        data-select-mode={selectMode || undefined}
         className={`${styles.card} ${task.status === "running" ? styles.cardLive : ""}${
-          selected ? ` ${styles.cardSelected}` : ""
-        }${draggingTaskId === task.id ? ` ${styles.cardDragging}` : ""}${
+          boardCardCheckboxes ? ` ${styles.cardWithCheck}` : ""
+        }${selected ? ` ${styles.cardSelected}` : ""}${
+          draggingTaskId === task.id ? ` ${styles.cardDragging}` : ""
+        }${
           dropHint === "above"
             ? ` ${styles.cardDropAbove}`
             : dropHint === "below"
@@ -4073,7 +4074,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           if (suppressCardClickRef.current) return;
           // A card in a selection toggles it; Ctrl/Cmd-click starts one
           // without leaving the board.
-          if (selectMode || selectionActive || e.ctrlKey || e.metaKey) {
+          if (selectionActive || e.ctrlKey || e.metaKey) {
             toggleSelected(task.id);
             return;
           }
@@ -4093,22 +4094,22 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           startTaskDrag(task, group)(e);
         }}
       >
+        {/* One card of a group selection: the box sits in the card's own left
+            gutter and never opens the chat; the board's switch hides every
+            box. */}
+        {boardCardCheckboxes ? (
+          <input
+            type="checkbox"
+            className={styles.cardCheck}
+            data-card-select=""
+            checked={selected}
+            aria-label={t("chat.boardSelectCard")}
+            title={t("chat.boardSelectCard")}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => toggleSelected(task.id)}
+          />
+        ) : null}
         <div className={styles.cardTop}>
-          {/* One card of a group selection: the box toggles it and never opens
-              the chat. The setting and the checkbox mode both bring the boxes
-              out: the mode keeps them up even when the setting hides them. */}
-          {boardCardCheckboxes || selectMode ? (
-            <input
-              type="checkbox"
-              className={styles.cardCheck}
-              data-card-select=""
-              checked={selected}
-              aria-label={t("chat.boardSelectCard")}
-              title={t("chat.boardSelectCard")}
-              onClick={(e) => e.stopPropagation()}
-              onChange={() => toggleSelected(task.id)}
-            />
-          ) : null}
           {/* Chips wrap onto a second line: a stage and a lead beside a long
               folder name would otherwise squeeze one to a letter and cut the
               other off at the card's edge. */}
@@ -4578,13 +4579,13 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               <button
                 type="button"
                 className={`${styles.railAdd} ${styles.railSelect}${
-                  selectMode ? ` ${styles.railSelectOn}` : ""
+                  boardCardCheckboxes ? ` ${styles.railSelectOn}` : ""
                 }`}
                 data-select-mode=""
                 title={t("chat.boardSelectMode")}
                 aria-label={t("chat.boardSelectMode")}
-                aria-pressed={selectMode}
-                onClick={toggleSelectMode}
+                aria-pressed={boardCardCheckboxes}
+                onClick={toggleCheckboxes}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
                   <rect
@@ -4798,12 +4799,12 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             </button>
             <button
               type="button"
-              className={`${styles.railMiniBtn}${selectMode ? ` ${styles.railMiniBtnOn}` : ""}`}
+              className={`${styles.railMiniBtn}${boardCardCheckboxes ? ` ${styles.railMiniBtnOn}` : ""}`}
               data-select-mode-mini=""
               title={t("chat.boardSelectMode")}
               aria-label={t("chat.boardSelectMode")}
-              aria-pressed={selectMode}
-              onClick={toggleSelectMode}
+              aria-pressed={boardCardCheckboxes}
+              onClick={toggleCheckboxes}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
                 <rect
@@ -5281,10 +5282,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         </button>
         <button
           type="button"
-          className={`${styles.actionBtn}${selectMode ? ` ${styles.actionBtnOn}` : ""}`}
+          className={`${styles.actionBtn}${boardCardCheckboxes ? ` ${styles.actionBtnOn}` : ""}`}
           data-select-mode-action=""
-          aria-pressed={selectMode}
-          onClick={toggleSelectMode}
+          aria-pressed={boardCardCheckboxes}
+          onClick={toggleCheckboxes}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
             <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.7" />
@@ -5724,6 +5725,22 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             <div className={styles.menuHead}>
               {t("chat.boardSelectedCount", { count: selectedTasks.length })}
             </div>
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuItem}
+              disabled={
+                selectableTasks.length > 0 &&
+                selectableTasks.every((task) => selectedIds.has(task.id))
+              }
+              onClick={() => {
+                setBulkMenu(null);
+                setSelectedIds(new Set(selectableTasks.map((task) => task.id)));
+              }}
+            >
+              {t("chat.boardSelectAll", { count: selectableTasks.length })}
+            </button>
+            <div className={styles.menuDivider} aria-hidden />
             <button
               type="button"
               role="menuitem"

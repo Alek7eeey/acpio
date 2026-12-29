@@ -323,8 +323,8 @@
   background: var(--bg-secondary);
 }
 
-/* The checkbox-mode toggle beside "all projects": the same small square a
-   project row carries its "+" in, lit while the mode is on. */
+/* The checkbox toggle beside "all projects": the same small square a project
+   row carries its "+" in, lit while the boxes are on. */
 .railSelect {
   display: inline-flex;
   align-items: center;
@@ -1248,6 +1248,20 @@
     border-color 0.15s ease;
 }
 
+/* With a selection box the card turns into a grid: the box holds a gutter of
+   its own and every line of the card — chips, badge, text — keeps one left
+   edge, instead of the chips stepping in under the box and the text not. */
+.cardWithCheck {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+  align-items: start;
+}
+
+.cardWithCheck > :not(.cardCheck) {
+  grid-column: 2;
+}
+
 /* Press feedback: the card answers the pointer down, not the round-trip. */
 .card:active {
   transform: scale(0.98);
@@ -1274,25 +1288,53 @@
     0 0 0 1px color-mix(in srgb, var(--mode-tint, var(--accent)) 28%, transparent);
 }
 
-/* A card in a group selection wears the accent its bulk bar commands it with. */
+/* A card in a group selection wears the accent its selection commands it with. */
 .card.cardSelected {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
 
-/* The card's own selection box: quiet until the card is under the pointer or
+/* The card's own selection box: a quiet rounded square of the app's own, not
+   the platform's grey one — dim until the card is under the pointer or
    already part of a selection. */
 .cardCheck {
+  appearance: none;
+  -webkit-appearance: none;
   flex: 0 0 auto;
-  margin: 2px 0 0;
-  accent-color: var(--accent);
-  opacity: 0.4;
+  width: 15px;
+  height: 15px;
+  margin: 1px 0 0;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
   cursor: pointer;
+  opacity: 0.55;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.cardCheck:hover {
+  border-color: var(--accent);
+}
+
+.cardCheck:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 11px 11px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.cardCheck:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
 }
 
 .card:hover .cardCheck,
 .card:focus-within .cardCheck,
-.card[data-select-mode] .cardCheck,
 .cardSelected .cardCheck {
   opacity: 1;
 }

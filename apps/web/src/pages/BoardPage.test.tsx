@@ -3532,7 +3532,7 @@ describe("BoardPage group selection", () => {
     expect(await screen.findByRole("menu", { name: "Selected: 1" })).toBeTruthy();
   });
 
-  it("turns the checkbox mode on from the board, even when the setting hides the boxes", async () => {
+  it("switches the card checkboxes from the board, and off hides every one of them", async () => {
     useAppStore.setState({
       settings: { ...DEFAULT_SETTINGS, boardCardCheckboxes: false },
       boardSessions: [task, second],
@@ -3543,25 +3543,60 @@ describe("BoardPage group selection", () => {
 
     const toggle = container.querySelector("[data-select-mode]") as HTMLElement;
     await userEvent.click(toggle);
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getAllByRole("checkbox", { name: "Select card" })).toHaveLength(2);
+    // The switch is the setting: the boxes arrive once the save lands.
+    await waitFor(() => {
+      expect(toggle.getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getAllByRole("checkbox", { name: "Select card" })).toHaveLength(2);
+    });
+    expect(apiMock.updateSettings).toHaveBeenLastCalledWith({ boardCardCheckboxes: true });
 
-    // In the mode a plain click on a card picks it — the chat stays shut.
-    await userEvent.click(card);
+    // Picked cards go away with the boxes.
+    const boxes = screen.getAllByRole("checkbox", { name: "Select card" });
+    await userEvent.click(boxes[0]!);
+    await userEvent.click(boxes[1]!);
     fireEvent.contextMenu(card);
-    expect(await screen.findByRole("menu", { name: "Selected: 1" })).toBeTruthy();
-    // Escape folds the menu first; the selection stays.
+    expect(await screen.findByRole("menu", { name: "Selected: 2" })).toBeTruthy();
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).toBeNull();
 
-    // Leaving the mode drops the selection and hides the boxes again.
     await userEvent.click(toggle);
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
-    // The card is a chat again, not a pick: its own menu opens.
+    await waitFor(() => {
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
+    });
+    expect(apiMock.updateSettings).toHaveBeenLastCalledWith({ boardCardCheckboxes: false });
+    // The selection went with them: a right-click is a card's own menu.
     fireEvent.contextMenu(card);
     const single = await screen.findByRole("menu");
     expect(within(single).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
+  });
+
+  it("selects every visible card from the selection's menu", async () => {
+    const third: SessionDto = {
+      ...task,
+      id: "t3",
+      title: "Third task",
+      taskDescription: "Third task",
+      sortOrder: 2,
+      createdAt: "2026-09-20T10:07:00.000Z",
+      updatedAt: "2026-09-20T10:07:00.000Z",
+      lastMessageAt: "2026-09-20T10:07:00.000Z",
+    };
+    useAppStore.setState({ boardSessions: [task, second, third] });
+    renderBoard();
+    const boxes = await screen.findAllByRole("checkbox", { name: "Select card" });
+    await userEvent.click(boxes[0]!);
+
+    fireEvent.contextMenu(screen.getByText("Fix the login bug"));
+    const menu = await screen.findByRole("menu", { name: "Selected: 1" });
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Select all (3)" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // All three are picked now, and the command has nothing left to add.
+    fireEvent.contextMenu(screen.getByText("Third task"));
+    const all = await screen.findByRole("menu", { name: "Selected: 3" });
+    expect(
+      within(all).getByRole("menuitem", { name: "Select all (3)" }).hasAttribute("disabled"),
+    ).toBe(true);
   });
 
   it("right-click on a selected card offers only the selection's commands", async () => {
@@ -3609,6 +3644,7 @@ describe("BoardPage group selection", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
     expect(within(menu).queryByRole("menuitem", { name: "Todo" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Select all/ })).toBeNull();
     expect(screen.queryByRole("menu", { name: "Selected: 1" })).toBeNull();
   });
 });
