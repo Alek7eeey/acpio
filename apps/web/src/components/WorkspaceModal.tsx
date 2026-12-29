@@ -116,8 +116,16 @@ export function WorkspaceModal({
         style={!fullscreen && size ? { width: size.w, height: size.h, maxHeight: size.h } : undefined}
       >
         <div className={styles.head}>
-          <span className={styles.title} title={cwd}>
-            {t("boardWs.workspace")} · {cwd.split(/[\\/]/).filter(Boolean).pop()}
+          <span className={styles.headMark} data-off={ws && !ws.enabled ? "" : undefined} aria-hidden>
+            ◈
+          </span>
+          <span className={styles.headText}>
+            <span className={styles.title} title={cwd}>
+              {cwd.split(/[\\/]/).filter(Boolean).pop() || cwd}
+            </span>
+            <span className={styles.subtitle} title={cwd}>
+              {t("boardWs.workspace")} · {cwd}
+            </span>
           </span>
           <button
             type="button"
@@ -239,64 +247,104 @@ function GeneralTab({ ws, onSaved }: { ws: WorkspaceDto; onSaved: () => Promise<
     }
   };
 
+  const dirty =
+    enabled !== ws.enabled ||
+    description !== ws.description ||
+    canCreate !== ws.canCreateTasks ||
+    maxTasks !== (ws.maxActiveTasks == null ? "" : String(ws.maxActiveTasks)) ||
+    maxChats !== (ws.maxChildChats == null ? "" : String(ws.maxChildChats)) ||
+    portFrom !== String(ws.portFrom) ||
+    portTo !== String(ws.portTo) ||
+    portsPerTask !== String(ws.portsPerTask);
+
   return (
     <div className={styles.col}>
-      <label className={styles.check}>
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        {t("boardWs.enabled")}
-      </label>
-      <p className={styles.note}>{t("boardWs.enabledHint")}</p>
-      <label className={styles.field}>
-        <span>{t("boardWs.description")}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        className={styles.enableCard}
+        data-on={enabled || undefined}
+        onClick={() => setEnabled((v) => !v)}
+      >
+        <span className={styles.enableBody}>
+          <span className={styles.enableTitle}>
+            {t(enabled ? "boardWs.enabled" : "boardWs.workspaceOff")}
+          </span>
+          <span className={styles.enableHint}>{t("boardWs.enabledHint")}</span>
+        </span>
+        <span className={styles.enableTrack} aria-hidden>
+          <span className={styles.enableKnob} />
+        </span>
+      </button>
+
+      <section className={styles.panel}>
+        <div className={styles.panelHead}>
+          <span className={styles.panelTitle}>{t("boardWs.description")}</span>
+          <span className={styles.filePill}>.acpio/workspace.md</span>
+        </div>
         <textarea
           className={styles.desc}
-          rows={12}
+          rows={9}
+          aria-label={t("boardWs.description")}
           placeholder={t("boardWs.descriptionHint")}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
-      </label>
-      <p className={styles.note}>{t("boardWs.descriptionFile")}</p>
-      <label className={styles.field}>
-        <span>{t("boardWs.portsRange")}</span>
-        <span className={styles.portsRow}>
-          <input value={portFrom} inputMode="numeric" onChange={(e) => setPortFrom(e.target.value)} />
-          <span>–</span>
-          <input value={portTo} inputMode="numeric" onChange={(e) => setPortTo(e.target.value)} />
-          <span>{t("boardWs.portsPerTask")}</span>
-          <input value={portsPerTask} inputMode="numeric" onChange={(e) => setPortsPerTask(e.target.value)} />
-        </span>
-      </label>
-      <label className={styles.check}>
-        <input type="checkbox" checked={canCreate} onChange={(e) => setCanCreate(e.target.checked)} />
-        {t("boardWs.canCreateTasks")}
-      </label>
-      <div className={styles.numRow}>
+        <p className={styles.panelHint}>{t("boardWs.descriptionFile")}</p>
+      </section>
+
+      <section className={styles.panel}>
+        <div className={styles.panelHead}>
+          <span className={styles.panelTitle}>{t("boardWs.limits")}</span>
+        </div>
         <label className={styles.field}>
-          <span>{t("boardWs.maxActiveTasks")}</span>
-          <input
-            className={styles.num}
-            value={maxTasks}
-            inputMode="numeric"
-            onChange={(e) => setMaxTasks(e.target.value)}
-          />
+          <span>{t("boardWs.portsRange")}</span>
+          <span className={styles.portsRow}>
+            <input value={portFrom} inputMode="numeric" onChange={(e) => setPortFrom(e.target.value)} />
+            <span>–</span>
+            <input value={portTo} inputMode="numeric" onChange={(e) => setPortTo(e.target.value)} />
+            <span>{t("boardWs.portsPerTask")}</span>
+            <input value={portsPerTask} inputMode="numeric" onChange={(e) => setPortsPerTask(e.target.value)} />
+          </span>
         </label>
-        <label className={styles.field}>
-          <span>{t("boardWs.maxChildChats")}</span>
-          <input
-            className={styles.num}
-            value={maxChats}
-            inputMode="numeric"
-            onChange={(e) => setMaxChats(e.target.value)}
-          />
+        <label className={styles.check}>
+          <input type="checkbox" checked={canCreate} onChange={(e) => setCanCreate(e.target.checked)} />
+          {t("boardWs.canCreateTasks")}
         </label>
-      </div>
-      <div className={styles.row}>
+        <div className={styles.numRow}>
+          <label className={styles.field}>
+            <span>{t("boardWs.maxActiveTasks")}</span>
+            <input
+              className={styles.num}
+              value={maxTasks}
+              inputMode="numeric"
+              onChange={(e) => setMaxTasks(e.target.value)}
+            />
+          </label>
+          <label className={styles.field}>
+            <span>{t("boardWs.maxChildChats")}</span>
+            <input
+              className={styles.num}
+              value={maxChats}
+              inputMode="numeric"
+              onChange={(e) => setMaxChats(e.target.value)}
+            />
+          </label>
+        </div>
+      </section>
+
+      <div className={styles.saveBar}>
+        {error ? (
+          <span className={styles.saveError}>{error}</span>
+        ) : dirty ? (
+          <span className={styles.saveNote}>{t("boardWs.unsaved")}</span>
+        ) : saved ? (
+          <span className={styles.saveNote}>{t("boardWs.saved")}</span>
+        ) : null}
         <button type="button" className={styles.primary} onClick={() => void save()}>
           {t("common.save")}
         </button>
-        {saved && <span className={styles.note}>{t("boardWs.saved")}</span>}
-        {error && <span className={styles.note}>{error}</span>}
       </div>
     </div>
   );
