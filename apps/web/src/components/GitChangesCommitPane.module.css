@@ -133,11 +133,16 @@
 }
 
 .outgoingRow {
-  padding: 5px 8px 5px 4px;
+  /* The chevron and the hash take the section header's columns: 12px is that
+     header's chevron (8px head padding + 4px toggle padding), 30px its title. */
+  padding: 5px 10px 5px 12px;
+  min-height: 28px;
 }
 
 .outgoingFile {
-  padding: 4px 10px 4px 26px;
+  /* One indent under the subject, level with the file names of the changes tree. */
+  padding: 4px 10px 4px 38px;
+  min-height: 26px;
 }
 
 .outgoingRow:hover,
