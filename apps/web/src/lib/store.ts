@@ -1016,14 +1016,13 @@ function sessionHasActiveTurnParts(messages: MessageDto[]) {
   return false;
 }
 
+/** True while the Stop this tab pressed still stands over `sessionId`: the halted
+ *  turn's late frames and parts are its own. A chat this tab never prompted in
+ *  carries the mark `0` (`cancelPrompt`), so no global epoch enters here: an
+ *  epoch from another chat said "cancelled" about the wrong turn. */
 function turnCancelledForSession(state: AppState, sessionId: string) {
-  const cancelled =
-    state.cancelledPromptEpochBySession?.[sessionId] ??
-    (state.activeSession?.id === sessionId ? state.cancelledPromptEpoch : -2);
-  const epoch =
-    state.promptEpochBySession?.[sessionId] ??
-    (state.activeSession?.id === sessionId ? state.promptEpoch : 0);
-  return cancelled === epoch && epoch !== 0;
+  const cancelled = state.cancelledPromptEpochBySession?.[sessionId];
+  return cancelled !== undefined && cancelled === (state.promptEpochBySession?.[sessionId] ?? 0);
 }
 
 /**
@@ -1036,6 +1035,21 @@ function turnCancelledForSession(state: AppState, sessionId: string) {
  * this tab never saw start is a late chunk of the turn that was stopped.
  */
 const messagesAfterCancel = new Map<string, Set<string>>();
+
+/** The halt belonged to the turn it stopped: a new turn's user message makes
+ *  the chat ordinary again — whoever started it. */
+function clearCancelledEpoch(
+  sessionId: string,
+  get: () => AppState,
+  set: (partial: Partial<AppState>) => void,
+) {
+  const current = get().cancelledPromptEpochBySession;
+  if (!(sessionId in current)) return;
+  const next = { ...current };
+  delete next[sessionId];
+  set({ cancelledPromptEpochBySession: next });
+  messagesAfterCancel.delete(sessionId);
+}
 
 /**
  * Messages an edit cut away, per session.
@@ -1143,9 +1157,11 @@ function confirmServerBusy(sessionId: string, status: "running" | "waiting") {
  * the delayed-idle timer, and stamp the terminal status on the tree row and the
  * pane alike. Anything left behind keeps Stop on screen and funnels every new
  * prompt into the queue instead of sending it, and only a reload clears it —
- * the counters live in memory.
+ * the counters live in memory. The freed slot also hands over what the reader
+ * queued behind the turn (`handOver` off for a prompt that never left: its text
+ * is back in the queue precisely because the server was unreachable).
  */
-function releaseClientBusy(sessionId: string, status: SessionStatus) {
+function releaseClientBusy(sessionId: string, status: SessionStatus, handOver = true) {
   clearDelayedIdle(sessionId);
   serverConfirmedBusy.delete(sessionId);
   const state = useAppStore.getState();
@@ -1157,23 +1173,28 @@ function releaseClientBusy(sessionId: string, status: SessionStatus) {
     (row !== undefined && row.status !== status);
   // A warm `session.updated` echo already carries the terminal status; writing
   // the same values back would rebuild the tree array on every one of them.
-  if (!stale) return;
-  useAppStore.setState((current) => {
-    const inflightBySession = { ...current.inflightBySession, [sessionId]: 0 };
-    const patch: Partial<AppState> = {
-      inflightBySession,
-      inflight: Object.values(inflightBySession).reduce((a, b) => a + b, 0),
-      sessions: current.sessions.map((s) => (s.id === sessionId ? { ...s, status } : s)),
-    };
-    if (current.activeSession?.id === sessionId && current.activeSession.status !== status) {
-      patch.activeSession = { ...current.activeSession, status };
-    }
-    const live = (current.sessionDetails ?? {})[sessionId];
-    if (live && live.status !== status) {
-      patch.sessionDetails = { ...current.sessionDetails, [sessionId]: { ...live, status } };
-    }
-    return patch;
-  });
+  if (stale) {
+    useAppStore.setState((current) => {
+      const inflightBySession = { ...current.inflightBySession, [sessionId]: 0 };
+      const patch: Partial<AppState> = {
+        inflightBySession,
+        inflight: Object.values(inflightBySession).reduce((a, b) => a + b, 0),
+        sessions: current.sessions.map((s) => (s.id === sessionId ? { ...s, status } : s)),
+      };
+      if (current.activeSession?.id === sessionId && current.activeSession.status !== status) {
+        patch.activeSession = { ...current.activeSession, status };
+      }
+      const live = (current.sessionDetails ?? {})[sessionId];
+      if (live && live.status !== status) {
+        patch.sessionDetails = { ...current.sessionDetails, [sessionId]: { ...live, status } };
+      }
+      return patch;
+    });
+  }
+  // The slot is free, whichever path settled the chat (a WS frame, a delayed
+  // idle, a status probe): the request the reader left behind this turn goes
+  // over. Hanging that on one caller kept it queued until a reload.
+  if (handOver) void useAppStore.getState().drainPromptQueue();
 }
 
 /** Ask the server process whether a turn is still live for this chat and adopt that
@@ -1796,12 +1817,18 @@ function reconcileFinishedTurn(
   sessionId: string,
   get: () => AppState,
   set: (partial: Partial<AppState>) => void,
+  turnEpoch?: number,
 ) {
-  const epoch = get().promptEpochBySession?.[sessionId] ?? get().promptEpoch;
+  const epoch = turnEpoch ?? get().promptEpochBySession?.[sessionId];
   window.setTimeout(() => {
     void api
       .getSession(sessionId)
       .then((detail) => {
+        // Hold off once a newer prompt owns the chat — that turn is busy for
+        // real, and this answer describes the one before it: writing its thread
+        // and dropping its aliases would take the live turn's busy marker with
+        // it, leaving the chat frozen on `running` with no frame left to end it.
+        if (get().promptEpochBySession?.[sessionId] !== epoch) return;
         const state = get();
         const current = liveDetail(state, sessionId);
         if (current) {
@@ -1810,9 +1837,7 @@ function reconcileFinishedTurn(
         }
         // The row gets the last word: a thread whose parts still look live after
         // the turn ended never leaves the idle timer's bail-out, so this fetch is
-        // the only thing left that can unlock the composer. Hold off once a newer
-        // prompt owns the chat — that turn is busy for real.
-        if ((get().promptEpochBySession?.[sessionId] ?? get().promptEpoch) !== epoch) return;
+        // the only thing left that can unlock the composer.
         if (
           detail.status === "idle" ||
           detail.status === "error" ||
@@ -3865,8 +3890,10 @@ export const useAppStore = create<AppState>((set, get) => ({
           inflight: Object.values(inflightBySession).reduce((a, b) => a + b, 0),
         });
         // The server confirmed a turn of its own — leave it on screen, its own
-        // frames settle it. Otherwise the "running" was ours alone.
-        if (!serverConfirmedBusy.has(sid)) releaseClientBusy(sid, "idle");
+        // frames settle it. Otherwise the "running" was ours alone. Nothing was
+        // handed over: the text is back in the queue precisely because the
+        // server was unreachable, and retrying it here would only spin.
+        if (!serverConfirmedBusy.has(sid)) releaseClientBusy(sid, "idle", false);
       } else {
         set({ inflight: Math.max(0, get().inflight - 1) });
       }
@@ -4316,7 +4343,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           : p,
       ),
     }));
-    const epoch = state.promptEpochBySession?.[id] ?? state.promptEpoch;
+    const epoch = state.promptEpochBySession?.[id] ?? 0;
     const inflightBySession = { ...state.inflightBySession, [id]: 0 };
     clearDelayedIdle(id);
     messagesAfterCancel.delete(id);
@@ -4526,11 +4553,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return;
       }
       // After Stop, don't let a late "running"/"waiting" event revive the stream UI.
-      const cancelled =
-        (state.cancelledPromptEpochBySession?.[event.sessionId] ??
-          (state.activeSession?.id === event.sessionId ? state.cancelledPromptEpoch : -1)) ===
-        (state.promptEpochBySession?.[event.sessionId] ??
-          (state.activeSession?.id === event.sessionId ? state.promptEpoch : 0));
+      const cancelled = turnCancelledForSession(state, event.sessionId);
       let session =
         cancelled && (event.session.status === "running" || event.session.status === "waiting")
           ? { ...event.session, status: "idle" as const }
@@ -4552,9 +4575,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         listedBefore?.status === "running" ||
         listedBefore?.status === "waiting" ||
         (listedBefore === undefined && serverConfirmedBusy.has(event.sessionId));
-      const turnStillOpen =
-        state.activeSession?.id === event.sessionId &&
-        state.promptEpoch !== state.cancelledPromptEpoch;
+      const turnStillOpen = state.activeSession?.id === event.sessionId && !cancelled;
       if (
         session.status === "idle" &&
         clientBusy &&
@@ -4755,7 +4776,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (Object.keys(patch).length) set(patch);
       if (sessionsChanged) {
         queueMicrotask(() => {
-          set({ sessions: nextSessions });
+          // The release below hands the queued request over on this very frame
+          // and that prompt stamps the row `running` again: a snapshot taken
+          // before it must not put the finished turn's status back.
+          set((current) => ({
+            sessions: nextSessions.map((snapshot) => {
+              const live = current.sessions.find((s) => s.id === snapshot.id);
+              return live && live.status !== snapshot.status
+                ? { ...snapshot, status: live.status }
+                : snapshot;
+            }),
+          }));
         });
       }
 
@@ -4765,26 +4796,23 @@ export const useAppStore = create<AppState>((set, get) => ({
           session.status === "closed") &&
         !cancelled;
       if (settled) {
+        // Stamped before the release: the release hands the queue over, and that
+        // prompt is a new turn whose epoch must not pass for this frame's.
+        const turnEpoch = get().promptEpochBySession?.[event.sessionId];
         const hadInflight = (get().inflightBySession?.[event.sessionId] ?? 0) > 0;
         // The tree row is no witness for this: board tasks have no row at all
         // (`listSessions` skips them) and a list refresh can land between the DB
         // write and this frame. Tying the release to `wasBusy` left `inflight`
         // above zero — Stop on screen, every new prompt queued instead of sent —
         // until a reload wiped the counter.
+        // The release also hands the queued request over — for every chat, not
+        // only the ones with a pane: a board task's turn has none either.
         releaseClientBusy(event.sessionId, session.status);
         // A few ACP adapters finish their RPC before the final WS part has
         // crossed the proxy. Reconcile only after a real in-flight turn goes
         // idle — not on every warm/open session.updated.
-        if (wasBusy || hadInflight || boardTaskWasBusy) {
-          // The pane holds the thread to reconcile; a board task has none.
-          if (liveDetail(get(), event.sessionId)) {
-            reconcileFinishedTurn(event.sessionId, get, set);
-          }
-          // The queue, though, belongs to every chat. Gating this on a pane left
-          // a message queued behind a board task's turn waiting for a reload:
-          // that task is never a pane, so its own end of turn could not hand the
-          // message over.
-          void get().drainPromptQueue();
+        if ((wasBusy || hadInflight || boardTaskWasBusy) && liveDetail(get(), event.sessionId)) {
+          reconcileFinishedTurn(event.sessionId, get, set, turnEpoch);
         }
       }
       return;
@@ -4813,6 +4841,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (event.type === "message.created") {
       noteMessageAfterCancel(state, event.sessionId, event.message.id);
+      // A user message is a new turn — started in another tab, by the board or by
+      // the orchestrator. The halt belonged to the turn it stopped: kept, it
+      // made this chat deaf to the new one (its frames dropped, its parts cut)
+      // and the queue behind it waited for a reload. The terminal frames of the
+      // Stop itself cannot end it — the server sends two of them for one cancel.
+      if (event.message.role === "user" && turnCancelledForSession(state, event.sessionId)) {
+        clearCancelledEpoch(event.sessionId, get, set);
+      }
       // Only user messages stamp tree activity / order. Assistant bubbles during
       // a turn must not reshuffle the sidebar; open/warm never creates users.
       const stampActivity = event.message.role === "user";
