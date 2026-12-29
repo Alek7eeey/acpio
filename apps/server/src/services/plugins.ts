@@ -82,20 +82,11 @@ const SHIPPED_PLUGINS: ReadonlyArray<{ id: string; version: string; module: stri
 const CONTRIBUTION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 /** A plugin id names a cache folder and rides every `plugin:<id>:…` id. */
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-/**
- * Contract major this host speaks. A manifest entry names the one it needs;
- * a plugin built for another major is refused with a plain error instead of
- * failing somewhere inside the import.
- */
-export const PLUGIN_API = 1;
 
 const entrySchema = z.object({
   id: z.string().regex(PLUGIN_ID_RE),
   version: z.string().min(1).max(64).optional(),
   enabled: z.boolean().optional(),
-  api: z.number().int().positive().optional(),
-  /** Bundle hash `acpio-plugin pack` pins; absent = take whatever is served. */
-  hash: z.string().regex(/^[0-9a-f]{8}$/).optional(),
   server: z
     .union([z.string().min(1).max(2_000), z.object({ url: z.string().min(1).max(2_000) })])
     .optional(),
@@ -115,10 +106,6 @@ export interface PluginManifestEntry {
   id: string;
   version: string;
   enabled: boolean;
-  /** Plugin API major the entry asks for; a manifest without one means 1. */
-  api: number;
-  /** Pinned bundle hash; null = no pin. */
-  hash: string | null;
   /** `server` as written; resolved against the manifest when it is loaded. */
   server: string | null;
   config: Record<string, unknown>;
@@ -334,8 +321,6 @@ function ownPluginEntries(settings: AppSettings): PluginManifestEntry[] {
     id: String(row.id ?? "").trim().toLowerCase(),
     version: row.version?.trim() || "0.0.0",
     enabled: row.enabled !== false,
-    api: PLUGIN_API,
-    hash: null,
     server: row.server?.trim() || null,
     config: row.config ?? {},
   }));
@@ -472,7 +457,7 @@ function parseEntries(rows: unknown[]): { entries: PluginManifestEntry[]; warnin
       warnings.push(`plugins[${index}]: ${parsed.error.issues[0]?.message ?? "invalid entry"}`);
       return;
     }
-    const { id, version, enabled, api, hash, server, config } = parsed.data;
+    const { id, version, enabled, server, config } = parsed.data;
     if (seen.has(id)) {
       warnings.push(`plugins[${index}]: duplicate id "${id}"`);
       return;
@@ -482,8 +467,6 @@ function parseEntries(rows: unknown[]): { entries: PluginManifestEntry[]; warnin
       id,
       version: version ?? "0.0.0",
       enabled: enabled ?? true,
-      api: api ?? PLUGIN_API,
-      hash: hash ?? null,
       server: typeof server === "string" ? server : (server?.url ?? null),
       config: config ?? {},
     });
@@ -573,13 +556,9 @@ export async function cachePluginBundle(
   id: string,
   version: string,
   source: ResolvedPluginSource,
-  expectedHash: string | null = null,
 ): Promise<string> {
   const bytes = await readBundleBytes(source);
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
-  if (expectedHash && expectedHash !== hash) {
-    throw new Error(`bundle hash ${hash} does not match the manifest's ${expectedHash}`);
-  }
   const dir = path.join(PLUGINS_DIR, id, `${safeVersion(version)}-${hash}`);
   const file = path.join(dir, "server.js");
   if (await exists(file)) return file;
@@ -870,15 +849,7 @@ export async function loadPlugins(): Promise<void> {
   // off without a setting of its own.
   wanted.push(
     ...SHIPPED_PLUGINS.map((plugin) => ({
-      entry: {
-        id: plugin.id,
-        version: plugin.version,
-        enabled: true,
-        api: PLUGIN_API,
-        hash: null,
-        server: null,
-        config: {},
-      },
+      entry: { id: plugin.id, version: plugin.version, enabled: true, server: null, config: {} },
       base: null,
       shipped: plugin.module,
     })),
@@ -920,20 +891,6 @@ export async function loadPlugins(): Promise<void> {
       });
       continue;
     }
-    if (entry.api !== PLUGIN_API) {
-      plugins.push({
-        id: entry.id,
-        version: entry.version,
-        enabled: true,
-        status: "failed",
-        error: `needs plugin API ${entry.api}, this acpio speaks ${PLUGIN_API}`,
-        mcpServerCount: 0,
-        modelProviderCount: 0,
-        skillCount: 0,
-        ...(shipped ? { shipped: true } : {}),
-      });
-      continue;
-    }
     if (!entry.server && !shipped) {
       plugins.push({
         id: entry.id,
@@ -965,7 +922,7 @@ export async function loadPlugins(): Promise<void> {
           base,
         });
         if (!resolved) throw new Error("empty server entry");
-        const file = await cachePluginBundle(entry.id, entry.version, resolved, entry.hash);
+        const file = await cachePluginBundle(entry.id, entry.version, resolved);
         target = pathToFileURL(file).href;
         dir = path.dirname(file);
         // A skill folder ships next to the bundle in the source, not in the cache.

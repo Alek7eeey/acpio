@@ -41,7 +41,6 @@ Chat with streamed reasoning, tool calls and subagents, settings, META-style lig
 - [Screenshots](#screenshots)
 - [Harnesses](#harnesses)
 - [Boards](#boards)
-- [Plugins](#plugins)
 - [Phone and VPN](#phone-and-vpn)
 - [Tests](#tests)
 - [Architecture](#architecture)
@@ -202,8 +201,7 @@ CLI fields. If a chat seems stuck — press **Stop** and send again.
   executable and its arguments, and it behaves like a bundled harness.
 
 Docs: [docs/usage.md](docs/usage.md) — harnesses, boards and plugins ·
-[docs/adapters.md](docs/adapters.md) — writing a harness plugin ·
-[docs/plugins.md](docs/plugins.md) — writing a plugin.
+[docs/adapters.md](docs/adapters.md) — writing a harness plugin.
 The core is harness-agnostic: a harness is a `packages/adapter-*` plugin registered in
 `apps/server/src/adapters/registry.ts`, and the UI builds its provider list, CLI fields and
 models from `GET /api/adapters`.
@@ -218,24 +216,6 @@ turn. A card's lane follows the session: a task never started sits in **Todo**, 
 in **In Progress**, and a finished turn, a waiting question or a failed turn in **Wait**,
 where **Mark done** / **Reopen** move it by hand. Board tasks stay out of the chat tree, and
 deleting a board deletes its tasks. Details: [docs/usage.md](docs/usage.md#kanban-boards).
-
-## Plugins
-
-A plugin extends acpio itself. It is an ESM bundle that adds **MCP tools** the model calls
-(acpio serves them to every harness alike), an OpenAI-compatible **model provider** — the
-user pastes only a key — or a folder of **skills**. **Settings → Plugins** points at the
-plugin manifest (`acpio-plugins.json`, a local path or URL) or adds one plugin by hand; the
-source is read at boot, so a new version applies after a restart.
-
-```bash
-npx @acpio/plugin-cli init my-plugin   # template: bundle, manifest, AGENTS.md
-cd my-plugin && npm install && npm run build && npm run pack
-```
-
-Point acpio at the folder's `acpio-plugins.json`, press **Check**, restart the server — the
-tool shows up in a chat as `mcp__demo_greet`. Plugins are trusted code: they run inside
-the acpio server with its full access, so only load bundles you would run yourself. Guide:
-[docs/plugins.md](docs/plugins.md) · [по-русски](docs/plugins-ru.md).
 
 ## Phone and VPN
 

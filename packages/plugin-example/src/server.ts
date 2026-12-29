@@ -1,9 +1,8 @@
 /**
- * Example acpio plugin — the fuller sample next to the `acpio-plugin init`
- * template (`packages/plugin-cli/src/templates/plugin`). Keep it one file: `tsc`
- * then emits `dist/server.js` with no imports left, which is what the host needs
- * (the cache directory has no node_modules, so a bundle that still imports its
- * own dependencies cannot be loaded).
+ * Example acpio plugin — also the seed of the future `acpio-plugin init`
+ * template. Keep it one file: `tsc` then emits `dist/server.js` with no imports
+ * left, which is what the host needs (the cache directory has no node_modules,
+ * so a bundle that still imports its own dependencies cannot be loaded).
  */
 import type {
   JsonObject,
