@@ -18,6 +18,8 @@ const goodEntry = (id: string, server: string | null) => ({
   id,
   version: "1.2.3",
   enabled: true,
+  api: 1,
+  hash: null,
   server,
   config: {},
 });
@@ -54,13 +56,43 @@ describe("readManifest", () => {
         id: "good",
         version: "1.0.0",
         enabled: true,
+        api: 1,
+        hash: null,
         server: "./dist/server.js",
         config: {},
       },
-      { id: "no-server", version: "0.0.0", enabled: true, server: null, config: {} },
+      {
+        id: "no-server",
+        version: "0.0.0",
+        enabled: true,
+        api: 1,
+        hash: null,
+        server: null,
+        config: {},
+      },
     ]);
     expect(read.warnings).toHaveLength(2);
     expect(read.staleAt).toBeUndefined();
+  });
+
+  it("keeps the api major and the pinned hash a manifest names", async () => {
+    const file = path.join(dir, "pinned.json");
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        plugins: [{ id: "pinned", server: "./x.js", api: 2, hash: "0123abcd" }],
+      }),
+    );
+    const read = await plugins.readManifest({ kind: "path", path: file });
+    expect(read.entries[0]).toMatchObject({ api: 2, hash: "0123abcd" });
+    // A hash that is not eight hex characters is a bad row, not a silent pass.
+    await fs.writeFile(
+      file,
+      JSON.stringify({ plugins: [{ id: "bad", server: "./x.js", hash: "xyz" }] }),
+    );
+    const bad = await plugins.readManifest({ kind: "path", path: file });
+    expect(bad.entries).toEqual([]);
+    expect(bad.warnings.join(" ")).toContain("plugins[0]");
   });
 
   it("falls back to the cached manifest when the source is gone", async () => {
@@ -113,6 +145,14 @@ describe("cachePluginBundle", () => {
 
     expect(second).not.toBe(first);
     await expect(fs.readFile(second, "utf8")).resolves.toContain("// edited");
+  });
+
+  it("refuses a bundle whose bytes are not the ones the manifest pinned", async () => {
+    const source = path.join(dir, "pinned-server.js");
+    await fs.writeFile(source, bundle);
+    await expect(
+      plugins.cachePluginBundle("fixture", "1.0.0", { kind: "path", path: source }, "deadbeef"),
+    ).rejects.toThrow(/does not match the manifest/);
   });
 
   it("leaves no temp folder behind", async () => {
@@ -170,6 +210,31 @@ describe("loadPlugins", () => {
     expect(
       plugins.pluginMcpServers({ mcpBuiltinDisabledIds: ["plugin:e2e:s"] } as never)[0].enabled,
     ).toBe(false);
+  });
+
+  it("refuses a plugin built for another contract major, by name", async () => {
+    const { updateSettings } = await import("./settings.js");
+    const folder = path.join(dir, "api-major");
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(
+      path.join(folder, "server.js"),
+      `export default () => ({ id: "future", extensions: [] });\n`,
+    );
+    const config = path.join(folder, "config.json");
+    await fs.writeFile(
+      config,
+      JSON.stringify({
+        plugins: [{ id: "future", version: "1.0.0", api: 2, server: "./server.js" }],
+      }),
+    );
+    await updateSettings({ pluginsConfig: config, pluginEntries: [] });
+
+    await plugins.loadPlugins();
+
+    const state = await plugins.pluginsState();
+    expect((await own()).map((p) => [p.id, p.status, p.error])).toEqual([
+      ["future", "failed", `needs plugin API 2, this acpio speaks ${plugins.PLUGIN_API}`],
+    ]);
   });
 
   it("hands the skill folders a plugin ships, with the rules its skills word", async () => {

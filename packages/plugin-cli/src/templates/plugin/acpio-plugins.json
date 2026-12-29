@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "__PLUGIN_ID__",
+      "version": "0.1.0",
+      "api": 1,
+      "server": "./dist/server.js",
+      "config": {}
+    }
+  ]
+}
