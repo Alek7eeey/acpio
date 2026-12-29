@@ -116,16 +116,8 @@ export function WorkspaceModal({
         style={!fullscreen && size ? { width: size.w, height: size.h, maxHeight: size.h } : undefined}
       >
         <div className={styles.head}>
-          <span className={styles.headMark} data-off={ws && !ws.enabled ? "" : undefined} aria-hidden>
-            ◈
-          </span>
-          <span className={styles.headText}>
-            <span className={styles.title} title={cwd}>
-              {cwd.split(/[\\/]/).filter(Boolean).pop() || cwd}
-            </span>
-            <span className={styles.subtitle} title={cwd}>
-              {t("boardWs.workspace")} · {cwd}
-            </span>
+          <span className={styles.title} title={cwd}>
+            {t("boardWs.workspace")} · {cwd.split(/[\\/]/).filter(Boolean).pop()}
           </span>
           <button
             type="button"
