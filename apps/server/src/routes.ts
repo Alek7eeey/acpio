@@ -3023,7 +3023,7 @@ export async function registerRoutes(app: FastifyInstance) {
     }
     const detail = await getSessionDetail(id);
     if (!detail) return reply.code(404).send({ error: "Not found" });
-    const filePath = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(detail.cwd, raw);
+    const filePath = boardWs.resolveChatPath(detail.cwd, raw);
     try {
       if (!(await fsp.stat(filePath)).isFile()) throw new Error("not a file");
     } catch {

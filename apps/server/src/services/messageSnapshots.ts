@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { IMAGE_MIME } from "./imageTypes.js";
 import { ATTACH_DIR } from "./attachmentUpload.js";
+import { resolveChatPath } from "./boardWorkspaces.js";
 
 /** Folder under a chat's attachment dir where the pictures of one message live. */
 export const SNAPSHOT_DIR = "snapshots";
@@ -40,7 +41,7 @@ export async function pictureFailure(
   file: string,
   cwd: string,
 ): Promise<"missing" | "notImage" | null> {
-  const source = path.isAbsolute(file) ? path.resolve(file) : path.resolve(cwd, file);
+  const source = resolveChatPath(cwd, file);
   // Read from disk before judging the name: a file that is gone is the more
   // exact answer, and `notes.txt` that was never written is both.
   let isFile = true;
@@ -167,7 +168,7 @@ export async function snapshotMessageImages(input: {
     const ref = refs[i]!;
     const local = localPathOf(ref[2] ?? "");
     if (!local) continue;
-    const source = path.isAbsolute(local) ? path.resolve(local) : path.resolve(cwd, local);
+    const source = resolveChatPath(cwd, local);
     // Already a copy — the second pass over the same answer changes nothing.
     if (source.startsWith(keptRoot + path.sep)) continue;
     const ext = path.extname(source).slice(1).toLowerCase();

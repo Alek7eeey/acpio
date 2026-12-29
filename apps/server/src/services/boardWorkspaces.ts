@@ -117,6 +117,23 @@ export function contextRelPath(cwd: string, taskId: string): string {
   return cwd && fs.existsSync(workspaceMdPath(cwd)) ? `.acpio/tasks/${taskId}` : ".acpio/context";
 }
 
+/**
+ * A path a chat names, resolved in the chat's folder — with `.acpio/tasks/<id>`
+ * followed into the task's context folder when that link is already gone.
+ *
+ * Closing a task drops the lead chat's link (see `closeTask`) while the context
+ * folder stays, and the orchestrator writes its final answer right after the
+ * close still naming the link: the picture behind it has to resolve.
+ */
+export function resolveChatPath(cwd: string, raw: string): string {
+  if (path.isAbsolute(raw)) return path.resolve(raw);
+  const direct = path.resolve(cwd, raw);
+  const link = /^\.acpio[\\/]tasks[\\/]([^\\/]+)(?:[\\/](.*))?$/.exec(raw);
+  const id = link?.[1];
+  if (!id || id === "." || id === ".." || fs.existsSync(direct)) return direct;
+  return path.join(contextDirFor(id), link?.[2] ?? "");
+}
+
 /** Point the chat's folder at the task's context folder (see `contextRelPath`).
  *  In a clone (the env folder is the repo root) the link is kept out of git. */
 export function linkContextDir(cwd: string, taskId: string): void {

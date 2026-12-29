@@ -1810,6 +1810,33 @@ describe("agent files in a chat", () => {
     expect(res.rawPayload).toEqual(PNG);
   });
 
+  // The orchestrator writes its final answer right after the task closes, still
+  // naming the `.acpio/tasks/<id>` link that close just dropped (chat 954404ab):
+  // the picture has to resolve into the task's context folder, or the answer
+  // shows a caption instead.
+  it("serves a picture named through a closed task's .acpio/tasks link", async () => {
+    const session = await seedAgentFileSession();
+    const prevRoot = process.env.ACPIO_TASK_CONTEXT_DIR;
+    process.env.ACPIO_TASK_CONTEXT_DIR = await newTempDir("acp-ctx-");
+    try {
+      const taskId = "954404ab-c7d0-4a00-a88a-3e8391ca0297";
+      const reports = path.join(process.env.ACPIO_TASK_CONTEXT_DIR, taskId, "reports");
+      await fsp.mkdir(reports, { recursive: true });
+      await fsp.writeFile(path.join(reports, "shot.png"), PNG);
+
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/sessions/${session.id}/file?path=${encodeURIComponent(`.acpio/tasks/${taskId}/reports/shot.png`)}&inline=1`,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toBe("image/png");
+      expect(res.rawPayload).toEqual(PNG);
+    } finally {
+      if (prevRoot === undefined) delete process.env.ACPIO_TASK_CONTEXT_DIR;
+      else process.env.ACPIO_TASK_CONTEXT_DIR = prevRoot;
+    }
+  });
+
   it("serves a PDF inline, which is what the file viewer asks for", async () => {
     const session = await seedAgentFileSession();
     const pdf = Buffer.from("%PDF-1.4\n%%EOF\n", "latin1");

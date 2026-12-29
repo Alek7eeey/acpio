@@ -166,6 +166,27 @@ describe("brokenPictures", () => {
     ]);
   });
 
+  // Closing a task drops the lead chat's `.acpio/tasks/<id>` link while the
+  // context folder stays; an answer written right after the close still names
+  // the link (chat 954404ab), and its picture is found there.
+  it("follows a closed task's .acpio/tasks link into its context folder", async () => {
+    const cwd = await tempDir();
+    const prevRoot = process.env.ACPIO_TASK_CONTEXT_DIR;
+    process.env.ACPIO_TASK_CONTEXT_DIR = path.join(await tempDir(), "task-context");
+    try {
+      const taskId = "954404ab-c7d0-4a00-a88a-3e8391ca0297";
+      const reports = path.join(process.env.ACPIO_TASK_CONTEXT_DIR, taskId, "reports");
+      await mkdir(reports, { recursive: true });
+      await writeFile(path.join(reports, "shot.png"), "пиксели");
+      expect(
+        await brokenPictures(`![снимок](.acpio/tasks/${taskId}/reports/shot.png)`, cwd),
+      ).toEqual([]);
+    } finally {
+      if (prevRoot === undefined) delete process.env.ACPIO_TASK_CONTEXT_DIR;
+      else process.env.ACPIO_TASK_CONTEXT_DIR = prevRoot;
+    }
+  });
+
   it("says nothing about markdown the answer only talks about", async () => {
     const cwd = await tempDir();
     // A fenced example and an inline span: the reader sees code, not a caption.
