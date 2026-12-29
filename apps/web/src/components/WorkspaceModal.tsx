@@ -207,6 +207,7 @@ export function WorkspaceModal({
 
 function GeneralTab({ ws, onSaved }: { ws: WorkspaceDto; onSaved: () => Promise<void> | void }) {
   const t = useT();
+  const [enabled, setEnabled] = useState(ws.enabled);
   const [description, setDescription] = useState(ws.description);
   const [canCreate, setCanCreate] = useState(ws.canCreateTasks);
   const [maxTasks, setMaxTasks] = useState(ws.maxActiveTasks == null ? "" : String(ws.maxActiveTasks));
@@ -223,6 +224,7 @@ function GeneralTab({ ws, onSaved }: { ws: WorkspaceDto; onSaved: () => Promise<
     try {
       await api.updateWorkspace(ws.cwd, {
         description,
+        enabled,
         canCreateTasks: canCreate,
         maxActiveTasks: num(maxTasks),
         maxChildChats: num(maxChats),
@@ -239,6 +241,11 @@ function GeneralTab({ ws, onSaved }: { ws: WorkspaceDto; onSaved: () => Promise<
 
   return (
     <div className={styles.col}>
+      <label className={styles.check}>
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        {t("boardWs.enabled")}
+      </label>
+      <p className={styles.note}>{t("boardWs.enabledHint")}</p>
       <label className={styles.field}>
         <span>{t("boardWs.description")}</span>
         <textarea

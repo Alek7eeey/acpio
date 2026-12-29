@@ -25,6 +25,7 @@ import { ExportDialog } from "./ExportDialog";
 import { resolveAppHotkey } from "../lib/appHotkeys";
 import { McpFolderDialog } from "./McpFolderDialog";
 import { ShareLinkTip, useShareLinkTip } from "./ShareLinkTip";
+import { WorkspaceModal } from "./WorkspaceModal";
 import { chatLink } from "../lib/shareLink";
 import styles from "./AppShell.module.css";
 
@@ -412,7 +413,6 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const setFolderTag = useAppStore((s) => s.setFolderTag);
   const workspaces = useAppStore((s) => s.workspaces);
   const refreshWorkspaces = useAppStore((s) => s.refreshWorkspaces);
-  const setWorkspaceEnabled = useAppStore((s) => s.setWorkspaceEnabled);
 
   useEffect(() => {
     void refreshWorkspaces();
@@ -538,6 +538,7 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const [folderMenu, setFolderMenu] = useState<({ cwd: string } & TreeMenuAnchor) | null>(null);
   /** Folder whose per-folder MCP override dialog is open (null = closed). */
   const [mcpFolderCwd, setMcpFolderCwd] = useState<string | null>(null);
+  const [workspaceCwd, setWorkspaceCwd] = useState<string | null>(null);
   const folderMenuRef = useRef<HTMLDivElement>(null);
   /** Board row context menu + inline rename/delete confirm. */
   const [boardMenu, setBoardMenu] = useState<({ board: BoardDto } & TreeMenuAnchor) | null>(null);
@@ -2678,17 +2679,11 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
             </button>
             <button
               type="button"
-              role="menuitemcheckbox"
-              aria-checked={workspaceOf(folderMenu.cwd)?.enabled === true}
+              role="menuitem"
               onClick={() => {
                 const cwd = folderMenu.cwd;
-                const on = workspaceOf(cwd)?.enabled === true;
                 setFolderMenu(null);
-                void setWorkspaceEnabled(cwd, !on).catch((err) =>
-                  showToast(String((err as { message?: string })?.message ?? err), {
-                    tone: "danger",
-                  }),
-                );
+                setWorkspaceCwd(cwd);
               }}
             >
               <MenuIcon>
@@ -2700,7 +2695,7 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
                   fill={workspaceOf(folderMenu.cwd)?.enabled ? "currentColor" : "none"}
                 />
               </MenuIcon>
-              {t("chat.folderWorkspace")}
+              {t("boardWs.workspace")}
             </button>
             <button
               type="button"
@@ -3017,6 +3012,14 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
           />,
           document.body,
         )}
+
+      {workspaceCwd && (
+        <WorkspaceModal
+          cwd={workspaceCwd}
+          onClose={() => setWorkspaceCwd(null)}
+          onChanged={() => void refreshWorkspaces()}
+        />
+      )}
 
       <ShareLinkTip tip={shareTip} />
 

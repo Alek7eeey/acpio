@@ -347,12 +347,6 @@ export const ru = {
     boardAutoStart: "Запускать сразу",
     boardTaskStart: "С чем запускать задачу",
     boardFolderQueue: "Запускать задачи по очереди",
-    boardFolderWaitQueue: "Промпт из Wait — в очередь",
-    boardFolderWaitQueueHint:
-      "Промпт, написанный в карточке Wait, ждёт, пока в папке закончится текущая задача. Выключено — запускается сразу.",
-    boardPromptWillQueue: "Встанет в очередь — запустится, когда закончится текущая задача папки",
-    boardPromptStartsNow: "Запустится сразу — карточка уйдёт в Progress",
-    boardSendToQueue: "В очередь",
     boardQueuedPrompt: "В очереди",
     boardQueuedPromptRemove: "Убрать из очереди",
     boardTaskAgent: "Агент",

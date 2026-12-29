@@ -37,8 +37,6 @@ const board: BoardDto = {
   name: "Delivery",
   folders: ["/projects/app"],
   folderTags: {},
-  folderAutoRun: {},
-  folderWaitQueue: {},
   columns: [...defaultBoardColumns(), review],
   sortOrder: 0,
   createdAt: "2026-09-20T10:00:00.000Z",

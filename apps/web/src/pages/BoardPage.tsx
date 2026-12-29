@@ -72,7 +72,6 @@ import {
   mergeSlashCommands,
 } from "../lib/slashCommands";
 import { toggleBoardAutoStart, useBoardAutoStart } from "../lib/boardAutoStart";
-import { boardFolderHoldsWaitPrompt } from "../lib/boardFolderQueue";
 import { harnessLabel, isAgentUsable, pickCreateProvider } from "../lib/harness";
 import { useT } from "../lib/i18n";
 import { folderLabel } from "../lib/pathSegments";
@@ -1767,8 +1766,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const folderTags = board?.folderTags ?? {};
   /** Folders whose tasks run one after another, keyed by canonical cwd. */
   const folderAutoRun = board?.folderAutoRun;
-  /** Folders whose Wait prompts wait behind the folder's running task. */
-  const folderWaitQueue = board?.folderWaitQueue;
   const tasks = useAppStore((s) => s.boardSessions);
   const inflightBySession = useAppStore((s) => s.inflightBySession);
   const promptQueue = useAppStore((s) => s.promptQueue);
@@ -1811,7 +1808,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const setBoardFolders = useAppStore((s) => s.setBoardFolders);
   const setBoardFolderTag = useAppStore((s) => s.setBoardFolderTag);
   const setBoardFolderAutoRun = useAppStore((s) => s.setBoardFolderAutoRun);
-  const setBoardFolderWaitQueue = useAppStore((s) => s.setBoardFolderWaitQueue);
   const reorderBoardTasks = useAppStore((s) => s.reorderBoardTasks);
   const selectSession = useAppStore((s) => s.selectSession);
   const sendPrompt = useAppStore((s) => s.sendPrompt);
@@ -1860,7 +1856,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const [workspaceCwd, setWorkspaceCwd] = useState<string | null>(null);
   const workspaces = useAppStore((s) => s.workspaces);
   const refreshWorkspaces = useAppStore((s) => s.refreshWorkspaces);
-  const setWorkspaceEnabled = useAppStore((s) => s.setWorkspaceEnabled);
   useEffect(() => {
     void refreshWorkspaces();
   }, [refreshWorkspaces, boardId, board?.folders.length]);
@@ -3820,14 +3815,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     return workspaces.find((w) => canonicalCwd(w.cwd) === key);
   };
 
-  const toggleWorkspace = async (cwd: string) => {
-    try {
-      await setWorkspaceEnabled(cwd, workspaceOf(cwd)?.enabled !== true);
-    } catch (err) {
-      showToast(String((err as { message?: string })?.message ?? err), { tone: "danger" });
-    }
-  };
-
   const clearQueueTimer = () => {
     if (queueCloseTimer.current != null) {
       window.clearTimeout(queueCloseTimer.current);
@@ -3964,24 +3951,16 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   };
 
   /**
-   * Marker on a folder with a queue armed: the switches themselves live in the
-   * folder menu, this says at a glance which of them holds the queue.
+   * Marker on a folder with its task queue armed: the switch itself lives in
+   * the folder menu, this says at a glance that the queue is on.
    */
   const renderQueueBadge = (cwd: string) => {
-    const queue = folderAutoRun?.[cwd] === true;
-    const waitQueue = folderWaitQueue?.[cwd] === true;
-    if (!queue && !waitQueue) return null;
-    const title = [
-      queue ? t("chat.boardFolderQueue") : null,
-      waitQueue ? t("chat.boardFolderWaitQueue") : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    if (folderAutoRun?.[cwd] !== true) return null;
     return (
       <span
         className={styles.queueBadge}
-        title={title}
-        data-queue-badge={queue ? (waitQueue ? "both" : "tasks") : "wait"}
+        title={t("chat.boardFolderQueue")}
+        data-queue-badge="tasks"
         aria-hidden
       >
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
@@ -4099,15 +4078,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
     // With the headline taken by a refined title the first message is a second
     // block the board setting may drop; without a headline it *is* the card.
     const showFirstMessage = !headline || boardShowFirstMessage;
-    // Where a prompt typed here lands: the folder queue can hold it behind the
-    // folder's running task, and the entry says so before the words are sent.
-    const waitQueueOn = folderWaitQueue?.[task.cwd] === true;
-    const willQueue =
-      waitQueueOn &&
-      boardFolderHoldsWaitPrompt(
-        { boards: board ? [board] : [], boardSessions: tasks, inflightBySession },
-        task.id,
-      );
     const queuedPrompts = promptQueue.filter((item) => item.sessionId === task.id);
     return (
       <article
@@ -4483,12 +4453,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 }
               }}
             />
-            {waitQueueOn ? (
-              <span className={styles.promptRoute} data-prompt-route={willQueue ? "queue" : "now"}>
-                <span className={styles.queueDot} aria-hidden />
-                {willQueue ? t("chat.boardPromptWillQueue") : t("chat.boardPromptStartsNow")}
-              </span>
-            ) : null}
             <div className={styles.composerActions}>
               <button type="button" className={styles.ghostBtn} onClick={cancelPromptEntry}>
                 {t("common.cancel")}
@@ -4499,7 +4463,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 disabled={!promptDraft.trim() || sendingPrompt}
                 onClick={() => void submitPrompt(task)}
               >
-                {willQueue ? t("chat.boardSendToQueue") : t("common.send")}
+                {t("common.send")}
               </button>
             </div>
           </div>
@@ -5924,36 +5888,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               </svg>
               {t("chat.boardAddTask")}
             </button>
-            {(() => {
-              const ws = workspaceOf(folderMenu.cwd);
-              const on = ws?.enabled === true;
-              return (
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={on}
-                  className={styles.menuItem}
-                  onClick={() => {
-                    const cwd = folderMenu.cwd;
-                    setFolderMenu(null);
-                    void toggleWorkspace(cwd);
-                  }}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
-                    <path
-                      d="M12 3.5 20.5 12 12 20.5 3.5 12 12 3.5Z"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                      fill={on ? "currentColor" : "none"}
-                    />
-                  </svg>
-                  {t("chat.folderWorkspace")}
-                </button>
-              );
-            })()}
-            {/* A folder made a workspace: its orchestrator switches, env pool
-                and flow live in one dialog (the wizard creates it). */}
+            {/* One entry for the workspace: the dialog holds its settings and
+                the on/off switch (an off workspace keeps its icon, dimmed). */}
             <button
               type="button"
               role="menuitem"
@@ -5966,13 +5902,14 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
                 <path
-                  d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9ZM12 12l8-4.5M12 12 4 7.5M12 12v9"
+                  d="M12 3.5 20.5 12 12 20.5 3.5 12 12 3.5Z"
                   stroke="currentColor"
-                  strokeWidth="1.5"
+                  strokeWidth="1.6"
                   strokeLinejoin="round"
+                  fill={workspaceOf(folderMenu.cwd)?.enabled ? "currentColor" : "none"}
                 />
               </svg>
-              {t("chat.folderWorkspaceSettings")}
+              {t("boardWs.workspace")}
             </button>
             <button
               type="button"
@@ -5996,8 +5933,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               </svg>
               {t("chat.folderTagMenu")}
             </button>
-            {/* Both queue settings live in a flyout: the folder row opens it on
-                hover (a tap opens it too), and the two switches are its items. */}
+            {/* The queue setting lives in a flyout: the folder row opens it on
+                hover (a tap opens it too), and the switch is its item. */}
             <div
               className={styles.submenuHost}
               onMouseEnter={(e) => openQueueSubmenu(e.currentTarget)}
@@ -6009,9 +5946,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 aria-haspopup="menu"
                 aria-expanded={queueSubmenu != null}
                 className={`${styles.menuItem} ${
-                  folderAutoRun?.[folderMenu.cwd] || folderWaitQueue?.[folderMenu.cwd]
-                    ? styles.menuToggleOn
-                    : ""
+                  folderAutoRun?.[folderMenu.cwd] ? styles.menuToggleOn : ""
                 }`}
                 onClick={(e) => openQueueSubmenu(e.currentTarget)}
               >
@@ -6053,7 +5988,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 folderAutoRun?.[folderMenu.cwd] ? styles.menuToggleOn : ""
               }`}
               onClick={() => {
-                // The menu stays open: both switches are often flipped in one go.
                 const cwd = folderMenu.cwd;
                 void setBoardFolderAutoRun(boardId, cwd, !folderAutoRun?.[cwd]);
               }}
@@ -6062,25 +5996,6 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 {folderAutoRun?.[folderMenu.cwd] ? "✓" : ""}
               </span>
               {t("chat.boardFolderQueue")}
-            </button>
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={folderWaitQueue?.[folderMenu.cwd] === true}
-              className={`${styles.menuItem} ${
-                folderWaitQueue?.[folderMenu.cwd] ? styles.menuToggleOn : ""
-              }`}
-              title={t("chat.boardFolderWaitQueueHint")}
-              data-folder-wait-queue=""
-              onClick={() => {
-                const cwd = folderMenu.cwd;
-                void setBoardFolderWaitQueue(boardId, cwd, !folderWaitQueue?.[cwd]);
-              }}
-            >
-              <span className={styles.submenuCheck} aria-hidden>
-                {folderWaitQueue?.[folderMenu.cwd] ? "✓" : ""}
-              </span>
-              {t("chat.boardFolderWaitQueue")}
             </button>
           </div>,
           document.body,

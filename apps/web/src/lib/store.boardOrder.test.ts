@@ -36,8 +36,6 @@ const board: BoardDto = {
   name: "Delivery",
   folders: [],
   folderTags: {},
-  folderAutoRun: {},
-  folderWaitQueue: {},
   columns: [
     ...defaultBoardColumns(),
     lane("col-a", "Review", 4),

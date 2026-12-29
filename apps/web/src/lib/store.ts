@@ -72,7 +72,6 @@ import {
   setComposerDraftPersistSink,
 } from "./composerDrafts";
 import { readStoredPromptQueue, writeStoredPromptQueue } from "./promptQueueStorage";
-import { boardFolderHoldsWaitPrompt } from "./boardFolderQueue";
 import {
   readComposerModes,
   storeComposerMode,
@@ -349,7 +348,6 @@ type AppState = {
   /** Board folder task queue: start its tasks one after another, top to bottom. */
   setBoardFolderAutoRun: (id: string, cwd: string, autoRun: boolean) => Promise<void>;
   /** Board folder queue for Wait prompts: they wait behind the running task. */
-  setBoardFolderWaitQueue: (id: string, cwd: string, waitQueue: boolean) => Promise<void>;
   /** The board's own columns: the four stage homes plus the reader's lanes. */
   addBoardColumn: (
     id: string,
@@ -2459,14 +2457,9 @@ export const useAppStore = create<AppState>((set, get) => ({
                 folderTags: Object.fromEntries(
                   Object.entries(b.folderTags ?? {}).filter(([cwd]) => res.folders.includes(cwd)),
                 ),
-                // ...and so do its task queue switches.
+                // ...and so does its task queue switch.
                 folderAutoRun: Object.fromEntries(
                   Object.entries(b.folderAutoRun ?? {}).filter(([cwd]) =>
-                    res.folders.includes(cwd),
-                  ),
-                ),
-                folderWaitQueue: Object.fromEntries(
-                  Object.entries(b.folderWaitQueue ?? {}).filter(([cwd]) =>
                     res.folders.includes(cwd),
                   ),
                 ),
@@ -2503,25 +2496,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       const folderAutoRun = await api.setBoardFolderAutoRun(id, cwd, autoRun);
       set((s) => ({
         boards: s.boards.map((b) => (b.id === id ? { ...b, folderAutoRun } : b)),
-      }));
-    } catch {
-      // server offline — the switch keeps the value the user picked
-    }
-  },
-  setBoardFolderWaitQueue: async (id, cwd, waitQueue) => {
-    set((s) => ({
-      boards: s.boards.map((b) => {
-        if (b.id !== id) return b;
-        const folderWaitQueue = { ...b.folderWaitQueue };
-        if (waitQueue) folderWaitQueue[cwd] = true;
-        else delete folderWaitQueue[cwd];
-        return { ...b, folderWaitQueue };
-      }),
-    }));
-    try {
-      const folderWaitQueue = await api.setBoardFolderWaitQueue(id, cwd, waitQueue);
-      set((s) => ({
-        boards: s.boards.map((b) => (b.id === id ? { ...b, folderWaitQueue } : b)),
       }));
     } catch {
       // server offline — the switch keeps the value the user picked
@@ -3814,10 +3788,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       (inf >= limit ||
         queued.length > 0 ||
         status === "running" ||
-        status === "waiting" ||
-        // A Wait prompt in a folder whose queue is switched on waits behind the
-        // folder's running task — it is sent by the drain once that task stops.
-        boardFolderHoldsWaitPrompt(get(), sid));
+        status === "waiting");
     if (busy) {
       if (!sid) return;
       set({
@@ -4059,8 +4030,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!q.length) return;
     const idx = q.findIndex((item) => {
       const state = get();
-      // Held by a board folder's queue: the folder's running task goes first.
-      if (boardFolderHoldsWaitPrompt(state, item.sessionId)) return false;
       const inf = state.inflightBySession?.[item.sessionId] ?? 0;
       if (inf >= limit) return false;
       const detail = liveDetail(state, item.sessionId);
