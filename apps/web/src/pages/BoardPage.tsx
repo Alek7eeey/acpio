@@ -2574,10 +2574,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const clearSelection = () => {
     setSelectedIds((current) => (current.size ? new Set<string>() : current));
   };
-  /** The board's switch is the setting itself: off hides every box at once. */
-  const toggleCheckboxes = () => {
-    if (boardCardCheckboxes) clearSelection();
-    void saveSettings({ boardCardCheckboxes: !boardCardCheckboxes });
+  /** The board's switch only turns the setting off; Settings turns it back on. */
+  const hideCheckboxes = () => {
+    clearSelection();
+    void saveSettings({ boardCardCheckboxes: false });
   };
   /** The cards the board shows now, outside Todo — what "select all" takes. */
   const selectableTasks = useMemo(
@@ -4607,38 +4607,36 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 <span className={styles.railLabel}>{t("chat.boardAllProjects")}</span>
                 <span className={styles.railCount}>{visibleTasks.length}</span>
               </button>
-              {/* Checkbox mode: the boxes stand on every card and a click picks
-                  one instead of opening the chat. */}
-              <button
-                type="button"
-                className={`${styles.railAdd} ${styles.railSelect}${
-                  boardCardCheckboxes ? ` ${styles.railSelectOn}` : ""
-                }`}
-                data-select-mode=""
-                title={t("chat.boardSelectMode")}
-                aria-label={t("chat.boardSelectMode")}
-                aria-pressed={boardCardCheckboxes}
-                onClick={toggleCheckboxes}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
-                  <rect
-                    x="4"
-                    y="4"
-                    width="16"
-                    height="16"
-                    rx="3"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                  />
-                  <path
-                    d="m8 12.2 2.8 2.8L16 9.4"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
+              {/* The boxes' switch exists only while the setting has them on. */}
+              {boardCardCheckboxes && (
+                <button
+                  type="button"
+                  className={`${styles.railAdd} ${styles.railSelect} ${styles.railSelectOn}`}
+                  data-select-mode=""
+                  title={t("chat.boardSelectMode")}
+                  aria-label={t("chat.boardSelectMode")}
+                  onClick={hideCheckboxes}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <rect
+                      x="4"
+                      y="4"
+                      width="16"
+                      height="16"
+                      rx="3"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    />
+                    <path
+                      d="m8 12.2 2.8 2.8L16 9.4"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              )}
             </div>
             {groups.map((group) => {
               /** This row took the tag editor over, and it opens right here. */
@@ -4830,34 +4828,35 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 />
               </svg>
             </button>
-            <button
-              type="button"
-              className={`${styles.railMiniBtn}${boardCardCheckboxes ? ` ${styles.railMiniBtnOn}` : ""}`}
-              data-select-mode-mini=""
-              title={t("chat.boardSelectMode")}
-              aria-label={t("chat.boardSelectMode")}
-              aria-pressed={boardCardCheckboxes}
-              onClick={toggleCheckboxes}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
-                <rect
-                  x="4"
-                  y="4"
-                  width="16"
-                  height="16"
-                  rx="3"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                />
-                <path
-                  d="m8 12.2 2.8 2.8L16 9.4"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
+            {boardCardCheckboxes && (
+              <button
+                type="button"
+                className={`${styles.railMiniBtn} ${styles.railMiniBtnOn}`}
+                data-select-mode-mini=""
+                title={t("chat.boardSelectMode")}
+                aria-label={t("chat.boardSelectMode")}
+                onClick={hideCheckboxes}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <rect
+                    x="4"
+                    y="4"
+                    width="16"
+                    height="16"
+                    rx="3"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                  />
+                  <path
+                    d="m8 12.2 2.8 2.8L16 9.4"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               className={styles.railMiniBtn}
@@ -5313,25 +5312,26 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
           </svg>
           <span className={styles.actionLabel}>{t("chat.boardColumns")}</span>
         </button>
-        <button
-          type="button"
-          className={`${styles.actionBtn}${boardCardCheckboxes ? ` ${styles.actionBtnOn}` : ""}`}
-          data-select-mode-action=""
-          aria-pressed={boardCardCheckboxes}
-          onClick={toggleCheckboxes}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
-            <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.7" />
-            <path
-              d="m8 12.2 2.8 2.8L16 9.4"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span className={styles.actionLabel}>{t("chat.boardSelectModeShort")}</span>
-        </button>
+        {boardCardCheckboxes && (
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${styles.actionBtnOn}`}
+            data-select-mode-action=""
+            onClick={hideCheckboxes}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.7" />
+              <path
+                d="m8 12.2 2.8 2.8L16 9.4"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className={styles.actionLabel}>{t("chat.boardSelectModeShort")}</span>
+          </button>
+        )}
       </div>
 
       {/* The folded rail's projects icon hands the list out here: same rows as

@@ -933,7 +933,7 @@
     "boardShowFirstMessage": "Show the first message in the card",
     "boardShowFirstMessageHint": "When the card title came from a model, the card can show your first message under the title or only the title. When the title is the first message itself, the preview stays either way.",
     "boardCardCheckboxes": "Card selection checkboxes",
-    "boardCardCheckboxesHint": "Checkboxes on board cards for picking several cards at once — the group actions (delete, move, favorites) open from the selection. Cards in the Todo column never carry them. Off hides the boxes; Ctrl/Cmd-click on a card outside Todo still starts a selection.",
+    "boardCardCheckboxesHint": "Checkboxes on board cards for picking several cards at once — the group actions (delete, move, favorites) open from the selection. Cards in the Todo column never carry them. Off hides the boxes and their switch on the board; Ctrl/Cmd-click on a card outside Todo still starts a selection.",
     "fontFamily": "Font",
     "fontFamilyHint": "Interface font family. Default is Figtree.",
     "fontSystem": "System",
