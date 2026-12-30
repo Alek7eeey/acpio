@@ -381,19 +381,24 @@ function ChoiceRow<T extends string>({
   value,
   options,
   onChange,
+  layout = "inline",
 }: {
   label: string;
   hint?: string;
   value: T;
   options: ReadonlyArray<readonly [T, string]>;
   onChange: (value: T) => void;
+  /** `row`: the picker sits in the right column, as in the chat settings. */
+  layout?: "inline" | "row";
 }) {
   const phone = usePhoneLayout();
   return (
-    <SettingRow label={label} hint={hint}>
+    <SettingRow label={label} hint={hint} layout={layout}>
       <OptionPicker
         variant="block"
-        dense={!phone}
+        // A whole column has room for the field a picker usually is; the tiny
+        // trigger is for the dense list of the old one-column page.
+        dense={layout === "inline" && !phone}
         placement="down"
         menuTitle={label}
         value={value}
@@ -466,7 +471,25 @@ function CheckListSetting<T extends string>({
     setSlots(slots.map((x) => (x === key ? other : x === other ? key : x)));
     onChange(next);
   };
-  return <CheckList rows={rows} onToggle={toggle} onMove={reorder ? move : undefined} />;
+  /** A dropped row takes the place of the row it was dropped on. */
+  const reorderTo = (id: string, overId: string) => {
+    const from = enabled.indexOf(id as T);
+    const to = enabled.indexOf(overId as T);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [...enabled];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved!);
+    setSlots([...next, ...slots.filter((x) => !next.includes(x))]);
+    onChange(next);
+  };
+  return (
+    <CheckList
+      rows={rows}
+      onToggle={toggle}
+      onMove={reorder ? move : undefined}
+      onReorder={reorder ? reorderTo : undefined}
+    />
+  );
 }
 
 /** A foldable group of settings: the section heading is a disclosure whose
@@ -513,6 +536,14 @@ function SettingsBlock({
   );
 }
 
+/** A caption that splits a long block into its parts. A search drops it: only
+ *  the matching rows stay on screen, and a heading over none of them is noise. */
+function SettingSubhead({ title }: { title: string }) {
+  const { active } = useSettingsSearch();
+  if (active) return null;
+  return <div className={styles.settingSubhead}>{title}</div>;
+}
+
 /** Messages: the buttons under them and the send time. */
 function ChatMessagesRows({
   form,
@@ -523,8 +554,12 @@ function ChatMessagesRows({
 }) {
   const t = useT();
   return (
-    <SettingTable dense>
-      <SettingRow label={t("settings.chatActions")} hint={t("settings.chatActionsHint")}>
+    <SettingTable framed>
+      <SettingRow
+        layout="row-top"
+        label={t("settings.chatActions")}
+        hint={t("settings.chatActionsHint")}
+      >
         <CheckListSetting
           reorder
           order={CHAT_ACTION_ORDER}
@@ -541,8 +576,13 @@ function ChatMessagesRows({
           onChange={(next) => patch("chatActions", next)}
         />
       </SettingRow>
-      <SettingRow label={t("settings.chatShowMessageTime")} hint={t("settings.chatShowMessageTimeHint")}>
+      <SettingRow
+        layout="row"
+        label={t("settings.chatShowMessageTime")}
+        hint={t("settings.chatShowMessageTimeHint")}
+      >
         <Toggle
+          variant="switch"
           checked={Boolean(form.chatShowMessageTime)}
           onChange={(v) => patch("chatShowMessageTime", v)}
           label={t("settings.chatShowMessageTime")}
@@ -570,8 +610,12 @@ function ChatChipsRows({
     void saveSettings({ chatChipOptions: next });
   };
   return (
-    <SettingTable dense>
-      <SettingRow label={t("settings.chatMetaChips")} hint={t("settings.chatMetaChipsHint")}>
+    <SettingTable framed>
+      <SettingRow
+        layout="row-top"
+        label={t("settings.chatMetaChips")}
+        hint={t("settings.chatMetaChipsHint")}
+      >
         <CheckListSetting
           reorder
           order={CHAT_CHIP_ORDER}
@@ -590,60 +634,8 @@ function ChatChipsRows({
           onChange={(next) => patch("chatMetaChips", next)}
         />
       </SettingRow>
-      <SettingRow label={t("settings.chatChipFolder")} hint={t("settings.chatChipFolderHint")}>
-        <Toggle
-          checked={chipOptions.folder.compress}
-          onChange={(v) => patchChipOptions({ folder: { compress: v } })}
-          label={t("settings.chatChipFolder")}
-        />
-      </SettingRow>
       <ChoiceRow
-        label={t("settings.chatChipFolderTruncate")}
-        hint={t("settings.chatChipFolderTruncateHint")}
-        value={chipOptions.folder.truncate}
-        options={[
-          ["middle", t("settings.chatChipFolderTruncateMiddle")],
-          ["end", t("settings.chatChipFolderTruncateEnd")],
-        ]}
-        onChange={(truncate) => patchChipOptions({ folder: { truncate } })}
-      />
-      <SettingRow label={t("settings.chatChipBranch")} hint={t("settings.chatChipBranchHint")}>
-        <Toggle
-          checked={chipOptions.gitBranch.compress}
-          onChange={(v) => patchChipOptions({ gitBranch: { compress: v } })}
-          label={t("settings.chatChipBranch")}
-        />
-      </SettingRow>
-      <SettingRow label={t("settings.chatChipChanges")} hint={t("settings.chatChipChangesHint")}>
-        <Toggle
-          checked={chipOptions.gitChanges.compress}
-          onChange={(v) => patchChipOptions({ gitChanges: { compress: v } })}
-          label={t("settings.chatChipChanges")}
-        />
-      </SettingRow>
-      <ChoiceRow
-        label={t("settings.chatChipChangesMetrics")}
-        hint={t("settings.chatChipChangesMetricsHint")}
-        value={chipOptions.gitChanges.metrics}
-        options={[
-          ["linesAndFiles", t("settings.chatChipChangesLinesAndFiles")],
-          ["lines", t("settings.chatChipChangesLines")],
-          ["files", t("settings.chatChipChangesFiles")],
-          ["none", t("settings.chatChipChangesNone")],
-        ]}
-        onChange={(metrics) => patchChipOptions({ gitChanges: { metrics } })}
-      />
-      <ChoiceRow
-        label={t("settings.chatChipContext")}
-        hint={t("settings.chatChipContextHint")}
-        value={chipOptions.context.format}
-        options={[
-          ["usage", t("settings.chatChipContextUsage")],
-          ["percent", t("settings.chatChipContextPercent")],
-        ]}
-        onChange={(format) => patchChipOptions({ context: { format } })}
-      />
-      <ChoiceRow
+        layout="row"
         label={t("settings.chatGitBranchPosition")}
         hint={t("settings.chatGitBranchPositionHint")}
         value={form.chatGitBranchPosition ?? "below"}
@@ -656,7 +648,69 @@ function ChatChipsRows({
           void saveSettings({ chatGitBranchPosition: position });
         }}
       />
+      <SettingSubhead title={t("settings.chatChipsCompress")} />
+      <SettingRow layout="row" label={t("settings.chatChipFolder")} hint={t("settings.chatChipFolderHint")}>
+        <Toggle
+          variant="switch"
+          checked={chipOptions.folder.compress}
+          onChange={(v) => patchChipOptions({ folder: { compress: v } })}
+          label={t("settings.chatChipFolder")}
+        />
+      </SettingRow>
       <ChoiceRow
+        layout="row"
+        label={t("settings.chatChipFolderTruncate")}
+        hint={t("settings.chatChipFolderTruncateHint")}
+        value={chipOptions.folder.truncate}
+        options={[
+          ["middle", t("settings.chatChipFolderTruncateMiddle")],
+          ["end", t("settings.chatChipFolderTruncateEnd")],
+        ]}
+        onChange={(truncate) => patchChipOptions({ folder: { truncate } })}
+      />
+      <SettingRow layout="row" label={t("settings.chatChipBranch")} hint={t("settings.chatChipBranchHint")}>
+        <Toggle
+          variant="switch"
+          checked={chipOptions.gitBranch.compress}
+          onChange={(v) => patchChipOptions({ gitBranch: { compress: v } })}
+          label={t("settings.chatChipBranch")}
+        />
+      </SettingRow>
+      <SettingRow layout="row" label={t("settings.chatChipChanges")} hint={t("settings.chatChipChangesHint")}>
+        <Toggle
+          variant="switch"
+          checked={chipOptions.gitChanges.compress}
+          onChange={(v) => patchChipOptions({ gitChanges: { compress: v } })}
+          label={t("settings.chatChipChanges")}
+        />
+      </SettingRow>
+      <SettingSubhead title={t("settings.chatChipsContent")} />
+      <ChoiceRow
+        layout="row"
+        label={t("settings.chatChipChangesMetrics")}
+        hint={t("settings.chatChipChangesMetricsHint")}
+        value={chipOptions.gitChanges.metrics}
+        options={[
+          ["linesAndFiles", t("settings.chatChipChangesLinesAndFiles")],
+          ["lines", t("settings.chatChipChangesLines")],
+          ["files", t("settings.chatChipChangesFiles")],
+          ["none", t("settings.chatChipChangesNone")],
+        ]}
+        onChange={(metrics) => patchChipOptions({ gitChanges: { metrics } })}
+      />
+      <ChoiceRow
+        layout="row"
+        label={t("settings.chatChipContext")}
+        hint={t("settings.chatChipContextHint")}
+        value={chipOptions.context.format}
+        options={[
+          ["usage", t("settings.chatChipContextUsage")],
+          ["percent", t("settings.chatChipContextPercent")],
+        ]}
+        onChange={(format) => patchChipOptions({ context: { format } })}
+      />
+      <ChoiceRow
+        layout="row"
         label={t("settings.consoleChipStyle")}
         hint={t("settings.consoleChipStyleHint")}
         value={form.consoleChipStyle ?? "full"}
@@ -681,22 +735,28 @@ function ChatComposerRows({
   const t = useT();
   const saveSettings = useAppStore((s) => s.saveSettings);
   return (
-    <SettingTable dense>
-      <SettingRow label={t("settings.chatEnterToSend")} hint={t("settings.chatEnterToSendHint")}>
+    <SettingTable framed>
+      <SettingRow layout="row" label={t("settings.chatEnterToSend")} hint={t("settings.chatEnterToSendHint")}>
         <Toggle
+          variant="switch"
           checked={Boolean(form.chatEnterToSend)}
           onChange={(v) => patch("chatEnterToSend", v)}
           label={t("settings.chatEnterToSend")}
         />
       </SettingRow>
-      <SettingRow label={t("settings.chatArrowHistory")} hint={t("settings.chatArrowHistoryHint")}>
+      <SettingRow layout="row" label={t("settings.chatArrowHistory")} hint={t("settings.chatArrowHistoryHint")}>
         <Toggle
+          variant="switch"
           checked={form.chatArrowHistory !== false}
           onChange={(v) => patch("chatArrowHistory", v)}
           label={t("settings.chatArrowHistory")}
         />
       </SettingRow>
-      <SettingRow label={t("settings.chatComposerButtons")} hint={t("settings.chatComposerButtonsHint")}>
+      <SettingRow
+        layout="row-top"
+        label={t("settings.chatComposerButtons")}
+        hint={t("settings.chatComposerButtonsHint")}
+      >
         <CheckListSetting
           order={CHAT_COMPOSER_ORDER}
           current={form.chatComposerButtons}
@@ -710,6 +770,7 @@ function ChatComposerRows({
         />
       </SettingRow>
       <ChoiceRow
+        layout="row"
         label={t("settings.attachDefaultSource")}
         hint={t("settings.attachDefaultSourceHint")}
         value={form.attachDefaultSource ?? "device"}
@@ -723,6 +784,7 @@ function ChatComposerRows({
         }}
       />
       <ChoiceRow
+        layout="row"
         label={t("settings.fileOpenTarget")}
         hint={t("settings.fileOpenTargetHint")}
         value={form.fileOpenTarget ?? "storage"}
@@ -750,8 +812,9 @@ function ChatTreeRows({
   const t = useT();
   const saveSettings = useAppStore((s) => s.saveSettings);
   return (
-    <SettingTable dense>
+    <SettingTable framed>
       <ChoiceRow
+        layout="row"
         label={t("settings.chatToolbarStyle")}
         hint={t("settings.chatToolbarStyleHint")}
         value={form.chatToolbarStyle ?? "classic"}
@@ -762,6 +825,7 @@ function ChatTreeRows({
         onChange={(style) => patch("chatToolbarStyle", style)}
       />
       <ChoiceRow
+        layout="row"
         label={t("settings.chatSearchPlacement")}
         hint={t("settings.chatSearchPlacementHint")}
         value={form.chatSearchPlacement ?? "tree"}
@@ -774,7 +838,11 @@ function ChatTreeRows({
           void saveSettings({ chatSearchPlacement: placement });
         }}
       />
-      <SettingRow label={t("settings.chatTreeElements")} hint={t("settings.chatTreeElementsHint")}>
+      <SettingRow
+        layout="row-top"
+        label={t("settings.chatTreeElements")}
+        hint={t("settings.chatTreeElementsHint")}
+      >
         <CheckListSetting
           order={CHAT_TREE_ELEMENT_ORDER}
           current={form.chatTreeElements}
@@ -786,14 +854,20 @@ function ChatTreeRows({
           onChange={(next) => patch("chatTreeElements", next)}
         />
       </SettingRow>
-      <SettingRow label={t("settings.chatTreeShowArchive")} hint={t("settings.chatTreeShowArchiveHint")}>
+      <SettingRow
+        layout="row"
+        label={t("settings.chatTreeShowArchive")}
+        hint={t("settings.chatTreeShowArchiveHint")}
+      >
         <Toggle
+          variant="switch"
           checked={form.chatTreeShowArchive !== false}
           onChange={(v) => patch("chatTreeShowArchive", v)}
           label={t("settings.chatTreeShowArchive")}
         />
       </SettingRow>
       <ContextNumberRow
+        layout="row"
         label={t("settings.chatTreeRecentLimit")}
         hint={t("settings.chatTreeRecentLimitHint")}
         value={normalizeChatTreeRecentLimit(form.chatTreeRecentLimit)}
@@ -805,7 +879,11 @@ function ChatTreeRows({
           void saveSettings({ chatTreeRecentLimit: next });
         }}
       />
-      <SettingRow label={t("settings.chatTreeMenuTitle")} hint={t("settings.chatTreeMenuHint")}>
+      <SettingRow
+        layout="row-top"
+        label={t("settings.chatTreeMenuTitle")}
+        hint={t("settings.chatTreeMenuHint")}
+      >
         <CheckListSetting
           order={CHAT_TREE_MENU_ORDER}
           current={form.chatTreeMenu}
@@ -833,8 +911,9 @@ function ChatHeaderRows({
 }) {
   const t = useT();
   return (
-    <SettingTable dense>
+    <SettingTable framed>
       <ContextNumberRow
+        layout="row"
         label={t("settings.chatHeaderHeight")}
         hint={t("settings.chatHeaderHeightHint")}
         value={clampChatHeaderHeight(form.chatHeaderHeight)}
@@ -842,7 +921,11 @@ function ChatHeaderRows({
         max={CHAT_HEADER_HEIGHT_MAX}
         onCommit={(v) => patch("chatHeaderHeight", clampChatHeaderHeight(v))}
       />
-      <SettingRow label={t("settings.chatHeaderIcons")} hint={t("settings.chatHeaderIconsHint")}>
+      <SettingRow
+        layout="row-top"
+        label={t("settings.chatHeaderIcons")}
+        hint={t("settings.chatHeaderIconsHint")}
+      >
         <CheckListSetting
           order={CHAT_HEADER_ICON_ORDER}
           current={form.chatHeaderIcons}
@@ -868,9 +951,10 @@ function ChatLayoutRows({
 }) {
   const t = useT();
   return (
-    <SettingTable dense>
-      <SettingRow label={t("settings.chatSplit")} hint={t("settings.chatSplitHint")}>
+    <SettingTable framed>
+      <SettingRow layout="row" label={t("settings.chatSplit")} hint={t("settings.chatSplitHint")}>
         <Toggle
+          variant="switch"
           checked={form.chatSplit !== false}
           onChange={persistChatSplit}
           label={t("settings.chatSplit")}
@@ -909,13 +993,15 @@ function ChatTitleRows({
       : [],
   );
   return (
-    <SettingTable dense>
+    <SettingTable framed>
       <SettingRow
+        layout="row"
         label={t("settings.chatAutoTitle")}
         hint={t("settings.chatAutoTitleHint")}
         terms={[t("settings.chatAutoTitle"), t("settings.chatAutoTitleHint")]}
       >
         <Toggle
+          variant="switch"
           // Default reads on only while the feature can actually run: with no
           // endpoint to call, the stored default must show as off, not as a
           // checked switch that never fires.
@@ -926,6 +1012,7 @@ function ChatTitleRows({
         />
       </SettingRow>
       <SettingRow
+        layout="row"
         label={t("settings.chatAutoTitleModel")}
         hint={t("settings.chatAutoTitleModelHint")}
         terms={[t("settings.chatAutoTitleModel"), t("settings.chatAutoTitleModelHint")]}
@@ -944,6 +1031,7 @@ function ChatTitleRows({
         />
       </SettingRow>
       <ContextNumberRow
+        layout="row"
         label={t("settings.chatTitleMaxLen")}
         hint={t("settings.chatTitleMaxLenHint")}
         disabled={!builtinReady}
@@ -953,7 +1041,7 @@ function ChatTitleRows({
         onCommit={(v) => patch("chatTitleMaxLen", normalizeChatTitleMaxLen(v))}
       />
       {!builtinReady ? (
-        <div className={styles.hint}>
+        <div className={styles.chatTitleNote}>
           <p>{t("settings.chatAutoTitleNeedsBuiltin")}</p>
           <button
             type="button"
@@ -980,6 +1068,7 @@ function ContextNumberRow({
   max,
   disabled,
   onCommit,
+  layout = "inline",
 }: {
   label: string;
   hint: string;
@@ -988,13 +1077,14 @@ function ContextNumberRow({
   max: number;
   disabled?: boolean;
   onCommit: (value: number) => void;
+  layout?: "inline" | "row";
 }) {
   const [raw, setRaw] = useState(String(value));
   useEffect(() => {
     setRaw(String(value));
   }, [value]);
   return (
-    <SettingRow label={label} hint={hint}>
+    <SettingRow label={label} hint={hint} layout={layout}>
       <input
         type="number"
         className={styles.numberInput}
@@ -3892,7 +3982,9 @@ export function SettingsPage() {
         )}
 
         {section === "interface" && leaf === "chat" && (
-          <>
+          // No «Интерфейс:» in front of every row: the page head already names
+          // the section, and the prefix repeated forty times is just noise.
+          <SettingsCategoryProvider value="">
             <SettingsBlock
               title={t("settings.chatBlockMessages")}
               hint={t("settings.chatBlockMessagesHint")}
@@ -3935,7 +4027,7 @@ export function SettingsPage() {
             >
               <ChatTitleRows form={form} patch={patchAny} />
             </SettingsBlock>
-          </>
+          </SettingsCategoryProvider>
         )}
 
         {section === "agent" && leaf === "model" && (

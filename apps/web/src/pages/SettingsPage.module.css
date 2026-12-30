@@ -29,7 +29,9 @@
 .header {
   position: sticky;
   top: 0;
-  z-index: 5;
+  /* Above the pickers of the rows that scroll under it: ModelPicker carries a
+     z-index of its own (30, 150 when open) and painted over the head. */
+  z-index: 200;
   display: flex;
   justify-content: space-between;
   gap: 16px;
@@ -2170,24 +2172,21 @@
   border-color: var(--accent);
 }
 
-/* A group of chat settings that folds: the same small heading the other
-   settings pages print over a list, now a disclosure that opens its table.
-   Collapsed, the page reads as a short table of contents. */
+/* A group of chat settings: one card whose heading opens and closes the rows
+   under it. Collapsed, the page reads as a short table of contents. */
 .settingsBlock {
-  margin-top: 2px;
-}
-
-.settingsBlock:first-child {
-  margin-top: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
 }
 
 .settingsBlockSummary {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr);
   align-items: start;
-  column-gap: 4px;
-  padding: 7px 8px 7px 4px;
-  border-radius: var(--settings-control-radius);
+  column-gap: 6px;
+  padding: 11px 14px 11px 10px;
   cursor: pointer;
   list-style: none;
   user-select: none;
@@ -2198,53 +2197,97 @@
 }
 
 .settingsBlockSummary:hover {
-  background: color-mix(in srgb, var(--bg-secondary) 45%, transparent);
+  background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
+}
+
+.settingsBlockSummary:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 12px;
 }
 
 .settingsBlockChevron {
   justify-self: center;
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--text-secondary);
-  transition: transform 0.12s ease;
+  transition: transform 0.15s ease;
+}
+
+.settingsBlock[open] > .settingsBlockSummary {
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .settingsBlock[open] > .settingsBlockSummary .settingsBlockChevron {
   transform: rotate(90deg);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .settingsBlockChevron {
+    transition: none;
+  }
+}
+
 .settingsBlockText {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
-/* The group's name reads like the subsection headings of the other pages:
-   small, quiet, caps. */
+/* The group's name reads as the row names do, one size up: the caps eyebrow
+   belongs to the page head. */
 .settingsBlockTitle {
-  font-size: 0.74rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.settingsBlockHint {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* The rows are the body of the card: their own frame goes away, the hairlines
+   between them stay. */
+.settingsBlock > :not(summary) {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+/* A caption that splits a long group into its parts. */
+.settingSubhead {
+  padding: 8px 14px 4px;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-secondary);
 }
 
-.settingsBlockHint {
-  font-size: 0.78rem;
-  line-height: 1.4;
+/* The note under the chat-title rows: same type as a hint, with the paddings
+   a row has so it does not touch the card's border. */
+.chatTitleNote {
+  padding: 10px 14px 12px;
+  font-size: var(--settings-hint-size);
+  line-height: var(--settings-hint-line);
   color: var(--text-secondary);
 }
 
-/* The list sits under the heading with a hair of air, as on the pages whose
-   groups never fold. */
-.settingsBlock > :not(summary) {
-  margin-top: 4px;
+.chatTitleNote p {
+  margin: 0;
+}
+
+.chatTitleNote button {
+  margin-top: 8px;
 }
 
 /* Phones: headings and number fields grow with the rest of the finger-sized
    controls. */
 @media (max-width: 899px) {
   .settingsBlockTitle {
-    font-size: 0.86rem;
+    font-size: 1rem;
   }
 
   .numberInput {

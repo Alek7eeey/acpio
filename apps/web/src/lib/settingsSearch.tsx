@@ -462,6 +462,8 @@ export function settingsSearchIndex(
       t("settings.chatShowMessageTime"),
       t("settings.chatBlockChips"),
       t("settings.chatMetaChips"),
+      t("settings.chatChipsCompress"),
+      t("settings.chatChipsContent"),
       t("settings.chatMetaChipGitBranch"),
       t("settings.chatMetaChipGitChanges"),
       t("settings.chatChipFolder"),

@@ -1,5 +1,7 @@
-/* A dense checklist in a settings row: the compact table of VS Code's option
-   dialogs — one hairline row per item, a box on the left, order arrows right. */
+/* A list of switches in a settings row: one hairline row per item, the name
+   on the left, its switch on the right — the same switch the plain rows use,
+   so an option of a list and a setting of a page read alike. A list whose
+   order shows in the app takes a drag handle at the left edge. */
 .list {
   border: 1px solid var(--border);
   border-radius: var(--settings-control-radius);
@@ -7,15 +9,15 @@
   overflow: hidden;
   max-width: 420px;
   width: 100%;
+  /* Dragging a row must not paint a text selection over the names. */
+  user-select: none;
 }
 
 .row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  column-gap: 6px;
-  min-height: 26px;
-  padding: 0 4px 0 9px;
+  min-height: 32px;
+  padding: 0 9px 0 4px;
 }
 
 .row + .row {
@@ -26,47 +28,150 @@
   background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
 }
 
-/* The box and the name are one label: a press anywhere on the row toggles it. */
+/* The name and the switch are one label: a press anywhere on the row flips it. */
 .pick {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  column-gap: 8px;
+  gap: 10px;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: inherit;
-  cursor: pointer;
-}
-
-.box {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--accent);
+  padding-left: 6px;
   cursor: pointer;
 }
 
 .label {
-  font-size: 0.8rem;
+  flex: 1 1 auto;
+  font-size: 0.82rem;
   line-height: 1.3;
   color: var(--text);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.move {
+/* --- switch: the same pill the settings rows draw --- */
+.switch {
+  position: relative;
+  flex: 0 0 auto;
   display: inline-flex;
+  width: 40px;
+  height: 22px;
+}
+
+.control {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.track {
+  display: grid;
+  place-items: center start;
+  width: 40px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary) 32%, transparent);
+  transition: background 0.12s ease;
+}
+
+.track::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.control:checked + .track {
+  background: var(--accent);
+}
+
+.control:checked + .track::after {
+  transform: translateX(18px);
+}
+
+.control:focus-visible + .track {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .track::after {
+    transition: none;
+  }
+}
+
+/* --- order: a drag handle on a pointer device, arrows on a phone --- */
+.grip,
+.gripGap {
+  flex: 0 0 auto;
+  width: 20px;
+}
+
+.grip {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: color-mix(in srgb, var(--text-secondary) 70%, transparent);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.row:hover .grip,
+.grip:focus-visible {
+  opacity: 1;
+}
+
+.grip:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.grip:active {
+  cursor: grabbing;
+}
+
+.grip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* The row in hand fades, the one it would land on takes its place. */
+.rowDragging {
+  opacity: 0.4;
+}
+
+.rowOver {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.move {
+  display: none;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .moveBtn {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -77,13 +182,18 @@
   color: var(--text);
 }
 
+.moveBtn:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .moveBtn:disabled {
-  opacity: 0.25;
+  opacity: 0.28;
   cursor: default;
 }
 
-/* Phones: the list fills the row, and a row is a thumb-sized target — the
-   whole label toggles the box, the arrows get their own 38px buttons. */
+/* Phones: the list fills the row, a row is a thumb-sized target and the order
+   is moved by the arrow pair (a finger cannot start an HTML drag). */
 @media (max-width: 899px) {
   .list {
     max-width: none;
@@ -95,27 +205,36 @@
   }
 
   .pick {
-    grid-template-columns: 22px minmax(0, 1fr);
-    column-gap: 12px;
-  }
-
-  .box {
-    width: 22px;
-    height: 22px;
+    padding-left: 0;
   }
 
   .label {
     font-size: 1rem;
   }
 
-  .move {
-    gap: 2px;
+  .switch,
+  .track,
+  .control {
+    width: 44px;
+    height: 24px;
   }
 
-  .moveBtn {
-    width: 38px;
-    height: 38px;
-    border-radius: 8px;
+  .track::after {
+    width: 18px;
+    height: 18px;
+  }
+
+  .control:checked + .track::after {
+    transform: translateX(20px);
+  }
+
+  .grip,
+  .gripGap {
+    display: none;
+  }
+
+  .move {
+    display: inline-flex;
   }
 
   .moveBtn svg {

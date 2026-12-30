@@ -64,8 +64,9 @@ export function SettingRow({
   terms?: string[];
   /** `stack`: control may grow past the field width (CLI fields, long
    *  inputs). `row`: title and description on the left, control on the right
-   *  (a list row, not a form row). */
-  layout?: "inline" | "stack" | "row";
+   *  (a list row, not a form row). `row-top`: the same, with the title pinned
+   *  to the top of a tall control (a list under it). */
+  layout?: "inline" | "stack" | "row" | "row-top";
   /** Extra class for the control cell. */
   controlClassName?: string;
   children?: ReactNode;
@@ -81,8 +82,8 @@ export function SettingRow({
   return (
     <div
       className={`${styles.row}${layout === "stack" ? ` ${styles.rowStack}` : ""}${
-        layout === "row" ? ` ${styles.rowInline}` : ""
-      }`}
+        layout === "row" || layout === "row-top" ? ` ${styles.rowInline}` : ""
+      }${layout === "row-top" ? ` ${styles.rowInlineTop}` : ""}`}
     >
       <div className={styles.label}>
         {category ? (

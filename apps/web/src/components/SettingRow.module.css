@@ -191,6 +191,19 @@
   grid-row: 2;
 }
 
+/* A tall control (an option list) keeps the title on its first line instead
+   of floating it in the middle of the row. */
+.rowInlineTop {
+  /* The spare height goes under the hint, not between the title and it: a
+     spanning control would otherwise split the row in two halves. */
+  grid-template-rows: auto 1fr;
+  align-items: start;
+}
+
+.rowInlineTop > .label {
+  padding-top: 2px;
+}
+
 /* Stacked rows: controls one under another, wider than a plain field. */
 .rowStack > .control {
   width: 100%;
