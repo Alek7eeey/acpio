@@ -2006,6 +2006,43 @@ describe("BoardPage new task form slash menu", () => {
   });
 });
 
+describe("BoardPage skill highlight", () => {
+  // A task names its skill with `/name`, and the board paints that token the
+  // way a chat message paints it — orange, not the words around it.
+  it("colours a skill token on the card", async () => {
+    useAppStore.setState({
+      boardSessions: [
+        {
+          ...task,
+          title: "/humanizer Правь письмо",
+          taskDescription: "/humanizer Правь письмо",
+        },
+      ],
+    });
+    renderBoard();
+
+    const body = await screen.findByText("Правь письмо");
+    expect(body.className).toContain("cardText");
+    expect(body.querySelector(`.${styles.slashCmd}`)?.textContent).toBe("/humanizer");
+  });
+
+  it("colours the skill named in the new-task field", async () => {
+    useAppStore.setState({ boardSessions: [] });
+    renderBoard();
+    await screen.findByText("Add task");
+
+    const group = document.querySelector("[data-group]") as HTMLElement;
+    await userEvent.click(within(group).getByRole("button", { name: "Add task" }));
+    const box = within(group).getByPlaceholderText("Describe the task…") as HTMLTextAreaElement;
+    await userEvent.type(box, "Правь /humanizer");
+
+    // The field itself paints nothing (its glyphs are transparent): the copy
+    // laid over it is where the token is coloured.
+    const mirror = group.querySelector(`.${styles.composerMirror}`) as HTMLElement;
+    expect(mirror.querySelector(`.${styles.slashCmd}`)?.textContent).toBe("/humanizer");
+  });
+});
+
 describe("BoardPage new task form", () => {
   // The lane's own placeholder is the same door as the group's "+": a project
   // group without tasks shows a card-shaped "Add task" instead of bare space.

@@ -1576,6 +1576,12 @@
   overflow: hidden;
 }
 
+/* A skill a task names with `/name`: the chat's orange, so the token reads as
+   the skill it is on the card and in the field that wrote it. */
+.slashCmd {
+  color: var(--slash-cmd);
+}
+
 .cardText {
   margin: 0;
   font-size: 0.84rem;

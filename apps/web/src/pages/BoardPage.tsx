@@ -70,6 +70,7 @@ import {
   filterSlashCommands,
   getSlashContext,
   mergeSlashCommands,
+  splitSlashCommandHighlight,
 } from "../lib/slashCommands";
 import { toggleBoardAutoStart, useBoardAutoStart } from "../lib/boardAutoStart";
 import { harnessLabel, isAgentUsable, pickCreateProvider } from "../lib/harness";
@@ -172,6 +173,22 @@ function HeartIcon({ size = 12, filled = false }: { size?: number; filled?: bool
         strokeLinejoin="round"
       />
     </svg>
+  );
+}
+
+/** A task's words with `/skill` tokens coloured as a chat message colours
+ *  them: the card, the field's painted copy and the drag preview all say them. */
+function paintSlashCommands(text: string): ReactNode {
+  const parts = splitSlashCommandHighlight(text);
+  if (parts.every((seg) => seg.kind === "text")) return text;
+  return parts.map((seg, i) =>
+    seg.kind === "command" ? (
+      <span key={i} className={styles.slashCmd}>
+        {seg.value}
+      </span>
+    ) : (
+      seg.value
+    ),
   );
 }
 
@@ -1189,7 +1206,7 @@ const NewTaskComposer = memo(function NewTaskComposer({
                 {part.text}
               </span>
             ) : (
-              <span key={i}>{part.text}</span>
+              <span key={i}>{paintSlashCommands(part.text)}</span>
             ),
           )}
           {draft.endsWith("\n") ? "\u200b" : null}
@@ -4424,7 +4441,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             />
           </div>
         ) : showFirstMessage ? (
-          <p className={styles.cardText}>{text}</p>
+          <p className={styles.cardText}>{paintSlashCommands(text)}</p>
         ) : null}
         {column.acceptsPrompt && promptTaskId === task.id ? (
           /* The next prompt is typed on the card itself: the task's own text
@@ -6470,7 +6487,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
               }}
               aria-hidden
             >
-              {dragPreview.text}
+              {paintSlashCommands(dragPreview.text)}
             </div>,
             document.body,
           )
