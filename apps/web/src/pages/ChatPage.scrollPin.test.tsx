@@ -253,6 +253,35 @@ describe("the pin that follows a streaming turn", () => {
     expect(thread.scrollTop).toBe(3180);
   }, 20_000);
 
+  it("keeps following when the scrollport clamps the pinned thread on open", async () => {
+    const { container } = mount();
+    const thread = threadOf(container);
+    // The chat's own open-the-thread pins settle first.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+
+    thread.scrollTop = 3300;
+    fireEvent.scroll(thread);
+
+    // 32px of the thread's box appear a moment after the open (the composer
+    // finishing its layout): the browser clamps the pinned thread to the new
+    // bottom, and that scroll event is not the reader taking over.
+    Object.defineProperty(thread, "clientHeight", { value: 732, configurable: true });
+    thread.scrollTop = 3268;
+    fireEvent.scroll(thread);
+
+    // The answer grows after it — the pin has to follow it instead of stopping
+    // one open short of the bottom.
+    Object.defineProperty(thread, "scrollHeight", { value: 4600, configurable: true });
+    grow();
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(thread.scrollTop).toBe(4600);
+  }, 20_000);
+
   it("lets the reader up in a chat opened while its answer streams", async () => {
     const { container } = mount();
     const thread = threadOf(container);

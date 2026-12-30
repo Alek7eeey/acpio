@@ -70,9 +70,18 @@ function hiddenBehind(metrics: ThreadScrollMetrics) {
  * moment the pin yields, and the one moment the echo window is armed — every
  * further step of the same drag re-arms it, so a slow drag stays covered for its
  * whole length rather than for its first half second.
+ *
+ * A step that ends on the last pixel is not the reader: a scrollport that grows
+ * under a pinned thread (the composer settling, a bar leaving) and a thread that
+ * shrinks make the browser clamp `scrollTop` down, and reading that as the
+ * reader's intent killed the pin on nearly every open — the answer then streamed
+ * on below the fold. A reader's own upward step always leaves content behind.
  */
 export function scrollHandsThreadToReader(metrics: ThreadScrollMetrics) {
-  return metrics.scrollTop < metrics.prevScrollTop - SCROLLED_UP_MIN_PX;
+  return (
+    metrics.scrollTop < metrics.prevScrollTop - SCROLLED_UP_MIN_PX &&
+    hiddenBehind(metrics) > AT_END_MAX_HIDDEN_PX
+  );
 }
 
 /**

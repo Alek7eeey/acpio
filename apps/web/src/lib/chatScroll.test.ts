@@ -3,6 +3,7 @@ import {
   STICK_ECHO_MS,
   atThreadEnd,
   followsThreadBottom,
+  scrollHandsThreadToReader,
   showsJumpToLatest,
   threadScrollRearmsBottom,
   type ThreadScrollMetrics,
@@ -73,6 +74,29 @@ describe("followsThreadBottom", () => {
   });
 });
 
+describe("scrollHandsThreadToReader", () => {
+  it("does not read the clamp of a scrollport that grew as the reader", () => {
+    // The thread's box grew 32px under a pinned thread (the composer settling on
+    // open), so the browser clamped scrollTop down — nothing left below the fold
+    // and no reader input. Treated as a takeover, that killed the pin on nearly
+    // every open and the answer streamed on under the fold.
+    const bottom = atBottom();
+    expect(
+      scrollHandsThreadToReader({
+        ...bottom,
+        clientHeight: 932,
+        scrollTop: bottom.scrollTop - 32,
+      }),
+    ).toBe(false);
+  });
+
+  it("still reads an upward step that leaves content behind", () => {
+    const bottom = atBottom();
+    expect(scrollHandsThreadToReader({ ...bottom, scrollTop: bottom.scrollTop - 3 })).toBe(true);
+    expect(scrollHandsThreadToReader({ ...bottom, scrollTop: bottom.scrollTop - 120 })).toBe(true);
+  });
+});
+
 describe("threadScrollRearmsBottom", () => {
   it("discards a bottom-landing scroll inside the echo window", () => {
     // The reader left the bottom by wheel while the reply was streaming: the
@@ -131,9 +155,13 @@ describe("atThreadEnd", () => {
     expect(atThreadEnd(withHidden(120))).toBe(false);
   });
 
-  it("is not an upward step", () => {
+  it("is the end even when the step that landed there moved up", () => {
+    // A scrollport that grows clamps a pinned thread to the bottom, and the clamp
+    // arrives as an upward step of its own few pixels. The reader is on the last
+    // pixel of the thread; the echo window, not the direction, is what keeps the
+    // pin off its own output.
     const bottom = atBottom();
-    expect(atThreadEnd({ ...bottom, prevScrollTop: bottom.scrollTop + 40 })).toBe(false);
+    expect(atThreadEnd({ ...bottom, prevScrollTop: bottom.scrollTop + 40 })).toBe(true);
   });
 });
 
