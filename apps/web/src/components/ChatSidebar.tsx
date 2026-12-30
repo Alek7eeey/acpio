@@ -26,6 +26,7 @@ import { resolveAppHotkey } from "../lib/appHotkeys";
 import { McpFolderDialog } from "./McpFolderDialog";
 import { ShareLinkTip, useShareLinkTip } from "./ShareLinkTip";
 import { WorkspaceModal } from "./WorkspaceModal";
+import { WorkspaceMark } from "./WorkspaceMark";
 import { chatLink } from "../lib/shareLink";
 import styles from "./AppShell.module.css";
 
@@ -1769,15 +1770,6 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
         <span className={styles.folderLabel}>
           {folderLabel(folder.cwd, t("common.noFolder"))}
         </span>
-        {ws ? (
-          <span
-            className={styles.folderWorkspace}
-            data-off={!ws.enabled || undefined}
-            title={ws.enabled ? t("boardWs.workspace") : t("boardWs.workspaceOff")}
-          >
-            ◈
-          </span>
-        ) : null}
         {folder.cwd ? (
           tagEditCwd === folder.cwd ? (
             <input
@@ -1806,6 +1798,15 @@ export function ChatSidebar({ onOpenSearch }: { onOpenSearch?: () => void }) {
               {folderTags[folder.cwd]}
             </span>
           ) : null
+        ) : null}
+        {ws ? (
+          <span
+            className={styles.folderWorkspace}
+            data-off={!ws.enabled || undefined}
+            title={ws.enabled ? t("boardWs.workspace") : t("boardWs.workspaceOff")}
+          >
+            <WorkspaceMark />
+          </span>
         ) : null}
         {folder.cwd ? (
           <button

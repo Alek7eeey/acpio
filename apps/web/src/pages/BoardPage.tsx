@@ -37,6 +37,7 @@ import {
 } from "@acpio/shared";
 import { AttachDialog } from "../components/AttachDialog";
 import { WorkspaceModal } from "../components/WorkspaceModal";
+import { WorkspaceMark } from "../components/WorkspaceMark";
 import { BoardColumnsDialog, pickBoardColumn } from "../components/BoardColumnsDialog";
 import { BoardTaskPeek } from "../components/BoardTaskPeek";
 import { ModelPicker } from "../components/ModelPicker";
@@ -4668,7 +4669,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                       data-off={!ws.enabled || undefined}
                       title={ws.enabled ? t("boardWs.workspace") : t("boardWs.workspaceOff")}
                     >
-                      ◈
+                      <WorkspaceMark />
                     </span>
                   ) : null}
                   {renderFolderTag(group.cwd, editingTag ? "rail" : undefined)}
@@ -6140,7 +6141,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                             data-off={!ws.enabled || undefined}
                             title={ws.enabled ? t("boardWs.workspace") : t("boardWs.workspaceOff")}
                           >
-                            ◈
+                            <WorkspaceMark />
                           </span>
                         ) : null;
                       })()}

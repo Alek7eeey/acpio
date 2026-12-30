@@ -1458,10 +1458,14 @@
    dimmed so the folder still reads as a workspace. */
 .folderWorkspace {
   flex: none;
+  display: grid;
+  place-items: center;
   margin-left: 5px;
-  font-size: 0.74rem;
-  line-height: 1;
   color: var(--accent);
+}
+
+.folderWorkspace svg {
+  display: block;
 }
 
 .folderWorkspace[data-off] {
@@ -1478,7 +1482,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-left: 6px;
-  padding: 1px 7px;
+  /* The top padding sits the tag's digits on the folder name's centre: Figtree
+     drops them 1px above it, and the pill keeps its height (1+1 = 2+0). */
+  padding: 2px 7px 0;
   border-radius: 999px;
   background: var(--bg-secondary, rgba(127, 127, 127, 0.14));
   color: var(--text-secondary);

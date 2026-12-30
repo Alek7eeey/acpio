@@ -266,9 +266,14 @@
 .railWorkspace,
 .folderWorkspace {
   flex: none;
-  font-size: 0.78rem;
-  line-height: 1;
+  display: grid;
+  place-items: center;
   color: var(--accent);
+}
+
+.railWorkspace svg,
+.folderWorkspace svg {
+  display: block;
 }
 
 .railWorkspace[data-off],
