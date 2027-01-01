@@ -865,6 +865,60 @@ describe("board workspaces", () => {
     expect(await doneAtOf(session.id)).toBeTruthy();
   });
 
+  it("a new orchestrator starts the task over on the workspace's current flow", async () => {
+    const cwd = path.join(tmp, "ws");
+    fs.mkdirSync(cwd, { recursive: true });
+    await createWorkspace(cwd);
+    const boardId = await newBoard(cwd);
+    const card = await newCard(boardId, cwd, "Задача");
+    // The task walked flow v1 up to development and has its stage chat there.
+    await boardWs.moveTaskStage(card.id, "analytics", { by: "human" });
+    await boardWs.moveTaskStage(card.id, "development", { by: "human" });
+    const stageChat = await createSession({ provider: "builtin", cwd, mode: "agent", title: "Разработка" });
+    await boardWs.tagSession(stageChat.id, { taskId: card.id, nodeId: "development" });
+    expect((await boardWs.getTask(card.id))?.flowVersion).toBe(1);
+
+    // The workspace's flow moves on to v2 with another set of nodes; the
+    // running task stays on the version it was pinned to.
+    const v2: FlowBody = {
+      nodes: [
+        { id: "plan", title: "План", kind: "chat", instructions: "Составь план." },
+        { id: "ship", title: "Выпуск", kind: "chat", instructions: "Выпусти." },
+      ],
+      edges: [{ from: "plan", to: "ship", gate: "auto" }],
+    };
+    await boardWs.saveFlowVersion(cwd, v2, { author: "human", reason: "новый флоу" });
+    expect((await boardWs.flowForTask(card.id))?.version).toBe(1);
+
+    const res = await app.inject({ method: "POST", url: `/api/tasks/${card.id}/orchestrator` });
+    expect(res.statusCode).toBe(200);
+    // The handover starts the task over on v2 from the top.
+    const task = (await boardWs.getTask(card.id))!;
+    expect(task.flowVersion).toBe(2);
+    expect(task.nodeId).toBeNull();
+    const detail = (await app.inject({ method: "GET", url: `/api/tasks/${card.id}` })).json() as TaskDetailDto;
+    expect(detail.flow?.version).toBe(2);
+    expect(detail.stage).toBeNull();
+    const flowMd = fs.readFileSync(path.join(boardWs.contextDirFor(card.id), "flow.md"), "utf8");
+    expect(flowMd).toContain("v2");
+    expect(flowMd).toContain("plan");
+    expect(flowMd).not.toContain("← сейчас");
+
+    // The old run's stage chat is finished and put away: its frozen head holds
+    // v1's stage instruction, so the new flow opens its own chat.
+    expect(await boardWs.stageChatOf(card.id, "development")).toBeNull();
+    const retired = (
+      await app.inject({ method: "GET", url: `/api/sessions/${stageChat.id}` })
+    ).json() as SessionDto;
+    expect(retired.doneAt).toBeTruthy();
+    expect(retired.archived).toBe(true);
+
+    // From no stage any node of the new flow is a legal start.
+    const moved = await boardWs.moveTaskStage(card.id, "plan", { by: "human" });
+    expect(moved.ok).toBe(true);
+    expect((await boardWs.getTask(card.id))?.flowVersion).toBe(2);
+  });
+
   it("a new orchestrator is refused for a task outside a workspace", async () => {
     const cwd = path.join(tmp, "plain");
     fs.mkdirSync(cwd, { recursive: true });

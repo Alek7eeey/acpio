@@ -1833,10 +1833,11 @@ export async function registerRoutes(app: FastifyInstance) {
     return { ok: true, task: await boardWs.getTask(id) };
   });
 
-  // A fresh chat becomes the task's orchestrator: the reader starts the task
-  // over in a clean context — the task's context folder, its flow and its
-  // workspace stay. The old lead keeps its history and loses stage_move from
-  // now on (the board tools check the lead), so no frozen head is rewritten.
+  // A fresh chat becomes the task's orchestrator and the task starts over on
+  // the workspace's current flow from its first stage: the pin and the stage
+  // belonged to the run the reader is resetting. The task's context folder and
+  // its workspace stay. The old lead keeps its history and loses stage_move
+  // from now on (the board tools check the lead), so no frozen head is rewritten.
   app.post("/api/tasks/:id/orchestrator", async (req, reply) => {
     const id = (req.params as { id: string }).id;
     const task = await boardWs.getTask(id);
@@ -1869,6 +1870,7 @@ export async function registerRoutes(app: FastifyInstance) {
     });
     await boardWs.tagSession(session.id, { taskId: id });
     await boardWs.setTaskLead(id, session.id, "human");
+    await boardWs.restartTaskFlow(id);
     return { session, task: await boardWs.getTask(id) };
   });
 

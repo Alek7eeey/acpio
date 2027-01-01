@@ -509,13 +509,15 @@ export async function reopenTask(id: string, by = "human"): Promise<boolean> {
   await updateTask(id, { state: "open" });
   // Reopen wakes the lead and the chats that work for it (stage chats, spawned
   // children); an orchestrator chat retired by a handover stays done — the
-  // replacement finished it, not the close.
+  // replacement finished it, not the close — and an archived chat was put
+  // away on purpose (a stage chat of a flow the task no longer runs).
   await db
     .update(sessions)
     .set({ doneAt: null })
     .where(
       and(
         eq(sessions.taskId, id),
+        eq(sessions.archived, false),
         or(
           eq(sessions.id, task.leadSessionId ?? ""),
           isNotNull(sessions.nodeId),
@@ -996,6 +998,24 @@ export async function flowForTask(taskId: string): Promise<FlowVersionDto | null
   const task = await taskRow(taskId);
   if (!task) return null;
   return task.flowVersion != null ? await getFlowVersion(task.cwd, task.flowVersion) : await latestFlow(task.cwd);
+}
+
+/** Start the task over on the workspace's current flow: the pinned version and
+ *  the stage reached were the run of the orchestrator being replaced. Pins the
+ *  latest version, clears the stage, rewrites `flow.md`, and puts the old run's
+ *  stage chats away — their heads are frozen with the stage instruction they
+ *  were opened for, so the new flow has to open its own instead of continuing
+ *  them. */
+export async function restartTaskFlow(taskId: string): Promise<void> {
+  const task = await taskRow(taskId);
+  if (!task) return;
+  const flow = await latestFlow(task.cwd);
+  await updateTask(taskId, { flowVersion: flow?.version ?? null, nodeId: null });
+  await db
+    .update(sessions)
+    .set({ doneAt: new Date(), archived: true })
+    .where(and(eq(sessions.taskId, taskId), isNotNull(sessions.nodeId), eq(sessions.archived, false)));
+  await writeFlowMd(taskId);
 }
 
 /** An agent's flow change is only a draft; nothing is applied here. */

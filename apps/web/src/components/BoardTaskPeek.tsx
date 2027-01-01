@@ -295,9 +295,11 @@ export function BoardTaskPeek({
     onTaskChanged?.();
   };
 
-  // A clean orchestrator chat for this task: the context folder, the flow and
-  // the workspace stay; the new chat leads the task from here, the old one
-  // keeps its history and its stage moves are refused from now on.
+  // A clean orchestrator chat for this task: the task starts over on the
+  // workspace's current flow (the pinned version and the stage went with the
+  // old run), the context folder and the workspace stay; the new chat leads
+  // the task from here, the old one keeps its history and its stage moves are
+  // refused from now on.
   const newOrchestrator = async () => {
     setBusy(true);
     setError(null);

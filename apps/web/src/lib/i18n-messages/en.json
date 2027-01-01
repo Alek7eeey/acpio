@@ -1806,7 +1806,7 @@
     "paneLeads": "leads",
     "paneNoOrch": "not assigned",
     "paneReplaceOrch": "Replace orchestrator",
-    "paneReplaceOrchHint": "Replace the orchestrator: a fresh chat leads the task from here (same context, flow and workspace); the previous chat is marked done and stays in its history.",
+    "paneReplaceOrchHint": "Replace the orchestrator: a fresh chat leads the task over — on the workspace's current flow from its start (same context and workspace); the previous chat and its stage chats are marked done and stay in their history.",
     "stageNone": "stage: —",
     "paneApproval": "Approval",
     "paneApprovalEdge": "edge «{{from}} → {{to}}»",
