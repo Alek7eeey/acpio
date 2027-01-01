@@ -2823,9 +2823,10 @@ describe("BoardPage card chat peek", () => {
     expect(screen.queryByRole("dialog", { name: "Task card: stage, env, chats" })).toBeNull();
   });
 
-  // A human gate is the moment the task waits for a person: the pane shows the
-  // approval bar (mock 7.2) and "Agree" sends the very same stage move.
-  it("shows the approval bar on a human gate and moves the stage on Agree", async () => {
+  // A human gate belongs to the orchestrator to offer in the chat (stage_offer):
+  // the pane draws no approval bar of its own while the task stands on the
+  // stage, and a person still takes the move from the stage chip's popover.
+  it("draws no approval bar on a human gate and moves the stage from the stage chip", async () => {
     const gateDetail: TaskDetailDto = {
       ...detail,
       task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
@@ -2855,84 +2856,18 @@ describe("BoardPage card chat peek", () => {
       within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
     );
     const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
-    await waitFor(() => expect(within(pane).getByText("Approval")).toBeTruthy());
-    expect(within(pane).getByText("edge «Development → Review»")).toBeTruthy();
-    expect(within(pane).getByRole("button", { name: "Rework" })).toBeTruthy();
+    const stageChip = await within(pane).findByRole("button", { name: "Development" });
+    expect(within(pane).queryByText("Approval")).toBeNull();
 
-    await userEvent.click(within(pane).getByRole("button", { name: "Agree" }));
+    await userEvent.click(stageChip);
+    await userEvent.click(within(pane).getByRole("button", { name: /Move → Review/ }));
 
     await waitFor(() => expect(apiMock.moveTaskStage).toHaveBeenCalledWith("t1", "rev"));
   });
 
-  // "Rework" with remarks writes them next to the report and names that file
-  // to the orchestrator, instead of sending only the canned refusal.
-  it("writes the remarks of a human gate to the journal and names the file to the orchestrator", async () => {
-    const gateDetail: TaskDetailDto = {
-      ...detail,
-      task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
-      chats: [{ ...ran, id: "c1", nodeId: null, title: "Orchestrator" }],
-      flow: {
-        cwd: "/projects/app",
-        version: 1,
-        body: {
-          nodes: [
-            {
-              id: "dev",
-              title: "Development",
-              kind: "chat",
-              instructions: "Напиши отчёт в reports/analysis.md.",
-            },
-            { id: "rev", title: "Review", kind: "chat", instructions: "" },
-          ],
-          edges: [{ from: "dev", to: "rev", gate: "human" }],
-        },
-        author: "human",
-        reason: "",
-        createdAt: "2026-09-20T11:00:00.000Z",
-      },
-      stage: { id: "dev", title: "Development" },
-    };
-    installFeedbackMock();
-    useAppStore.setState({ boardSessions: [ran] });
-    apiMock.getTask.mockResolvedValue(gateDetail);
-    renderBoard();
-
-    fireEvent.contextMenu(await screen.findByText("Fix the login bug"));
-    await userEvent.click(
-      within(screen.getByRole("menu")).getByRole("menuitem", { name: "Peek at the chat" }),
-    );
-    const pane = await screen.findByRole("dialog", { name: "Task card: stage, env, chats" });
-    await waitFor(() => expect(within(pane).getByText("Approval")).toBeTruthy());
-    const box = within(pane).getByRole("textbox", { name: "Remark on the report" });
-    await userEvent.type(box, "Spell out step 2");
-    await waitFor(() =>
-      expect(apiMock.taskFeedback).toHaveBeenCalledWith(
-        "t1",
-        "reports/analysis.md",
-        expect.objectContaining({ action: "add", text: "Spell out step 2" }),
-      ),
-    );
-    await userEvent.click(within(pane).getByRole("button", { name: "Rework" }));
-
-    await waitFor(() =>
-      expect(apiMock.taskFeedback).toHaveBeenCalledWith("t1", "reports/analysis.md", {
-        action: "next_round",
-      }),
-    );
-    await waitFor(() =>
-      expect(apiMock.prompt).toHaveBeenCalledWith(
-        "c1",
-        expect.stringContaining("reports/analysis.feedback.md"),
-        expect.objectContaining({ delivery: "queue" }),
-      ),
-    );
-    // The words stay in the journal; the field starts empty for the next round.
-    expect((box as HTMLTextAreaElement).value).toBe("");
-  });
-
-  // An inline remark is a journal thread anchored to its quote; the same file
-  // is named to the orchestrator, and the remark stays in the report's history.
-  it("sends inline remarks on the report with the gate's rework", async () => {
+  // An inline remark is a journal thread anchored to its quote; the card's
+  // viewer writes it into the journal of the report it shows.
+  it("leaves an inline remark on the report from the card's viewer", async () => {
     const gateDetail: TaskDetailDto = {
       ...detail,
       task: { ...detail.task, nodeId: "dev", leadSessionId: "c1" },
@@ -2989,29 +2924,11 @@ describe("BoardPage card chat peek", () => {
     });
     await userEvent.click(within(composer).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(within(viewer).getAllByText("Уточни цифры").length).toBeGreaterThan(0));
-    await userEvent.click(within(viewer).getByRole("button", { name: "Close" }));
-    await waitFor(() =>
-      expect(within(pane).getByText(/Remarks in the report text: 1/)).toBeTruthy(),
-    );
-    await userEvent.click(within(pane).getByRole("button", { name: "Rework" }));
-
     await waitFor(() =>
       expect(apiMock.taskFeedback).toHaveBeenCalledWith(
         "t1",
         "reports/analysis.md",
         expect.objectContaining({ action: "add", text: "Уточни цифры", quote: "Первая строка отчёта" }),
-      ),
-    );
-    await waitFor(() =>
-      expect(apiMock.taskFeedback).toHaveBeenCalledWith("t1", "reports/analysis.md", {
-        action: "next_round",
-      }),
-    );
-    await waitFor(() =>
-      expect(apiMock.prompt).toHaveBeenCalledWith(
-        "c1",
-        expect.stringContaining("reports/analysis.feedback.md"),
-        expect.objectContaining({ delivery: "queue" }),
       ),
     );
   });

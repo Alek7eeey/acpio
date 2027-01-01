@@ -1,135 +1,23 @@
 // @vitest-environment jsdom
-// A stage agent's report link in chat opens the report in the viewer with a
-// feedback journal; the card's approval bar shows the same journal's threads.
+// The task card pane: the orchestrator row and its handover, the tasks it
+// leads, and the folder the card opens in the editor.
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DEFAULT_SETTINGS } from "@acpio/shared";
 import { useAppStore } from "../lib/store";
-import type { FeedbackActionDto, FeedbackJournalDto, TaskDetailDto } from "@acpio/shared";
+import type { TaskDetailDto } from "@acpio/shared";
 import { I18nProvider } from "../lib/i18n";
 import { BoardTaskPeek } from "./BoardTaskPeek";
 
-let journal: FeedbackJournalDto = {
-  file: "reports/analysis.md",
-  journalPath: "reports/analysis.feedback.md",
-  round: 1,
-  threads: [],
-};
-
-const { getTask, getTaskFeedback, taskFeedback, prompt, newTaskOrchestrator } = vi.hoisted(() => ({
+const { getTask, newTaskOrchestrator } = vi.hoisted(() => ({
   getTask: vi.fn(),
-  getTaskFeedback: vi.fn(),
-  taskFeedback: vi.fn(),
-  prompt: vi.fn(async () => ({ ok: true })),
   newTaskOrchestrator: vi.fn(),
 }));
 vi.mock("../lib/api", () => ({
-  api: { getTask, getTaskFeedback, taskFeedback, prompt, newTaskOrchestrator },
+  api: { getTask, newTaskOrchestrator },
 }));
-
-function emptyJournal(): FeedbackJournalDto {
-  return {
-    file: "reports/analysis.md",
-    journalPath: "reports/analysis.feedback.md",
-    round: 1,
-    threads: [],
-  };
-}
-
-function applyMockAction(_id: string, _path: string | null | undefined, action: FeedbackActionDto) {
-  if (action.action === "add") {
-    const quote = action.quote?.trim() ?? "";
-    const id = `r${journal.threads.length + 1}`;
-    journal = {
-      ...journal,
-      threads: [
-        ...journal.threads,
-        {
-          id,
-          resolved: false,
-          quote: quote || null,
-          anchor: quote
-            ? {
-                quote,
-                prefix: action.prefix ?? "",
-                suffix: action.suffix ?? "",
-                section: "",
-                rev: "test",
-                start: 0,
-                end: quote.length,
-                detached: false,
-              }
-            : null,
-          messages: [{ role: "human", round: journal.round, text: action.text }],
-        },
-      ],
-    };
-  } else if (action.action === "edit") {
-    journal = {
-      ...journal,
-      threads: journal.threads.map((thread) =>
-        thread.id === action.threadId
-          ? {
-              ...thread,
-              messages: thread.messages.map((message, index) =>
-                index === 0 ? { ...message, text: action.text } : message,
-              ),
-            }
-          : thread,
-      ),
-    };
-  } else if (action.action === "delete") {
-    journal = { ...journal, threads: journal.threads.filter((t) => t.id !== action.threadId) };
-  } else if (action.action === "reply") {
-    journal = {
-      ...journal,
-      threads: journal.threads.map((thread) =>
-        thread.id === action.threadId
-          ? {
-              ...thread,
-              resolved: false,
-              messages: [
-                ...thread.messages,
-                { role: "human" as const, round: journal.round, text: action.text },
-              ],
-            }
-          : thread,
-      ),
-    };
-  } else if (action.action === "resolve") {
-    journal = {
-      ...journal,
-      threads: journal.threads.map((thread) =>
-        thread.id === action.threadId ? { ...thread, resolved: true } : thread,
-      ),
-    };
-  } else if (action.action === "reopen") {
-    journal = {
-      ...journal,
-      threads: journal.threads.map((thread) =>
-        thread.id === action.threadId
-          ? {
-              ...thread,
-              resolved: false,
-              messages: [
-                ...thread.messages,
-                {
-                  role: "human" as const,
-                  round: journal.round,
-                  text: action.text?.trim() || "Вернуть в работу",
-                },
-              ],
-            }
-          : thread,
-      ),
-    };
-  } else if (action.action === "next_round") {
-    journal = { ...journal, round: journal.round + 1 };
-  }
-  return Promise.resolve(journal);
-}
 
 const detail = {
   task: {
@@ -187,10 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   useAppStore.setState({ editorRootChoice: null, openEditors: [] });
   getTask.mockReset();
-  getTaskFeedback.mockReset();
-  taskFeedback.mockReset();
   newTaskOrchestrator.mockReset();
-  prompt.mockClear();
 });
 
 function view() {
@@ -204,42 +89,7 @@ function view() {
 }
 
 describe("the card pane", () => {
-  it("writes a general remark into the journal as it is typed and sends a new round", async () => {
-    journal = emptyJournal();
-    getTask.mockResolvedValue(detail);
-    getTaskFeedback.mockImplementation(async () => journal);
-    taskFeedback.mockImplementation(applyMockAction);
-
-    render(view());
-
-    const box = await screen.findByLabelText("Remark on the report");
-    fireEvent.change(box, { target: { value: "Общее замечание" } });
-    await waitFor(() =>
-      expect(taskFeedback).toHaveBeenCalledWith(
-        "t1",
-        "reports/analysis.md",
-        expect.objectContaining({ action: "add", text: "Общее замечание" }),
-      ),
-    );
-    await waitFor(() => expect(screen.getByText("Общее замечание")).toBeTruthy());
-
-    fireEvent.click(screen.getByRole("button", { name: "Rework" }));
-    await waitFor(() => expect(prompt).toHaveBeenCalled());
-    const [chatId, note, opts] = prompt.mock.calls[0] as unknown as [string, string, unknown];
-    expect(chatId).toBe("c1");
-    expect(note).toContain("reports/analysis.feedback.md");
-    expect(note).toContain("круг 2");
-    expect(opts).toEqual({ delivery: "queue" });
-    expect(taskFeedback).toHaveBeenCalledWith("t1", "reports/analysis.md", {
-      action: "next_round",
-    });
-    await waitFor(() =>
-      expect((screen.getByLabelText("Remark on the report") as HTMLTextAreaElement).value).toBe(""),
-    );
-  });
-
   it("opens the task's env folder in the editor from the card", async () => {
-    journal = emptyJournal();
     getTask.mockResolvedValue({
       ...detail,
       env: {
@@ -288,8 +138,6 @@ describe("the card pane", () => {
   });
 
   it("lists the orchestrator's tasks and switches the card to another one", async () => {
-    journal = emptyJournal();
-    getTaskFeedback.mockImplementation(async () => journal);
     getTask.mockResolvedValue({
       ...detail,
       orchestratorTasks: [
@@ -330,9 +178,7 @@ describe("the card pane", () => {
   });
 
   it("gives the task a fresh orchestrator chat and opens it", async () => {
-    journal = emptyJournal();
     getTask.mockResolvedValue(detail);
-    getTaskFeedback.mockImplementation(async () => journal);
     newTaskOrchestrator.mockResolvedValue({
       session: { id: "c9", title: "Задача", provider: "builtin", cwd: "/w", mode: "agent", status: "idle" },
       task: detail.task,
@@ -363,7 +209,6 @@ describe("the card pane", () => {
   });
 
   it("shows a chat finished by a handover as done", async () => {
-    journal = emptyJournal();
     getTask.mockResolvedValue({
       ...detail,
       task: { ...detail.task, leadSessionId: "c2" },
@@ -372,7 +217,6 @@ describe("the card pane", () => {
         { ...detail.chats[0], id: "c2", title: "Новый оркестратор" },
       ],
     });
-    getTaskFeedback.mockImplementation(async () => journal);
     render(view());
     // The retired chat sits off the flow and reads done, the new lead idle.
     expect(await screen.findByText("done")).toBeTruthy();

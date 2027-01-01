@@ -1,13 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import {
-  feedbackThreadState,
-  type FeedbackJournalDto,
-  type SessionDto,
-  type TaskDetailDto,
-  type TaskEventDto,
-} from "@acpio/shared";
+import type { SessionDto, TaskDetailDto, TaskEventDto } from "@acpio/shared";
 import type { TranslateFn } from "@acpio/i18n";
 import { api } from "../lib/api";
 import { openWorkspaceInEditor } from "../lib/fileOpen";
@@ -15,11 +9,6 @@ import { useT } from "../lib/i18n";
 import { useAppStore } from "../lib/store";
 import styles from "./BoardTaskPeek.module.css";
 import { FileViewer } from "./FileViewer";
-import {
-  FeedbackThreadList,
-  useFeedbackJournal,
-  type FeedbackSource,
-} from "./FeedbackReview";
 
 /** Basename of a path, either separator. */
 function lastSegment(p: string): string {
@@ -82,13 +71,14 @@ function SwapGlyph() {
 }
 
 /**
- * The task card pane: a right-hand drawer (410px) over the dimmed board, laid
- * out like mock 7.2 — the orchestrator's task list when it leads several
- * tasks, the stage chip with its moves, the orchestrator, the approval bar
- * when a human gate waits, chats grouped by flow node, the context folder,
- * the environment and the journal. A press outside or Escape closes it; a
- * task row switches the pane to that task, a chat row opens that chat, "go to
- * chat" opens the task's chat.
+ * The task card pane: a right-hand drawer (410px) over the dimmed board — the
+ * orchestrator's task list when it leads several tasks, the stage chip with
+ * its moves, the orchestrator, chats grouped by flow node, the context
+ * folder, the environment and the journal. A human gate is the orchestrator's
+ * to offer in the chat (`stage_offer`); the card draws no approval bar of its
+ * own, and its stage chip is the way for a person to take the move by hand.
+ * A press outside or Escape closes it; a task row switches the pane to that
+ * task, a chat row opens that chat, "go to chat" opens the task's chat.
  */
 export function BoardTaskPeek({
   taskId,
@@ -122,138 +112,6 @@ export function BoardTaskPeek({
   const [movesOpen, setMovesOpen] = useState(false);
   const [viewing, setViewing] = useState<{ name: string; url: string; size: number } | null>(null);
   const nodes = detail?.flow?.body.nodes ?? [];
-  const stageKey = detail?.task.nodeId ?? "";
-  const stageNode = detail?.task.nodeId
-    ? nodes.find((n) => n.id === detail.task.nodeId) ?? null
-    : null;
-  // The stage's own report is the last `reports/*.md` its instruction names —
-  // the same file the server anchors remarks against.
-  const stageReports = (stageNode?.instructions ?? "").match(/reports\/[A-Za-z0-9_.-]+\.md/g);
-  const stageReport = stageReports?.length ? stageReports[stageReports.length - 1]! : null;
-  const stageSource = useMemo<FeedbackSource | null>(
-    () =>
-      detail && stageReport && detail.task.state !== "closed"
-        ? { kind: "task", taskId, path: stageReport }
-        : null,
-    [detail, stageReport, taskId],
-  );
-  const stageFeedback = useFeedbackJournal(stageSource);
-  const stageJournalRef = useRef<FeedbackJournalDto | null>(null);
-  stageJournalRef.current = stageFeedback.journal;
-
-  // General remarks typed into a gate's field live in the journal as soon as
-  // the words settle: the field is only the editor for one draft thread.
-  const [general, setGeneral] = useState<Record<string, string>>({});
-  const [draftIds, setDraftIds] = useState<Record<string, string>>({});
-  const generalRef = useRef<Record<string, string>>({});
-  const draftIdsRef = useRef<Record<string, string>>({});
-  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout> | undefined>>({});
-  const persistChainsRef = useRef<Record<string, Promise<FeedbackJournalDto | null>>>({});
-
-  useEffect(() => {
-    generalRef.current = {};
-    draftIdsRef.current = {};
-    setGeneral({});
-    setDraftIds({});
-    for (const timer of Object.values(timersRef.current)) {
-      if (timer) clearTimeout(timer);
-    }
-    timersRef.current = {};
-    persistChainsRef.current = {};
-  }, [taskId, stageReport]);
-
-  useEffect(
-    () => () => {
-      for (const timer of Object.values(timersRef.current)) {
-        if (timer) clearTimeout(timer);
-      }
-    },
-    [],
-  );
-
-  const persistDraft = useCallback(
-    (edgeKey: string, value: string): Promise<FeedbackJournalDto | null> => {
-      if (!stageReport) return Promise.resolve(null);
-      const previous = persistChainsRef.current[edgeKey] ?? Promise.resolve(null);
-      const job = previous
-        .catch(() => null)
-        .then(async () => {
-          const text = value.trim();
-          const existing = draftIdsRef.current[edgeKey];
-          if (!text) {
-            if (!existing) return stageJournalRef.current;
-            delete draftIdsRef.current[edgeKey];
-            setDraftIds({ ...draftIdsRef.current });
-            try {
-              return await stageFeedback.act({ action: "delete", threadId: existing });
-            } catch (err) {
-              setError(String((err as { message?: string })?.message ?? err));
-              return null;
-            }
-          }
-          try {
-            if (existing) {
-              return await stageFeedback.act({ action: "edit", threadId: existing, text });
-            }
-            const next = await stageFeedback.act({ action: "add", text });
-            const id = next.threads[next.threads.length - 1]?.id;
-            if (id) {
-              draftIdsRef.current[edgeKey] = id;
-              setDraftIds({ ...draftIdsRef.current });
-            }
-            return next;
-          } catch (err) {
-            setError(String((err as { message?: string })?.message ?? err));
-            return null;
-          }
-        });
-      persistChainsRef.current[edgeKey] = job;
-      return job;
-    },
-    [stageReport, stageFeedback.act],
-  );
-
-  const flushGeneral = useCallback(
-    async (edgeKey: string): Promise<FeedbackJournalDto | null> => {
-      const timer = timersRef.current[edgeKey];
-      if (timer) {
-        clearTimeout(timer);
-        timersRef.current[edgeKey] = undefined;
-      }
-      const value = generalRef.current[edgeKey] ?? "";
-      if (!value.trim() && !draftIdsRef.current[edgeKey]) return stageJournalRef.current;
-      const persisted = await persistDraft(edgeKey, value);
-      return persisted ?? stageJournalRef.current;
-    },
-    [persistDraft],
-  );
-
-  const clearGeneralDraft = useCallback((edgeKey: string) => {
-    generalRef.current[edgeKey] = "";
-    setGeneral({ ...generalRef.current });
-    delete draftIdsRef.current[edgeKey];
-    setDraftIds({ ...draftIdsRef.current });
-  }, []);
-
-  const commitGeneral = useCallback(
-    async (edgeKey: string) => {
-      if (!(generalRef.current[edgeKey] ?? "").trim()) return;
-      const saved = await flushGeneral(edgeKey);
-      if (saved) clearGeneralDraft(edgeKey);
-    },
-    [flushGeneral, clearGeneralDraft],
-  );
-
-  const onGeneralChange = (edgeKey: string, value: string) => {
-    generalRef.current[edgeKey] = value;
-    setGeneral({ ...generalRef.current });
-    const current = timersRef.current[edgeKey];
-    if (current) clearTimeout(current);
-    timersRef.current[edgeKey] = setTimeout(() => {
-      timersRef.current[edgeKey] = undefined;
-      void persistDraft(edgeKey, value);
-    }, 250);
-  };
 
   const load = useCallback(() => {
     let dropped = false;
@@ -330,62 +188,6 @@ export function BoardTaskPeek({
     }
   };
 
-  // "На доработку" / "Спросить": the gate stays shut and the orchestrator
-  // gets a queued note naming the journal file. The journal holds every
-  // thread; only a new round is opened when something actually waits for the
-  // agent. The agent edits the journal directly with its ordinary file tools.
-  const sendFeedback = async (
-    mode: "rework" | "ask",
-    leadId: string,
-    fromTitle: string,
-    toTitle: string,
-    edgeKey: string,
-  ) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const flushed = await flushGeneral(edgeKey);
-      const current = flushed ?? stageJournalRef.current;
-      const waiting = (current?.threads ?? []).filter(
-        (thread) => feedbackThreadState(thread) === "waiting_agent",
-      );
-      const typed = (generalRef.current[edgeKey] ?? "").trim();
-      if (mode === "ask" && !waiting.length && !typed) {
-        setError(t("boardWs.paneAskEmpty"));
-        return;
-      }
-      let note: string;
-      if (waiting.length && stageReport) {
-        const next = await stageFeedback.act({ action: "next_round" });
-        note = t(
-          mode === "rework" ? "boardWs.paneReworkNoteFeedback" : "boardWs.paneAskNoteFeedback",
-          {
-            from: fromTitle,
-            to: toTitle,
-            taskId,
-            path: next.journalPath,
-            contextPath: `.acpio/tasks/${taskId}/${next.journalPath}`,
-            round: next.round,
-            threads: waiting.map((thread) => thread.id).join(", "),
-          },
-        );
-      } else {
-        note = t(mode === "rework" ? "boardWs.paneReworkNote" : "boardWs.paneAskNote", {
-          from: fromTitle,
-          to: toTitle,
-        });
-        if (typed) note += `\n\n${typed}`;
-      }
-      await api.prompt(leadId, note, { delivery: "queue" });
-      clearGeneralDraft(edgeKey);
-      await reload();
-    } catch (err) {
-      setError(String((err as { message?: string })?.message ?? err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const release = async (envId: string) => {
     setBusy(true);
     setError(null);
@@ -408,26 +210,6 @@ export function BoardTaskPeek({
   const entries: Array<{ from: string; to: string; gate: string }> = detail?.task.nodeId
     ? (detail?.flow?.body.edges ?? []).filter((e) => e.from === detail?.task.nodeId)
     : nodes.map((n) => ({ from: "", to: n.id, gate: "auto" }));
-  const humanEdges = entries.filter((e) => e.gate === "human");
-  const stageThreads = stageFeedback.journal?.threads ?? [];
-  const stageLoose = stageThreads.filter(
-    (thread) => (!thread.anchor || thread.anchor.detached) && !Object.values(draftIds).includes(thread.id),
-  );
-  const stageAnchoredCount = stageThreads.filter(
-    (thread) => thread.anchor && !thread.anchor.detached,
-  ).length;
-  const stageWaitingCount = stageThreads.filter(
-    (thread) => feedbackThreadState(thread) === "waiting_agent",
-  ).length;
-  const stageReviewCount = stageThreads.filter(
-    (thread) => feedbackThreadState(thread) === "waiting_human",
-  ).length;
-  const stageResolvedCount = stageThreads.filter(
-    (thread) => feedbackThreadState(thread) === "resolved",
-  ).length;
-  const stageController = stageFeedback.journal
-    ? { journal: stageFeedback.journal, act: stageFeedback.act }
-    : null;
   const viewingMarkdown =
     viewing !== null &&
     /\.(md|markdown)$/i.test(viewing.name) &&
@@ -653,95 +435,6 @@ export function BoardTaskPeek({
               ) : null}
             </section>
 
-            {humanEdges.map((e) => {
-              const fromTitle = nodeTitle(detail.task.nodeId);
-              const toTitle = nodeTitle(e.to);
-              const edgeKey = `${e.from}>${e.to}`;
-              const remarks = general[edgeKey] ?? "";
-              const hasWaiting = stageWaitingCount > 0 || Boolean(remarks.trim());
-              return (
-                <section key={`appr-${e.to}`} className={styles.sec}>
-                  <h4>
-                    {t("boardWs.paneApproval")}
-                    <span>{t("boardWs.paneApprovalEdge", { from: fromTitle, to: toTitle })}</span>
-                  </h4>
-                  <div className={styles.approve}>
-                    <div className={styles.q}>
-                      {t("boardWs.paneApprovalAsk", { from: fromTitle, to: toTitle })}
-                    </div>
-                    {stageThreads.length > 0 ? (
-                      <div className={styles.feedbackSummary}>
-                        {t("boardWs.paneFeedbackSummary", {
-                          waiting: stageWaitingCount,
-                          review: stageReviewCount,
-                          resolved: stageResolvedCount,
-                        })}
-                      </div>
-                    ) : null}
-                    {stageController && stageLoose.length > 0 ? (
-                      <FeedbackThreadList controller={stageController} threads={stageLoose} />
-                    ) : null}
-                    <textarea
-                      className={styles.feedback}
-                      aria-label={t("boardWs.paneFeedbackLabel")}
-                      placeholder={t("boardWs.paneFeedbackPlaceholder")}
-                      rows={3}
-                      value={remarks}
-                      onChange={(event) => onGeneralChange(edgeKey, event.target.value)}
-                      onBlur={() => {
-                        if (remarks.trim() || draftIds[edgeKey]) void flushGeneral(edgeKey);
-                      }}
-                    />
-                    {remarks.trim() ? (
-                      <button
-                        type="button"
-                        className={styles.addRemark}
-                        disabled={busy}
-                        onClick={() => void commitGeneral(edgeKey)}
-                      >
-                        {t("planPanel.commentAdd")}
-                      </button>
-                    ) : null}
-                    {stageAnchoredCount > 0 ? (
-                      <div className={styles.feedbackNotes}>
-                        {t("boardWs.paneFeedbackNotes", { count: stageAnchoredCount })}
-                      </div>
-                    ) : null}
-                    <div className={styles.approveActions}>
-                      <button
-                        type="button"
-                        className={styles.okBtn}
-                        disabled={busy}
-                        onClick={() => void move(e.to)}
-                      >
-                        {t("boardWs.paneApprove")}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.askBtn}
-                        disabled={busy || !lead || !hasWaiting}
-                        onClick={() => {
-                          if (lead) void sendFeedback("ask", lead.id, fromTitle, toTitle, edgeKey);
-                        }}
-                      >
-                        {t("boardWs.paneAsk")}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.warnBtn}
-                        disabled={busy || !lead}
-                        onClick={() => {
-                          if (lead) void sendFeedback("rework", lead.id, fromTitle, toTitle, edgeKey);
-                        }}
-                      >
-                        {t("boardWs.paneRework")}
-                      </button>
-                    </div>
-                  </div>
-                </section>
-              );
-            })}
-
             {listed.length > 0 ? (
               <section className={styles.sec}>
                 <h4>
@@ -900,11 +593,6 @@ export function BoardTaskPeek({
               ? { kind: "task", taskId, path: viewing.name }
               : undefined
           }
-          onFeedbackChanged={() => {
-            if (stageReport && viewing.name.replace(/\\/g, "/") === stageReport) {
-              void stageFeedback.reload();
-            }
-          }}
         />
       ) : null}
     </div>,
