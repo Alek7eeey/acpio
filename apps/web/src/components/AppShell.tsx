@@ -391,6 +391,7 @@ export function AppShell() {
   // Popover on the header agent chip: hover (desktop) / tap (touch) shows
   // agent name, default model and connection status.
   const [agentTipOpen, setAgentTipOpen] = useState(false);
+  const [agentTipPos, setAgentTipPos] = useState<{ top: number; right: number } | null>(null);
   const agentChipRef = useRef<HTMLDivElement>(null);
   const agentTipTimer = useRef<number | null>(null);
 
@@ -403,6 +404,22 @@ export function AppShell() {
     if (agentTipTimer.current) window.clearTimeout(agentTipTimer.current);
     agentTipTimer.current = window.setTimeout(() => setAgentTipOpen(false), 200);
   };
+
+  // The bubble hangs under its chip but is portaled to the body: inside the
+  // header it shares the header's stacking context (200), which a page's own
+  // sticky head ties and wins by document order — the Settings head painted its
+  // Save button and page rows straight across the bubble.
+  useEffect(() => {
+    if (!agentTipOpen) return;
+    const place = () => {
+      const rect = agentChipRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setAgentTipPos({ top: rect.bottom + 8, right: Math.max(12, window.innerWidth - rect.right) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [agentTipOpen]);
 
   useEffect(() => {
     if (!agentTipOpen) return;
@@ -2309,97 +2326,110 @@ export function AppShell() {
                 </span>
                 <span className={styles.agentPip} aria-hidden />
               </button>
-              {agentTipOpen ? (
-                <div className={styles.agentTip} role="tooltip">
-                  <div className={styles.agentTipHarnessList}>
-                  {harnessIds.map((id) => {
-                    const online = isAgentUsable(agentAvailability, adapters, id);
-                    const label =
-                      harnessLabel(id, adapters);
-                    const modelId = modelForProvider(settings, id);
-                    // An agent id can be opaque (ZCode's JSON tuple), so only the
-                    // catalog knows the readable title for it.
-                    const catalog =
-                      modelsCatalog?.provider === id ? modelsCatalog : cachedModelsFor(id);
-                    const modelName = modelId
-                      ? catalog?.models.find((m) => m.value === modelId)?.name
-                      : undefined;
-                    const model = modelId
-                      ? modelDisplayName(modelId, modelName, t("models.default"))
-                      : t("models.auto");
-                    return (
-                      <div key={id} className={styles.agentTipHarness}>
-                        <div className={styles.agentTipRow}>
-                          <span
-                            className={`${styles.agentTipDot} ${online ? styles.agentTipDotOn : styles.agentTipDotOff}`}
-                            aria-hidden
-                          />
-                          <span className={styles.agentTipName}>{label}</span>
-                          <span className={online ? styles.agentTipOk : styles.agentTipBad}>
-                            {online ? t("common.online") : t("common.offline")}
-                          </span>
-                        </div>
-                        {online ? (
-                          <div className={styles.agentTipLine}>
-                            <span className={styles.agentTipLabel}>{t("settings.modelSection")}</span>
-                            <span className={styles.agentTipValue} title={model}>
-                              {model}
-                            </span>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                  </div>
-                  <div className={styles.agentTipMcp}>
-                    <div className={styles.agentTipMcpHead}>
-                      <span className={styles.agentTipLabel}>{t("settings.mcpTitle")}</span>
-                      {enabledMcpServers.length > 0 ? (
-                        <span className={styles.agentTipMcpCount}>{enabledMcpServers.length}</span>
-                      ) : null}
-                    </div>
-                    {enabledMcpServers.length === 0 ? (
-                      <span className={styles.agentTipMuted}>{t("settings.mcpNone")}</span>
-                    ) : (
-                      <div className={styles.agentTipMcpList}>
-                        {enabledMcpServers.map((s) => {
-                          // The built-in server is this very process: if the UI answers, so does it.
-                          const st = s.id === BG_MCP_SERVER_ID ? true : mcpStatus[s.id];
-                          const dotCls =
-                            st === true
-                              ? styles.agentTipMcpDotOk
-                              : st === false
-                                ? styles.agentTipMcpDotBad
-                                : styles.agentTipMcpDotPending;
-                          const dotTitle =
-                            st === true
-                              ? t("common.connected")
-                              : st === false
-                                ? t("common.notConnected")
-                                : t("common.checking");
+              {agentTipOpen && agentTipPos
+                ? createPortal(
+                    <div
+                      className={styles.agentTip}
+                      style={{ top: agentTipPos.top, right: agentTipPos.right }}
+                      role="tooltip"
+                    >
+                      <div className={styles.agentTipHarnessList}>
+                        {harnessIds.map((id) => {
+                          const online = isAgentUsable(agentAvailability, adapters, id);
+                          const label = harnessLabel(id, adapters);
+                          const modelId = modelForProvider(settings, id);
+                          // An agent id can be opaque (ZCode's JSON tuple), so only the
+                          // catalog knows the readable title for it.
+                          const catalog =
+                            modelsCatalog?.provider === id ? modelsCatalog : cachedModelsFor(id);
+                          const modelName = modelId
+                            ? catalog?.models.find((m) => m.value === modelId)?.name
+                            : undefined;
+                          const model = modelId
+                            ? modelDisplayName(modelId, modelName, t("models.default"))
+                            : t("models.auto");
                           return (
-                            <div key={s.id} className={styles.agentTipMcpRow}>
-                              <span
-                                className={`${styles.agentTipMcpDot} ${dotCls}`}
-                                title={dotTitle}
-                                aria-hidden
-                              />
-                              <span className={styles.agentTipMcpName} title={mcpServerEndpoint(s)}>
-                                {s.name}
-                              </span>
-                              <span className={styles.agentTipMcpType}>
-                                {s.id === BG_MCP_SERVER_ID
-                                  ? t("settings.mcpBuiltin")
-                                  : t(mcpTypeMessageKey(s.type))}
-                              </span>
+                            <div key={id} className={styles.agentTipHarness}>
+                              <div className={styles.agentTipRow}>
+                                <span
+                                  className={`${styles.agentTipDot} ${online ? styles.agentTipDotOn : styles.agentTipDotOff}`}
+                                  aria-hidden
+                                />
+                                <span className={styles.agentTipName}>{label}</span>
+                                <span className={online ? styles.agentTipOk : styles.agentTipBad}>
+                                  {online ? t("common.online") : t("common.offline")}
+                                </span>
+                              </div>
+                              {online ? (
+                                <div className={styles.agentTipLine}>
+                                  <span className={styles.agentTipLabel}>
+                                    {t("settings.modelSection")}
+                                  </span>
+                                  <span className={styles.agentTipValue} title={model}>
+                                    {model}
+                                  </span>
+                                </div>
+                              ) : null}
                             </div>
                           );
                         })}
                       </div>
-                    )}
-                  </div>
-                </div>
-              ) : null}
+                      <div className={styles.agentTipMcp}>
+                        <div className={styles.agentTipMcpHead}>
+                          <span className={styles.agentTipLabel}>{t("settings.mcpTitle")}</span>
+                          {enabledMcpServers.length > 0 ? (
+                            <span className={styles.agentTipMcpCount}>
+                              {enabledMcpServers.length}
+                            </span>
+                          ) : null}
+                        </div>
+                        {enabledMcpServers.length === 0 ? (
+                          <span className={styles.agentTipMuted}>{t("settings.mcpNone")}</span>
+                        ) : (
+                          <div className={styles.agentTipMcpList}>
+                            {enabledMcpServers.map((s) => {
+                              // The built-in server is this very process: if the UI answers, so does it.
+                              const st = s.id === BG_MCP_SERVER_ID ? true : mcpStatus[s.id];
+                              const dotCls =
+                                st === true
+                                  ? styles.agentTipMcpDotOk
+                                  : st === false
+                                    ? styles.agentTipMcpDotBad
+                                    : styles.agentTipMcpDotPending;
+                              const dotTitle =
+                                st === true
+                                  ? t("common.connected")
+                                  : st === false
+                                    ? t("common.notConnected")
+                                    : t("common.checking");
+                              return (
+                                <div key={s.id} className={styles.agentTipMcpRow}>
+                                  <span
+                                    className={`${styles.agentTipMcpDot} ${dotCls}`}
+                                    title={dotTitle}
+                                    aria-hidden
+                                  />
+                                  <span
+                                    className={styles.agentTipMcpName}
+                                    title={mcpServerEndpoint(s)}
+                                  >
+                                    {s.name}
+                                  </span>
+                                  <span className={styles.agentTipMcpType}>
+                                    {s.id === BG_MCP_SERVER_ID
+                                      ? t("settings.mcpBuiltin")
+                                      : t(mcpTypeMessageKey(s.type))}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>,
+                    document.body,
+                  )
+                : null}
             </div>
             <div className={styles.toolCluster} role="group" aria-label={t("common.toolbar")}>
               {settings.chatSearchPlacement === "header" && (

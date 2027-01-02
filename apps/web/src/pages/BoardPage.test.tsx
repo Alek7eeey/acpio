@@ -3466,7 +3466,7 @@ describe("BoardPage group selection", () => {
     expect(await screen.findByRole("menu", { name: "Selected: 1" })).toBeTruthy();
   });
 
-  it("turns the card checkboxes off from the board, and the setting is the only way back", async () => {
+  it("turns the card checkboxes off and back on from the board's switch", async () => {
     boardWithLanes([inLane(task), inLane(second)]);
     const { container } = renderBoard();
     const card = await screen.findByText("Fix the login bug");
@@ -3485,13 +3485,22 @@ describe("BoardPage group selection", () => {
     await waitFor(() => {
       expect(screen.queryAllByRole("checkbox", { name: "Select card" })).toHaveLength(0);
     });
-    expect(apiMock.updateSettings).toHaveBeenLastCalledWith({ boardCardCheckboxes: false });
-    // The switch leaves with the boxes: only Settings turns them back on.
-    expect(container.querySelector("[data-select-mode]")).toBeNull();
+    // The switch stays on the board and leaves the setting alone.
+    expect(toggle.isConnected).toBe(true);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(apiMock.updateSettings).not.toHaveBeenCalled();
     // The selection went with them: a right-click is a card's own menu.
     fireEvent.contextMenu(card);
     const single = await screen.findByRole("menu");
     expect(within(single).getByRole("menuitem", { name: "Export chat" })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+
+    // The same switch brings them back.
+    await userEvent.click(toggle);
+    await waitFor(() => {
+      expect(screen.getAllByRole("checkbox", { name: "Select card" })).toHaveLength(2);
+    });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("selects every card outside Todo from the selection's menu", async () => {

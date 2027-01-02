@@ -4105,10 +4105,11 @@
   }
 }
 
+/* Fixed and portaled to the body (see AppShell): while it hung inside the header
+   it lost to a page's own sticky head, which sits at the header's 200 and wins
+   the tie by document order. */
 .agentTip {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+  position: fixed;
   z-index: 300;
   width: 260px;
   max-width: min(260px, calc(100vw - 24px));

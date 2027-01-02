@@ -388,3 +388,35 @@ describe("the code pane's stretch", () => {
     expect(chatPane.hidden).toBe(false);
   });
 });
+
+// The chip's bubble hangs over the page below the header, where the page's own
+// sticky heads live: inside the header it shared the header's stacking context
+// (200) and the Settings head — same 200, later in the document — painted its
+// Save button and rows straight across the bubble.
+describe("the agent chip's bubble", () => {
+  it("is mounted on the body, outside the header's stacking context", async () => {
+    useAppStore.setState({
+      adapters: [
+        {
+          id: "omp",
+          label: "OMP",
+          enabled: true,
+          commandField: "ompCommand",
+          argsField: "ompArgs",
+          defaultCommand: "omp",
+          defaultArgs: [],
+        } as never,
+      ],
+      agentAvailability: { omp: true },
+      agentProbing: {},
+    });
+    renderShell("/chat");
+
+    const chip = screen.getByRole("button", { name: /харнесс|harness/i });
+    await userEvent.hover(chip);
+    const tip = await screen.findByRole("tooltip");
+
+    expect(tip.parentElement).toBe(document.body);
+    expect(tip.closest("header")).toBeNull();
+  });
+});

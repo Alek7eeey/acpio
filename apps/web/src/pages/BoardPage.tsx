@@ -1802,9 +1802,8 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const taskEffortPicker = useAppStore((s) => s.settings.boardTaskEffortPicker !== false);
   /** First-message preview under a model-written card title (settings). */
   const boardShowFirstMessage = useAppStore((s) => s.settings.boardShowFirstMessage ?? true);
-  /** Selection checkboxes on the cards; off hides them, Ctrl/Cmd-click selects. */
+  /** Whether the board offers the checkbox switch at all (settings). */
   const boardCardCheckboxes = useAppStore((s) => s.settings.boardCardCheckboxes ?? true);
-  const saveSettings = useAppStore((s) => s.saveSettings);
   /** Which source the new-task form's paperclip opens on a plain click. */
   const attachDefaultSource: AttachSource =
     useAppStore((s) => s.settings.attachDefaultSource) === "server" ? "server" : "device";
@@ -2570,6 +2569,13 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
    * the selection opens commands every selected card at once.
    */
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  /**
+   * The board's own switch: it turns the boxes on and off, while the setting
+   * only decides whether that switch is offered. Off hides the boxes and
+   * Ctrl/Cmd-click still selects.
+   */
+  const [checkboxesOn, setCheckboxesOn] = useState(true);
+  const cardCheckboxes = boardCardCheckboxes && checkboxesOn;
   const [bulkMenu, setBulkMenu] = useState<{ x: number; y: number } | null>(null);
   /** A card is selectable outside the Todo lane: Todo carries no boxes at all. */
   const isSelectable = (task: SessionDto) =>
@@ -2592,10 +2598,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
   const clearSelection = () => {
     setSelectedIds((current) => (current.size ? new Set<string>() : current));
   };
-  /** The board's switch only turns the setting off; Settings turns it back on. */
-  const hideCheckboxes = () => {
-    clearSelection();
-    void saveSettings({ boardCardCheckboxes: false });
+  /** The board's switch flips the boxes; the setting keeps the switch itself. */
+  const toggleCheckboxes = () => {
+    if (checkboxesOn) clearSelection();
+    setCheckboxesOn((on) => !on);
   };
   /** The cards the board shows now, outside Todo — what "select all" takes. */
   const selectableTasks = useMemo(
@@ -4108,7 +4114,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         // state without ever taking a row of the card's width.
         data-composer-mode={mode === "agent" ? undefined : mode}
         className={`${styles.card} ${task.status === "running" ? styles.cardLive : ""}${
-          boardCardCheckboxes && selectable ? ` ${styles.cardWithCheck}` : ""
+          cardCheckboxes && selectable ? ` ${styles.cardWithCheck}` : ""
         }${selected ? ` ${styles.cardSelected}` : ""}${
           draggingTaskId === task.id ? ` ${styles.cardDragging}` : ""
         }${
@@ -4146,7 +4152,7 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         {/* One card of a group selection: the box sits in the card's own left
             gutter and never opens the chat; the board's switch hides every
             box. */}
-        {boardCardCheckboxes && selectable ? (
+        {cardCheckboxes && selectable ? (
           <input
             type="checkbox"
             className={styles.cardCheck}
@@ -4625,15 +4631,18 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
                 <span className={styles.railLabel}>{t("chat.boardAllProjects")}</span>
                 <span className={styles.railCount}>{visibleTasks.length}</span>
               </button>
-              {/* The boxes' switch exists only while the setting has them on. */}
+              {/* The boxes' switch exists only while the setting offers it. */}
               {boardCardCheckboxes && (
                 <button
                   type="button"
-                  className={`${styles.railAdd} ${styles.railSelect} ${styles.railSelectOn}`}
+                  className={`${styles.railAdd} ${styles.railSelect}${
+                    checkboxesOn ? ` ${styles.railSelectOn}` : ""
+                  }`}
                   data-select-mode=""
                   title={t("chat.boardSelectMode")}
                   aria-label={t("chat.boardSelectMode")}
-                  onClick={hideCheckboxes}
+                  aria-pressed={checkboxesOn}
+                  onClick={toggleCheckboxes}
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
                     <rect
@@ -4849,11 +4858,12 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
             {boardCardCheckboxes && (
               <button
                 type="button"
-                className={`${styles.railMiniBtn} ${styles.railMiniBtnOn}`}
+                className={`${styles.railMiniBtn}${checkboxesOn ? ` ${styles.railMiniBtnOn}` : ""}`}
                 data-select-mode-mini=""
                 title={t("chat.boardSelectMode")}
                 aria-label={t("chat.boardSelectMode")}
-                onClick={hideCheckboxes}
+                aria-pressed={checkboxesOn}
+                onClick={toggleCheckboxes}
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
                   <rect
@@ -5333,9 +5343,10 @@ export function BoardPage({ boardId: boardIdProp }: { boardId?: string } = {}) {
         {boardCardCheckboxes && (
           <button
             type="button"
-            className={`${styles.actionBtn} ${styles.actionBtnOn}`}
+            className={`${styles.actionBtn}${checkboxesOn ? ` ${styles.actionBtnOn}` : ""}`}
             data-select-mode-action=""
-            onClick={hideCheckboxes}
+            aria-pressed={checkboxesOn}
+            onClick={toggleCheckboxes}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
               <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.7" />
